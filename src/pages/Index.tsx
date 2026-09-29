@@ -1,81 +1,77 @@
+import { useState } from "react";
+import { Plane, LogIn, LogOut } from "lucide-react";
 import Hero from "@/components/Hero";
 import AlertForm from "@/components/AlertForm";
 import AlertsPanel from "@/components/AlertsPanel";
+import AuthDialog from "@/components/AuthDialog";
+import { Button } from "@/components/ui/button";
+import { useAuth } from "@/hooks/useAuth";
 
 const Index = () => {
+  const { user, signOut } = useAuth();
+  const [authOpen, setAuthOpen] = useState(false);
+
   return (
-    <div className="min-h-screen bg-background">
-      <div className="container mx-auto px-4 py-8 max-w-7xl">
+    <div className="min-h-screen bg-background flex flex-col">
+      <header className="container mx-auto px-4 py-4 max-w-7xl flex items-center justify-between gap-3">
+        <a href="/" className="flex items-center gap-2 font-bold text-lg">
+          <Plane className="w-5 h-5 text-primary" aria-hidden /> Alerta de Passagens
+        </a>
+        {user ? (
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="hidden sm:inline text-sm text-muted-foreground truncate max-w-[220px]">{user.email}</span>
+            <Button variant="outline" size="sm" onClick={signOut}><LogOut className="w-4 h-4 mr-1" aria-hidden />Sair</Button>
+          </div>
+        ) : (
+          <Button size="sm" onClick={() => setAuthOpen(true)}><LogIn className="w-4 h-4 mr-1" aria-hidden />Entrar</Button>
+        )}
+      </header>
+
+      <main className="container mx-auto px-4 pb-8 max-w-7xl flex-1">
         <Hero />
-        
+
         <div className="grid lg:grid-cols-2 gap-8 mb-12">
-          <AlertForm />
+          <AlertForm onRequireLogin={() => setAuthOpen(true)} />
           <div className="space-y-6">
             <div className="bg-gradient-card backdrop-blur-sm rounded-2xl p-6 border border-border/50">
               <h3 className="text-xl font-bold mb-4">Como funciona?</h3>
               <div className="space-y-4">
-                <div className="flex gap-3">
-                  <div className="flex-shrink-0 w-8 h-8 rounded-full bg-primary text-primary-foreground flex items-center justify-center font-bold">
-                    1
+                {[
+                  ["Configure seu alerta", "Defina origem, destino, datas e o preço máximo que deseja pagar"],
+                  ["Monitoramos para você", "Verificamos os preços automaticamente na frequência escolhida"],
+                  ["Receba alertas por e-mail", "Quando o preço atingir seu alvo, enviamos um e-mail com o link direto"],
+                ].map(([t, d], i) => (
+                  <div key={t} className="flex gap-3">
+                    <div className="flex-shrink-0 w-8 h-8 rounded-full bg-primary text-primary-foreground flex items-center justify-center font-bold">{i + 1}</div>
+                    <div>
+                      <h4 className="font-semibold mb-1">{t}</h4>
+                      <p className="text-sm text-muted-foreground">{d}</p>
+                    </div>
                   </div>
-                  <div>
-                    <h4 className="font-semibold mb-1">Configure seu alerta</h4>
-                    <p className="text-sm text-muted-foreground">
-                      Defina origem, destino, datas e o preço máximo que deseja pagar
-                    </p>
-                  </div>
-                </div>
-                <div className="flex gap-3">
-                  <div className="flex-shrink-0 w-8 h-8 rounded-full bg-primary text-primary-foreground flex items-center justify-center font-bold">
-                    2
-                  </div>
-                  <div>
-                    <h4 className="font-semibold mb-1">Monitoramos para você</h4>
-                    <p className="text-sm text-muted-foreground">
-                      Verificamos múltiplas fontes automaticamente na frequência escolhida
-                    </p>
-                  </div>
-                </div>
-                <div className="flex gap-3">
-                  <div className="flex-shrink-0 w-8 h-8 rounded-full bg-primary text-primary-foreground flex items-center justify-center font-bold">
-                    3
-                  </div>
-                  <div>
-                    <h4 className="font-semibold mb-1">Receba alertas por e-mail</h4>
-                    <p className="text-sm text-muted-foreground">
-                      Quando o preço atingir seu alvo, enviamos um e-mail com o link direto
-                    </p>
-                  </div>
-                </div>
+                ))}
               </div>
             </div>
 
             <div className="bg-muted/50 rounded-2xl p-6 border border-border/50">
               <h3 className="text-lg font-bold mb-3">💡 Dicas para economizar</h3>
               <ul className="space-y-2 text-sm text-muted-foreground">
-                <li className="flex gap-2">
-                  <span>✈️</span>
-                  <span>Seja flexível com as datas (+/- 3 dias pode fazer diferença)</span>
-                </li>
-                <li className="flex gap-2">
-                  <span>📅</span>
-                  <span>Evite feriados e alta temporada quando possível</span>
-                </li>
-                <li className="flex gap-2">
-                  <span>🎒</span>
-                  <span>Considere viajar apenas com bagagem de mão</span>
-                </li>
-                <li className="flex gap-2">
-                  <span>🔔</span>
-                  <span>Configure múltiplos alertas para comparar rotas alternativas</span>
-                </li>
+                <li className="flex gap-2"><span aria-hidden>✈️</span><span>Seja flexível com as datas (+/- 3 dias pode fazer diferença)</span></li>
+                <li className="flex gap-2"><span aria-hidden>📅</span><span>Evite feriados e alta temporada quando possível</span></li>
+                <li className="flex gap-2"><span aria-hidden>🎒</span><span>Considere viajar apenas com bagagem de mão</span></li>
+                <li className="flex gap-2"><span aria-hidden>🔔</span><span>Configure múltiplos alertas para comparar rotas alternativas</span></li>
               </ul>
             </div>
           </div>
         </div>
 
         <AlertsPanel />
-      </div>
+      </main>
+
+      <footer className="border-t border-border/50 py-6 px-4 text-center text-xs text-muted-foreground">
+        Preços de referência obtidos de fontes públicas; o valor final pode variar no site da companhia.
+      </footer>
+
+      <AuthDialog open={authOpen} onOpenChange={setAuthOpen} />
     </div>
   );
 };
