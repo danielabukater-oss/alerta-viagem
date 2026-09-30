@@ -79,16 +79,18 @@ Deno.serve(async (req) => {
       const recentlyNotified = a.last_notified_at && now - new Date(a.last_notified_at).getTime() < DAY;
 
       if (best.price <= Number(a.target_price) && !recentlyNotified) {
-        if (brevoKey && sender) {
-          const link = best.link ? `https://www.aviasales.com${best.link}` : "https://www.aviasales.com";
-          const ok = await sendEmail(brevoKey, sender, a, best.price, link, best.airline);
-          if (ok) {
-            update.last_notified_at = now2;
-            update.status = "triggered";
-            summary.notified++;
-          }
-        } else {
-          console.warn(`Preço-alvo atingido no alerta ${a.id}, mas e-mail não configurado.`);
+        const link = best.link ? `https://www.aviasales.com${best.link}` : "https://www.aviasales.com";
+        const ch = a.notify_channel ?? "email";
+        let sent = false;
+        if (ch === "email" || ch === "both") {
+          if (brevoKey && sender) sent = (await sendEmail(brevoKey, sender, a, best.price, link, best.airline)) || sent;
+          else console.error(`Alerta ${a.id}: e-mail não configurado (BREVO_API_KEY/ALERT_SENDER_EMAIL).`);
+        }
+        if (ch === "whatsapp" || ch === "both") sent = (await sendWhatsApp(a, best.price, link)) || sent;
+        if (sent) {
+          update.last_notified_at = now2;
+          update.status = "triggered";
+          summary.notified++;
         }
       }
 
@@ -140,4 +142,25 @@ ${airline ? `<tr><td style="padding:6px 0;color:#666">Companhia</td><td style="t
     return false;
   }
   return true;
+}
+
+async function sendWhatsApp(a: any, price: number, link: string) {
+  try {
+    if (!a.whatsapp_phone || !a.callmebot_apikey) {
+      console.error(`Alerta ${a.id}: WhatsApp sem telefone ou chave CallMeBot.`);
+      return false;
+    }
+    const text = `✈️ Alerta de Passagens: ${a.origin}→${a.destination}, ida ${fmt(a.departure_date)}${a.return_date ? `, volta ${fmt(a.return_date)}` : ""}, encontrado ${brl(price)} (seu alvo ${brl(a.target_price)}). ${link}`;
+    const url = `https://api.callmebot.com/whatsapp.php?phone=${encodeURIComponent(String(a.whatsapp_phone).replace(/^\+/, ""))}&text=${encodeURIComponent(text)}&apikey=${encodeURIComponent(a.callmebot_apikey)}`;
+    const res = await fetch(url);
+    const body = await res.text();
+    if (!res.ok || /error|invalid/i.test(body)) {
+      console.error(`CallMeBot falhou no alerta ${a.id}: ${res.status} ${body.slice(0, 200)}`);
+      return false;
+    }
+    return true;
+  } catch (e) {
+    console.error(`CallMeBot erro no alerta ${a.id}:`, e instanceof Error ? e.message : e);
+    return false;
+  }
 }
