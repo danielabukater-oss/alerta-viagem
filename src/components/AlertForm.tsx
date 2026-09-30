@@ -4,7 +4,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Calendar, MapPin, DollarSign, Mail, Clock, Plane, Lock } from "lucide-react";
+import { Calendar, MapPin, DollarSign, Mail, Clock, Plane, Lock, MessageCircle } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
@@ -13,7 +13,17 @@ import { useQueryClient } from "@tanstack/react-query";
 const empty = (email = "") => ({
   origin: "", destination: "", departureDate: "", returnDate: "", targetPrice: "",
   email, frequency: "6h", maxStops: "any", checkedBaggage: "any",
+  whatsapp: "", apikey: "", notifyChannel: "email",
 });
+
+/** Normaliza para +55DDDnúmero (10 ou 11 dígitos após o 55). Retorna null se inválido. */
+export const normalizePhone = (raw: string): string | null => {
+  let d = raw.replace(/\D/g, "");
+  if (d.length >= 12 && d.startsWith("55")) d = d.slice(2);
+  if (d.startsWith("0")) d = d.slice(1);
+  if (!/^[1-9]{2}\d{8,9}$/.test(d)) return null;
+  return `+55${d}`;
+};
 
 const todayStr = () => {
   const d = new Date();
@@ -46,6 +56,11 @@ const AlertForm = ({ onRequireLogin }: { onRequireLogin: () => void }) => {
     const price = Number(f.targetPrice);
     if (!(price > 0)) return fail("O preço-alvo deve ser maior que zero.");
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.trim())) return fail("Informe um e-mail válido.");
+    const wantsWa = f.notifyChannel !== "email";
+    const phone = f.whatsapp.trim() ? normalizePhone(f.whatsapp) : null;
+    if (f.whatsapp.trim() && !phone) return fail("Celular inválido. Use DDD + número, ex: (11) 91234-5678.");
+    if (wantsWa && !phone) return fail("Informe o celular (WhatsApp) para receber alertas por WhatsApp.");
+    if (wantsWa && !f.apikey.trim()) return fail("Informe a Chave CallMeBot para receber alertas por WhatsApp.");
 
     setSaving(true);
     const { error } = await supabase.from("flight_alerts").insert({
@@ -60,7 +75,10 @@ const AlertForm = ({ onRequireLogin }: { onRequireLogin: () => void }) => {
       max_stops: f.maxStops,
       checked_baggage: f.checkedBaggage,
       status: "active",
-    } as never);
+      whatsapp_phone: phone,
+      callmebot_apikey: f.apikey.trim() || null,
+      notify_channel: f.notifyChannel,
+    });
     setSaving(false);
 
     if (error) {
@@ -71,12 +89,13 @@ const AlertForm = ({ onRequireLogin }: { onRequireLogin: () => void }) => {
         variant: "destructive",
       });
     }
-    toast({ title: "Alerta criado com sucesso! ✈️", description: "Você receberá um e-mail quando o preço atingir seu objetivo." });
+    toast({ title: "Alerta criado com sucesso!", description: "Avisaremos quando o preço atingir seu objetivo." });
     setFormData(empty(user.email ?? ""));
     qc.invalidateQueries({ queryKey: ["alerts"] });
   };
 
   const handleChange = (field: string, value: string) => setFormData((prev) => ({ ...prev, [field]: value }));
+  const needsWa = formData.notifyChannel !== "email";
 
   return (
     <Card className="shadow-soft border-border/50 backdrop-blur-sm">
@@ -164,6 +183,42 @@ const AlertForm = ({ onRequireLogin }: { onRequireLogin: () => void }) => {
               </div>
             </div>
           </div>
+
+          <div className="border-t pt-6 space-y-4">
+            <h3 className="font-semibold text-sm text-muted-foreground flex items-center gap-2"><MessageCircle className="w-4 h-4" aria-hidden />Como receber o alerta</h3>
+            <div className="space-y-2">
+              <Label htmlFor="notifyChannel">Receber alerta por</Label>
+              <Select value={formData.notifyChannel} onValueChange={(v) => handleChange("notifyChannel", v)}>
+                <SelectTrigger id="notifyChannel"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="email">E-mail</SelectItem>
+                  <SelectItem value="whatsapp">WhatsApp</SelectItem>
+                  <SelectItem value="both">Ambos</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="grid sm:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label htmlFor="whatsapp">Celular (WhatsApp){needsWa ? "" : " — opcional"}</Label>
+                <Input id="whatsapp" type="tel" inputMode="tel" placeholder="(11) 91234-5678" value={formData.whatsapp}
+                  onChange={(e) => handleChange("whatsapp", e.target.value)} aria-required={needsWa} />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="callmebot">Chave CallMeBot{needsWa ? "" : " — opcional"}</Label>
+                <Input id="callmebot" placeholder="Ex: 123456" value={formData.apikey}
+                  onChange={(e) => handleChange("apikey", e.target.value.trim())} aria-required={needsWa} />
+              </div>
+            </div>
+            <details className="rounded-lg bg-muted/50 p-4 text-sm">
+              <summary className="cursor-pointer font-medium">Como ativar o WhatsApp (grátis)</summary>
+              <ol className="list-decimal pl-5 mt-3 space-y-1 text-muted-foreground">
+                <li>Salve o número <strong className="text-foreground">+34 644 71 81 99</strong> nos contatos (CallMeBot).</li>
+                <li>Envie para ele no WhatsApp a mensagem: <code className="text-foreground">I allow callmebot to send me messages</code></li>
+                <li>Você recebe a sua chave (apikey) em instantes; cole no campo "Chave CallMeBot".</li>
+              </ol>
+            </details>
+          </div>
+
 
           <Button type="submit" disabled={saving} className="w-full bg-gradient-sky hover:opacity-90 transition-opacity text-lg py-6">
             {!user && <Lock className="w-5 h-5 mr-2" aria-hidden />}

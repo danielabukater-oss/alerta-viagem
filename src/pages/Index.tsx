@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Plane, LogIn, LogOut } from "lucide-react";
+import { Plane, LogIn, LogOut, Lightbulb, CalendarX, Briefcase, BellRing } from "lucide-react";
 import Hero from "@/components/Hero";
 import AlertForm from "@/components/AlertForm";
 import AlertsPanel from "@/components/AlertsPanel";
@@ -39,7 +39,7 @@ const Index = () => {
                 {[
                   ["Configure seu alerta", "Defina origem, destino, datas e o preço máximo que deseja pagar"],
                   ["Monitoramos para você", "Verificamos os preços automaticamente na frequência escolhida"],
-                  ["Receba alertas por e-mail", "Quando o preço atingir seu alvo, enviamos um e-mail com o link direto"],
+                  ["Receba alertas por e-mail ou WhatsApp", "Quando o preço atingir seu alvo, avisamos por e-mail ou WhatsApp com o link direto"],
                 ].map(([t, d], i) => (
                   <div key={t} className="flex gap-3">
                     <div className="flex-shrink-0 w-8 h-8 rounded-full bg-primary text-primary-foreground flex items-center justify-center font-bold">{i + 1}</div>
@@ -53,12 +53,12 @@ const Index = () => {
             </div>
 
             <div className="bg-muted/50 rounded-2xl p-6 border border-border/50">
-              <h3 className="text-lg font-bold mb-3">💡 Dicas para economizar</h3>
+              <h3 className="text-lg font-bold mb-3 flex items-center gap-2"><Lightbulb className="w-5 h-5 text-accent" aria-hidden />Dicas para economizar</h3>
               <ul className="space-y-2 text-sm text-muted-foreground">
-                <li className="flex gap-2"><span aria-hidden>✈️</span><span>Seja flexível com as datas (+/- 3 dias pode fazer diferença)</span></li>
-                <li className="flex gap-2"><span aria-hidden>📅</span><span>Evite feriados e alta temporada quando possível</span></li>
-                <li className="flex gap-2"><span aria-hidden>🎒</span><span>Considere viajar apenas com bagagem de mão</span></li>
-                <li className="flex gap-2"><span aria-hidden>🔔</span><span>Configure múltiplos alertas para comparar rotas alternativas</span></li>
+                <li className="flex gap-2"><Plane className="w-4 h-4 mt-0.5 shrink-0 text-primary" aria-hidden /><span>Seja flexível com as datas (+/- 3 dias pode fazer diferença)</span></li>
+                <li className="flex gap-2"><CalendarX className="w-4 h-4 mt-0.5 shrink-0 text-primary" aria-hidden /><span>Evite feriados e alta temporada quando possível</span></li>
+                <li className="flex gap-2"><Briefcase className="w-4 h-4 mt-0.5 shrink-0 text-primary" aria-hidden /><span>Considere viajar apenas com bagagem de mão</span></li>
+                <li className="flex gap-2"><BellRing className="w-4 h-4 mt-0.5 shrink-0 text-primary" aria-hidden /><span>Configure múltiplos alertas para comparar rotas alternativas</span></li>
               </ul>
             </div>
           </div>
