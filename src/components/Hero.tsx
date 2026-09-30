@@ -22,10 +22,10 @@ const Hero = () => {
           Nunca perca uma<br />oferta de passagem
         </h1>
         <p className="text-lg sm:text-xl md:text-2xl mb-8 text-primary-foreground/90 max-w-2xl mx-auto">
-          Configure alertas inteligentes e receba e-mails quando o preço atingir seu valor desejado
+          Configure alertas inteligentes e receba avisos por e-mail ou WhatsApp quando o preço atingir seu valor desejado
         </p>
         <div className="flex flex-wrap justify-center gap-4 sm:gap-6 text-sm">
-          {["Monitoramento automático", "Grátis", "Alertas por e-mail"].map((t) => (
+          {["Monitoramento automático", "Grátis", "Alertas por e-mail ou WhatsApp"].map((t) => (
             <div key={t} className="flex items-center gap-2">
               <div className="w-2 h-2 bg-accent rounded-full" />
               <span>{t}</span>
