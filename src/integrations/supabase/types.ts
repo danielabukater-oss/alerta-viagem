@@ -19,19 +19,26 @@ export type Database = {
           callmebot_apikey: string | null
           checked_baggage: string | null
           created_at: string
+          depart_from: string | null
+          depart_to: string | null
           departure_date: string | null
           destination: string
+          destination_type: string
           frequency: string
           id: string
           last_checked_at: string | null
           last_notified_at: string | null
+          last_offers: Json | null
           last_price: number | null
           max_stops: string | null
           notify_channel: string
           origin: string
           return_date: string | null
+          search_mode: string
           status: string
           target_price: number
+          trip_days: number | null
+          trip_days_flex: number
           updated_at: string
           user_email: string
           user_id: string | null
@@ -41,19 +48,26 @@ export type Database = {
           callmebot_apikey?: string | null
           checked_baggage?: string | null
           created_at?: string
+          depart_from?: string | null
+          depart_to?: string | null
           departure_date?: string | null
           destination: string
+          destination_type?: string
           frequency?: string
           id?: string
           last_checked_at?: string | null
           last_notified_at?: string | null
+          last_offers?: Json | null
           last_price?: number | null
           max_stops?: string | null
           notify_channel?: string
           origin: string
           return_date?: string | null
+          search_mode?: string
           status?: string
           target_price: number
+          trip_days?: number | null
+          trip_days_flex?: number
           updated_at?: string
           user_email: string
           user_id?: string | null
@@ -63,19 +77,26 @@ export type Database = {
           callmebot_apikey?: string | null
           checked_baggage?: string | null
           created_at?: string
+          depart_from?: string | null
+          depart_to?: string | null
           departure_date?: string | null
           destination?: string
+          destination_type?: string
           frequency?: string
           id?: string
           last_checked_at?: string | null
           last_notified_at?: string | null
+          last_offers?: Json | null
           last_price?: number | null
           max_stops?: string | null
           notify_channel?: string
           origin?: string
           return_date?: string | null
+          search_mode?: string
           status?: string
           target_price?: number
+          trip_days?: number | null
+          trip_days_flex?: number
           updated_at?: string
           user_email?: string
           user_id?: string | null
@@ -88,9 +109,13 @@ export type Database = {
           airline: string | null
           alert_id: string
           checked_at: string
+          depart_at: string | null
+          destination: string | null
           duration_minutes: number | null
           id: string
+          link: string | null
           price: number
+          return_at: string | null
           source: string
           stops: number | null
         }
@@ -98,9 +123,13 @@ export type Database = {
           airline?: string | null
           alert_id: string
           checked_at?: string
+          depart_at?: string | null
+          destination?: string | null
           duration_minutes?: number | null
           id?: string
+          link?: string | null
           price: number
+          return_at?: string | null
           source: string
           stops?: number | null
         }
@@ -108,9 +137,13 @@ export type Database = {
           airline?: string | null
           alert_id?: string
           checked_at?: string
+          depart_at?: string | null
+          destination?: string | null
           duration_minutes?: number | null
           id?: string
+          link?: string | null
           price?: number
+          return_at?: string | null
           source?: string
           stops?: number | null
         }
@@ -123,6 +156,33 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      profiles: {
+        Row: {
+          callmebot_apikey: string | null
+          created_at: string
+          notify_channel: string
+          updated_at: string
+          user_id: string
+          whatsapp_phone: string | null
+        }
+        Insert: {
+          callmebot_apikey?: string | null
+          created_at?: string
+          notify_channel?: string
+          updated_at?: string
+          user_id: string
+          whatsapp_phone?: string | null
+        }
+        Update: {
+          callmebot_apikey?: string | null
+          created_at?: string
+          notify_channel?: string
+          updated_at?: string
+          user_id?: string
+          whatsapp_phone?: string | null
+        }
+        Relationships: []
       }
     }
     Views: {
