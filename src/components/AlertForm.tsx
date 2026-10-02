@@ -1,83 +1,104 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Calendar, MapPin, DollarSign, Mail, Clock, Plane, Lock, MessageCircle } from "lucide-react";
+import { Calendar, MapPin, DollarSign, Mail, Clock, Plane, Lock, MessageCircle, Globe, AlertTriangle } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
+import { useProfile } from "@/hooks/useProfile";
 import { supabase } from "@/integrations/supabase/client";
 import { useQueryClient } from "@tanstack/react-query";
+import { REGIONS } from "@/lib/regions";
 
-const empty = (email = "") => ({
-  origin: "", destination: "", departureDate: "", returnDate: "", targetPrice: "",
-  email, frequency: "6h", maxStops: "any", checkedBaggage: "any",
-  whatsapp: "", apikey: "", notifyChannel: "email",
+export { normalizePhone } from "@/lib/phone";
+
+const empty = (email = "", channel = "email") => ({
+  origin: "", destInput: "", destRegion: "", searchMode: "exact",
+  departureDate: "", returnDate: "", departFrom: "", departTo: "", month: "",
+  tripDays: "", tripFlex: "1", targetPrice: "",
+  email, frequency: "6h", maxStops: "any", checkedBaggage: "any", notifyChannel: channel,
 });
 
-/** Normaliza para +55DDDnúmero (10 ou 11 dígitos após o 55). Retorna null se inválido. */
-export const normalizePhone = (raw: string): string | null => {
-  let d = raw.replace(/\D/g, "");
-  if (d.length >= 12 && d.startsWith("55")) d = d.slice(2);
-  if (d.startsWith("0")) d = d.slice(1);
-  if (!/^[1-9]{2}\d{8,9}$/.test(d)) return null;
-  return `+55${d}`;
-};
+const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const todayStr = () => ymd(new Date());
 
-const todayStr = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
-
-const AlertForm = ({ onRequireLogin }: { onRequireLogin: () => void }) => {
+const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => void; onOpenProfile: () => void }) => {
   const { toast } = useToast();
   const { user } = useAuth();
+  const { data: profile } = useProfile();
   const qc = useQueryClient();
-  const [formData, setFormData] = useState(empty());
+  const [f, setF] = useState(empty());
   const [saving, setSaving] = useState(false);
+  const [destOpen, setDestOpen] = useState(false);
 
   useEffect(() => {
-    if (user?.email) setFormData((p) => ({ ...p, email: p.email || user.email! }));
+    if (user?.email) setF((p) => ({ ...p, email: p.email || user.email! }));
   }, [user]);
+  useEffect(() => {
+    if (profile?.notify_channel) setF((p) => ({ ...p, notifyChannel: profile.notify_channel }));
+  }, [profile?.notify_channel]);
 
+  const set = (field: string, value: string) => setF((prev) => ({ ...prev, [field]: value }));
   const fail = (description: string) => toast({ title: "Verifique o formulário", description, variant: "destructive" });
+
+  const regionMatches = useMemo(() => {
+    const q = f.destInput.trim().toLowerCase();
+    return Object.entries(REGIONS).filter(([, r]) => !q || r.label.toLowerCase().includes(q) || f.destRegion);
+  }, [f.destInput, f.destRegion]);
+
+  const pickMonth = (m: string) => {
+    if (!m) return set("month", "");
+    const [y, mo] = m.split("-").map(Number);
+    const first = ymd(new Date(y, mo - 1, 1));
+    const last = ymd(new Date(y, mo, 0));
+    const t = todayStr();
+    setF((p) => ({ ...p, month: m, departFrom: first < t ? t : first, departTo: last }));
+  };
+
+  const hasWa = !!(profile?.whatsapp_phone && profile?.callmebot_apikey);
+  const needsWa = f.notifyChannel !== "email";
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) return onRequireLogin();
-    const f = formData;
-    if (!/^[A-Z]{3}$/.test(f.origin) || !/^[A-Z]{3}$/.test(f.destination))
-      return fail("Origem e destino devem ser códigos IATA com 3 letras (ex: GRU).");
-    if (f.origin === f.destination) return fail("Origem e destino devem ser diferentes.");
-    if (!f.departureDate) return fail("Informe a data de ida.");
-    if (f.departureDate < todayStr()) return fail("A data de ida não pode estar no passado.");
-    if (f.returnDate && f.returnDate <= f.departureDate) return fail("A volta deve ser depois da ida.");
+    const isRegion = !!f.destRegion;
+    const dest = isRegion ? f.destRegion : f.destInput.trim().toUpperCase();
+    if (!/^[A-Z]{3}$/.test(f.origin)) return fail("Origem deve ser um código IATA com 3 letras (ex: GRU).");
+    if (!isRegion && !/^[A-Z]{3}$/.test(dest)) return fail("Destino deve ser um código IATA de 3 letras ou uma região da lista.");
+    if (f.origin === dest) return fail("Origem e destino devem ser diferentes.");
+    const t = todayStr();
+    let extra: Record<string, unknown>;
+    if (f.searchMode === "exact") {
+      if (!f.departureDate) return fail("Informe a data de ida.");
+      if (f.departureDate < t) return fail("A data de ida não pode estar no passado.");
+      if (f.returnDate && f.returnDate <= f.departureDate) return fail("A volta deve ser depois da ida.");
+      extra = { search_mode: "exact", departure_date: f.departureDate, return_date: f.returnDate || null };
+    } else {
+      if (!f.departFrom || !f.departTo) return fail("Informe o período de ida (início e fim).");
+      if (f.departFrom < t) return fail("O início do período não pode estar no passado.");
+      if (f.departTo < f.departFrom) return fail("O fim do período deve ser depois do início.");
+      const span = (new Date(f.departTo).getTime() - new Date(f.departFrom).getTime()) / 864e5;
+      if (span > 62) return fail("O período de ida pode ter no máximo 62 dias.");
+      const days = f.tripDays ? Number(f.tripDays) : null;
+      if (days != null && !(Number.isInteger(days) && days >= 1 && days <= 60)) return fail("A duração deve ser entre 1 e 60 dias.");
+      extra = {
+        search_mode: "flexible", depart_from: f.departFrom, depart_to: f.departTo,
+        departure_date: f.departFrom, return_date: null, trip_days: days, trip_days_flex: Number(f.tripFlex),
+      };
+    }
     const price = Number(f.targetPrice);
     if (!(price > 0)) return fail("O preço-alvo deve ser maior que zero.");
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.trim())) return fail("Informe um e-mail válido.");
-    const wantsWa = f.notifyChannel !== "email";
-    const phone = f.whatsapp.trim() ? normalizePhone(f.whatsapp) : null;
-    if (f.whatsapp.trim() && !phone) return fail("Celular inválido. Use DDD + número, ex: (11) 91234-5678.");
-    if (wantsWa && !phone) return fail("Informe o celular (WhatsApp) para receber alertas por WhatsApp.");
-    if (wantsWa && !f.apikey.trim()) return fail("Informe a Chave CallMeBot para receber alertas por WhatsApp.");
+    if (needsWa && !hasWa) return fail("Configure o WhatsApp no seu perfil para receber por WhatsApp.");
 
     setSaving(true);
     const { error } = await supabase.from("flight_alerts").insert({
-      user_id: user.id,
-      user_email: f.email.trim(),
-      origin: f.origin,
-      destination: f.destination,
-      departure_date: f.departureDate,
-      return_date: f.returnDate || null,
-      target_price: price,
-      frequency: f.frequency,
-      max_stops: f.maxStops,
-      checked_baggage: f.checkedBaggage,
-      status: "active",
-      whatsapp_phone: phone,
-      callmebot_apikey: f.apikey.trim() || null,
-      notify_channel: f.notifyChannel,
+      user_id: user.id, user_email: f.email.trim(), origin: f.origin, destination: dest,
+      destination_type: isRegion ? "region" : "airport",
+      target_price: price, frequency: f.frequency, max_stops: f.maxStops, checked_baggage: f.checkedBaggage,
+      status: "active", notify_channel: f.notifyChannel, ...extra,
     });
     setSaving(false);
 
@@ -90,12 +111,9 @@ const AlertForm = ({ onRequireLogin }: { onRequireLogin: () => void }) => {
       });
     }
     toast({ title: "Alerta criado com sucesso!", description: "Avisaremos quando o preço atingir seu objetivo." });
-    setFormData(empty(user.email ?? ""));
+    setF(empty(user.email ?? "", profile?.notify_channel ?? "email"));
     qc.invalidateQueries({ queryKey: ["alerts"] });
   };
-
-  const handleChange = (field: string, value: string) => setFormData((prev) => ({ ...prev, [field]: value }));
-  const needsWa = formData.notifyChannel !== "email";
 
   return (
     <Card className="shadow-soft border-border/50 backdrop-blur-sm">
@@ -111,36 +129,96 @@ const AlertForm = ({ onRequireLogin }: { onRequireLogin: () => void }) => {
           <div className="grid sm:grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label htmlFor="origin" className="flex items-center gap-2"><MapPin className="w-4 h-4 text-primary" aria-hidden />Origem (IATA)</Label>
-              <Input id="origin" placeholder="Ex: GRU, GIG, BSB" value={formData.origin}
-                onChange={(e) => handleChange("origin", e.target.value.toUpperCase().replace(/[^A-Z]/g, ""))} maxLength={3} className="uppercase" />
+              <Input id="origin" placeholder="Ex: GRU, GIG, BSB" value={f.origin}
+                onChange={(e) => set("origin", e.target.value.toUpperCase().replace(/[^A-Z]/g, ""))} maxLength={3} className="uppercase" />
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="destination" className="flex items-center gap-2"><MapPin className="w-4 h-4 text-secondary" aria-hidden />Destino (IATA)</Label>
-              <Input id="destination" placeholder="Ex: MIA, JFK, LHR" value={formData.destination}
-                onChange={(e) => handleChange("destination", e.target.value.toUpperCase().replace(/[^A-Z]/g, ""))} maxLength={3} className="uppercase" />
+            <div className="space-y-2 relative">
+              <Label htmlFor="destination" className="flex items-center gap-2"><MapPin className="w-4 h-4 text-secondary" aria-hidden />Destino (IATA ou região)</Label>
+              <Input id="destination" role="combobox" aria-expanded={destOpen} aria-controls="dest-list" autoComplete="off"
+                placeholder="Ex: MIA ou Europa" value={f.destInput}
+                onFocus={() => setDestOpen(true)} onBlur={() => setTimeout(() => setDestOpen(false), 150)}
+                onChange={(e) => setF((p) => ({ ...p, destInput: e.target.value, destRegion: "" }))} />
+              {destOpen && regionMatches.length > 0 && (
+                <ul id="dest-list" role="listbox" className="absolute z-20 mt-1 w-full max-h-60 overflow-auto rounded-md border bg-popover text-popover-foreground shadow-md py-1">
+                  {regionMatches.map(([key, r]) => (
+                    <li key={key} role="option" aria-selected={f.destRegion === key}>
+                      <button type="button" className="w-full text-left px-3 py-2 text-sm hover:bg-muted flex items-center gap-2"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => { setF((p) => ({ ...p, destRegion: key, destInput: r.label })); setDestOpen(false); }}>
+                        <Globe className="w-4 h-4 text-primary" aria-hidden />{r.label} <span className="text-muted-foreground">({r.codes.length} cidades)</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           </div>
 
-          <div className="grid sm:grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label htmlFor="departureDate" className="flex items-center gap-2"><Calendar className="w-4 h-4 text-primary" aria-hidden />Data de Ida</Label>
-              <Input id="departureDate" type="date" min={todayStr()} value={formData.departureDate} onChange={(e) => handleChange("departureDate", e.target.value)} />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="returnDate" className="flex items-center gap-2"><Calendar className="w-4 h-4 text-secondary" aria-hidden />Data de Volta (opcional)</Label>
-              <Input id="returnDate" type="date" min={formData.departureDate || todayStr()} value={formData.returnDate} onChange={(e) => handleChange("returnDate", e.target.value)} />
-            </div>
+          <div className="space-y-2">
+            <Label htmlFor="searchMode">Tipo de busca</Label>
+            <Select value={f.searchMode} onValueChange={(v) => set("searchMode", v)}>
+              <SelectTrigger id="searchMode"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="exact">Datas exatas</SelectItem>
+                <SelectItem value="flexible">Período flexível</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
+
+          {f.searchMode === "exact" ? (
+            <div className="grid sm:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label htmlFor="departureDate" className="flex items-center gap-2"><Calendar className="w-4 h-4 text-primary" aria-hidden />Data de Ida</Label>
+                <Input id="departureDate" type="date" min={todayStr()} value={f.departureDate} onChange={(e) => set("departureDate", e.target.value)} />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="returnDate" className="flex items-center gap-2"><Calendar className="w-4 h-4 text-secondary" aria-hidden />Data de Volta (opcional)</Label>
+                <Input id="returnDate" type="date" min={f.departureDate || todayStr()} value={f.returnDate} onChange={(e) => set("returnDate", e.target.value)} />
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-4 rounded-lg border border-border/50 p-4">
+              <div className="space-y-2">
+                <Label htmlFor="month">Atalho: mês inteiro</Label>
+                <Input id="month" type="month" min={todayStr().slice(0, 7)} value={f.month} onChange={(e) => pickMonth(e.target.value)} />
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="departFrom">Ida entre</Label>
+                  <Input id="departFrom" type="date" min={todayStr()} value={f.departFrom} onChange={(e) => setF((p) => ({ ...p, departFrom: e.target.value, month: "" }))} />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="departTo">e</Label>
+                  <Input id="departTo" type="date" min={f.departFrom || todayStr()} value={f.departTo} onChange={(e) => setF((p) => ({ ...p, departTo: e.target.value, month: "" }))} />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="tripDays">Duração da viagem (dias)</Label>
+                  <Input id="tripDays" type="number" min={1} max={60} placeholder="Vazio = só ida" value={f.tripDays} onChange={(e) => set("tripDays", e.target.value)} />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="tripFlex">± tolerância</Label>
+                  <Select value={f.tripFlex} onValueChange={(v) => set("tripFlex", v)} disabled={!f.tripDays}>
+                    <SelectTrigger id="tripFlex"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {["0", "1", "2", "3"].map((n) => <SelectItem key={n} value={n}>± {n} dia{n === "1" ? "" : "s"}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+            </div>
+          )}
 
           <div className="grid sm:grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label htmlFor="targetPrice" className="flex items-center gap-2"><DollarSign className="w-4 h-4 text-accent" aria-hidden />Preço-Alvo (R$)</Label>
-              <Input id="targetPrice" type="number" inputMode="decimal" placeholder="Ex: 1500" value={formData.targetPrice}
-                onChange={(e) => handleChange("targetPrice", e.target.value)} min="1" step="0.01" />
+              <Input id="targetPrice" type="number" inputMode="decimal" placeholder="Ex: 1500" value={f.targetPrice}
+                onChange={(e) => set("targetPrice", e.target.value)} min="1" step="0.01" />
             </div>
             <div className="space-y-2">
               <Label htmlFor="email" className="flex items-center gap-2"><Mail className="w-4 h-4 text-primary" aria-hidden />E-mail para Alertas</Label>
-              <Input id="email" type="email" placeholder="seu@email.com" value={formData.email} onChange={(e) => handleChange("email", e.target.value)} />
+              <Input id="email" type="email" placeholder="seu@email.com" value={f.email} onChange={(e) => set("email", e.target.value)} />
             </div>
           </div>
 
@@ -149,7 +227,7 @@ const AlertForm = ({ onRequireLogin }: { onRequireLogin: () => void }) => {
             <div className="grid sm:grid-cols-3 gap-4">
               <div className="space-y-2">
                 <Label htmlFor="frequency" className="flex items-center gap-2"><Clock className="w-4 h-4" aria-hidden />Frequência</Label>
-                <Select value={formData.frequency} onValueChange={(v) => handleChange("frequency", v)}>
+                <Select value={f.frequency} onValueChange={(v) => set("frequency", v)}>
                   <SelectTrigger id="frequency"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="6h">A cada 6 horas</SelectItem>
@@ -160,7 +238,7 @@ const AlertForm = ({ onRequireLogin }: { onRequireLogin: () => void }) => {
               </div>
               <div className="space-y-2">
                 <Label htmlFor="maxStops">Escalas</Label>
-                <Select value={formData.maxStops} onValueChange={(v) => handleChange("maxStops", v)}>
+                <Select value={f.maxStops} onValueChange={(v) => set("maxStops", v)}>
                   <SelectTrigger id="maxStops"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="any">Qualquer</SelectItem>
@@ -172,7 +250,7 @@ const AlertForm = ({ onRequireLogin }: { onRequireLogin: () => void }) => {
               </div>
               <div className="space-y-2">
                 <Label htmlFor="checkedBaggage">Bagagem</Label>
-                <Select value={formData.checkedBaggage} onValueChange={(v) => handleChange("checkedBaggage", v)}>
+                <Select value={f.checkedBaggage} onValueChange={(v) => set("checkedBaggage", v)}>
                   <SelectTrigger id="checkedBaggage"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="any">Qualquer</SelectItem>
@@ -185,10 +263,9 @@ const AlertForm = ({ onRequireLogin }: { onRequireLogin: () => void }) => {
           </div>
 
           <div className="border-t pt-6 space-y-4">
-            <h3 className="font-semibold text-sm text-muted-foreground flex items-center gap-2"><MessageCircle className="w-4 h-4" aria-hidden />Como receber o alerta</h3>
             <div className="space-y-2">
-              <Label htmlFor="notifyChannel">Receber alerta por</Label>
-              <Select value={formData.notifyChannel} onValueChange={(v) => handleChange("notifyChannel", v)}>
+              <Label htmlFor="notifyChannel" className="flex items-center gap-2"><MessageCircle className="w-4 h-4" aria-hidden />Receber alerta por</Label>
+              <Select value={f.notifyChannel} onValueChange={(v) => set("notifyChannel", v)}>
                 <SelectTrigger id="notifyChannel"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="email">E-mail</SelectItem>
@@ -197,28 +274,14 @@ const AlertForm = ({ onRequireLogin }: { onRequireLogin: () => void }) => {
                 </SelectContent>
               </Select>
             </div>
-            <div className="grid sm:grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="whatsapp">Celular (WhatsApp){needsWa ? "" : " — opcional"}</Label>
-                <Input id="whatsapp" type="tel" inputMode="tel" placeholder="(11) 91234-5678" value={formData.whatsapp}
-                  onChange={(e) => handleChange("whatsapp", e.target.value)} aria-required={needsWa} />
+            {user && needsWa && !hasWa && (
+              <div className="flex flex-wrap items-center gap-3 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm" role="alert">
+                <AlertTriangle className="w-4 h-4 text-destructive shrink-0" aria-hidden />
+                <span className="flex-1 min-w-[180px]">Seu perfil ainda não tem celular e Chave CallMeBot.</span>
+                <Button type="button" size="sm" variant="outline" onClick={onOpenProfile}>Configurar WhatsApp</Button>
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="callmebot">Chave CallMeBot{needsWa ? "" : " — opcional"}</Label>
-                <Input id="callmebot" placeholder="Ex: 123456" value={formData.apikey}
-                  onChange={(e) => handleChange("apikey", e.target.value.trim())} aria-required={needsWa} />
-              </div>
-            </div>
-            <details className="rounded-lg bg-muted/50 p-4 text-sm">
-              <summary className="cursor-pointer font-medium">Como ativar o WhatsApp (grátis)</summary>
-              <ol className="list-decimal pl-5 mt-3 space-y-1 text-muted-foreground">
-                <li>Salve o número <strong className="text-foreground">+34 644 71 81 99</strong> nos contatos (CallMeBot).</li>
-                <li>Envie para ele no WhatsApp a mensagem: <code className="text-foreground">I allow callmebot to send me messages</code></li>
-                <li>Você recebe a sua chave (apikey) em instantes; cole no campo "Chave CallMeBot".</li>
-              </ol>
-            </details>
+            )}
           </div>
-
 
           <Button type="submit" disabled={saving} className="w-full bg-gradient-sky hover:opacity-90 transition-opacity text-lg py-6">
             {!user && <Lock className="w-5 h-5 mr-2" aria-hidden />}

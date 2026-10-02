@@ -2,16 +2,22 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Bell, Pause, Play, Trash2, TrendingDown, Mail, MessageCircle } from "lucide-react";
+import { Bell, Pause, Play, Trash2, TrendingDown, Mail, MessageCircle, Search, Loader2 } from "lucide-react";
+import { useState } from "react";
+import { regionLabel, REGIONS } from "@/lib/regions";
 import { LineChart, Line, ResponsiveContainer, Tooltip, YAxis, ReferenceLine } from "recharts";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
 
+type Offer = { destination: string; destination_name?: string; depart_at: string | null; return_at: string | null; price: number; airline?: string; transfers?: number; link: string };
 type Alert = {
   id: string; origin: string; destination: string; departure_date: string | null; return_date: string | null;
   target_price: number; last_price: number | null; last_checked_at: string | null; status: string; frequency: string; notify_channel: string;
+  destination_type: string; search_mode: string; depart_from: string | null; depart_to: string | null; trip_days: number | null; trip_days_flex: number;
+  last_offers: Offer[] | null;
 };
+const daysBetween = (a: string | null, b: string | null) => (a && b ? Math.round((new Date(b).getTime() - new Date(a).getTime()) / 864e5) : null);
 type Hist = { alert_id: string; price: number; checked_at: string };
 
 const brl = (n: number) => Number(n).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -102,10 +108,12 @@ const AlertsPanel = () => {
                       <CardTitle className="text-xl flex items-center gap-2">
                         <span className="font-mono text-primary">{a.origin}</span>
                         <span className="text-muted-foreground" aria-label="para">→</span>
-                        <span className="font-mono text-secondary">{a.destination}</span>
+                        <span className={a.destination_type === "region" ? "text-secondary" : "font-mono text-secondary"}>{a.destination_type === "region" ? regionLabel(a.destination) : a.destination}</span>
                       </CardTitle>
                       <CardDescription>
-                        Ida {fmtDate(a.departure_date)}{a.return_date ? ` · Volta ${fmtDate(a.return_date)}` : " · Só ida"} · {freqLabel[a.frequency] ?? a.frequency}
+                        {a.search_mode === "flexible"
+                          ? `Ida entre ${fmtDate(a.depart_from)} e ${fmtDate(a.depart_to)}${a.trip_days ? ` · ${a.trip_days} dias ±${a.trip_days_flex}` : " · Só ida"}`
+                          : `Ida ${fmtDate(a.departure_date)}${a.return_date ? ` · Volta ${fmtDate(a.return_date)}` : " · Só ida"}`} · {freqLabel[a.frequency] ?? a.frequency}
                       </CardDescription>
                     </div>
                     <div className="flex flex-col items-end gap-1 shrink-0">
