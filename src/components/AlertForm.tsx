@@ -1,21 +1,21 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Calendar, MapPin, DollarSign, Mail, Clock, Plane, Lock, MessageCircle, Globe, AlertTriangle } from "lucide-react";
+import { Calendar, MapPin, DollarSign, Mail, Clock, Plane, Lock, MessageCircle, AlertTriangle } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
 import { useProfile } from "@/hooks/useProfile";
 import { supabase } from "@/integrations/supabase/client";
 import { useQueryClient } from "@tanstack/react-query";
-import { REGIONS } from "@/lib/regions";
+import PlaceInput from "@/components/PlaceInput";
 
 export { normalizePhone } from "@/lib/phone";
 
 const empty = (email = "", channel = "email") => ({
-  origin: "", destInput: "", destRegion: "", searchMode: "exact",
+  origin: "", originText: "", destInput: "", destRegion: "", destCode: "", searchMode: "exact",
   departureDate: "", returnDate: "", departFrom: "", departTo: "", month: "",
   tripDays: "", tripFlex: "1", targetPrice: "",
   email, frequency: "6h", maxStops: "any", checkedBaggage: "any", notifyChannel: channel,
@@ -31,7 +31,6 @@ const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => vo
   const qc = useQueryClient();
   const [f, setF] = useState(empty());
   const [saving, setSaving] = useState(false);
-  const [destOpen, setDestOpen] = useState(false);
 
   useEffect(() => {
     if (user?.email) setF((p) => ({ ...p, email: p.email || user.email! }));
@@ -42,11 +41,6 @@ const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => vo
 
   const set = (field: string, value: string) => setF((prev) => ({ ...prev, [field]: value }));
   const fail = (description: string) => toast({ title: "Verifique o formulário", description, variant: "destructive" });
-
-  const regionMatches = useMemo(() => {
-    const q = f.destInput.trim().toLowerCase();
-    return Object.entries(REGIONS).filter(([, r]) => !q || r.label.toLowerCase().includes(q) || f.destRegion);
-  }, [f.destInput, f.destRegion]);
 
   const pickMonth = (m: string) => {
     if (!m) return set("month", "");
@@ -64,9 +58,9 @@ const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => vo
     e.preventDefault();
     if (!user) return onRequireLogin();
     const isRegion = !!f.destRegion;
-    const dest = isRegion ? f.destRegion : f.destInput.trim().toUpperCase();
-    if (!/^[A-Z]{3}$/.test(f.origin)) return fail("Origem deve ser um código IATA com 3 letras (ex: GRU).");
-    if (!isRegion && !/^[A-Z]{3}$/.test(dest)) return fail("Destino deve ser um código IATA de 3 letras ou uma região da lista.");
+    const dest = isRegion ? f.destRegion : f.destCode;
+    if (!/^[A-Z]{3}$/.test(f.origin)) return fail("Escolha a origem na lista (ou digite um código de 3 letras, ex: GRU).");
+    if (!isRegion && !/^[A-Z]{3}$/.test(dest)) return fail("Escolha o destino na lista (cidade, aeroporto ou região) ou digite um código de 3 letras.");
     if (f.origin === dest) return fail("Origem e destino devem ser diferentes.");
     const t = todayStr();
     let extra: Record<string, unknown>;
@@ -127,30 +121,18 @@ const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => vo
       <CardContent>
         <form onSubmit={handleSubmit} className="space-y-6" noValidate>
           <div className="grid sm:grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label htmlFor="origin" className="flex items-center gap-2"><MapPin className="w-4 h-4 text-primary" aria-hidden />Origem (IATA)</Label>
-              <Input id="origin" placeholder="Ex: GRU, GIG, BSB" value={f.origin}
-                onChange={(e) => set("origin", e.target.value.toUpperCase().replace(/[^A-Z]/g, ""))} maxLength={3} className="uppercase" />
+            <div className="space-y-2 min-w-0">
+              <Label htmlFor="origin" className="flex items-center gap-2"><MapPin className="w-4 h-4 text-primary" aria-hidden />Origem (cidade ou aeroporto)</Label>
+              <PlaceInput id="origin" placeholder="Ex: São Paulo ou GRU" text={f.originText}
+                onText={(t) => set("originText", t)}
+                onPick={(p, label) => setF((prev) => ({ ...prev, origin: p?.code ?? "", originText: label }))} />
             </div>
-            <div className="space-y-2 relative">
-              <Label htmlFor="destination" className="flex items-center gap-2"><MapPin className="w-4 h-4 text-secondary" aria-hidden />Destino (IATA ou região)</Label>
-              <Input id="destination" role="combobox" aria-expanded={destOpen} aria-controls="dest-list" autoComplete="off"
-                placeholder="Ex: MIA ou Europa" value={f.destInput}
-                onFocus={() => setDestOpen(true)} onBlur={() => setTimeout(() => setDestOpen(false), 150)}
-                onChange={(e) => setF((p) => ({ ...p, destInput: e.target.value, destRegion: "" }))} />
-              {destOpen && regionMatches.length > 0 && (
-                <ul id="dest-list" role="listbox" className="absolute z-20 mt-1 w-full max-h-60 overflow-auto rounded-md border bg-popover text-popover-foreground shadow-md py-1">
-                  {regionMatches.map(([key, r]) => (
-                    <li key={key} role="option" aria-selected={f.destRegion === key}>
-                      <button type="button" className="w-full text-left px-3 py-2 text-sm hover:bg-muted flex items-center gap-2"
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => { setF((p) => ({ ...p, destRegion: key, destInput: r.label })); setDestOpen(false); }}>
-                        <Globe className="w-4 h-4 text-primary" aria-hidden />{r.label} <span className="text-muted-foreground">({r.codes.length} cidades)</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
+            <div className="space-y-2 min-w-0">
+              <Label htmlFor="destination" className="flex items-center gap-2"><MapPin className="w-4 h-4 text-secondary" aria-hidden />Destino (cidade, aeroporto ou região)</Label>
+              <PlaceInput id="destination" withRegions placeholder="Ex: Lisboa, Orlando ou Europa" text={f.destInput}
+                onText={(t) => set("destInput", t)}
+                onPick={(p, label) => setF((prev) => ({ ...prev, destInput: label,
+                  destRegion: p?.kind === "region" ? p.code : "", destCode: p && p.kind !== "region" ? p.code : "" }))} />
             </div>
           </div>
 
