@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Bell, Pause, Play, Trash2, TrendingDown, Mail, MessageCircle, Search, Loader2 } from "lucide-react";
+import { Bell, Pause, Play, Trash2, TrendingDown, Mail, MessageCircle, Search, Loader2, ChevronDown, ExternalLink } from "lucide-react";
 import { useState } from "react";
 import { regionLabel, REGIONS } from "@/lib/regions";
 import { LineChart, Line, ResponsiveContainer, Tooltip, YAxis, ReferenceLine } from "recharts";
@@ -10,18 +10,21 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
 
-type Offer = { destination: string; destination_name?: string; depart_at: string | null; return_at: string | null; price: number; airline?: string; transfers?: number; link: string };
+type Offer = { destination: string; city?: string; depart_at: string | null; return_at: string | null; days?: number | null; price: number; airline?: string; transfers?: number; link: string };
+type MonthStat = { month: string; avg: number; min: number; samples: number };
 type Alert = {
   id: string; origin: string; destination: string; departure_date: string | null; return_date: string | null;
   target_price: number; last_price: number | null; last_checked_at: string | null; status: string; frequency: string; notify_channel: string;
   destination_type: string; search_mode: string; depart_from: string | null; depart_to: string | null; trip_days: number | null; trip_days_flex: number;
-  last_offers: Offer[] | null;
+  last_offers: Offer[] | null; month_stats: MonthStat[] | null;
 };
 const daysBetween = (a: string | null, b: string | null) => (a && b ? Math.round((new Date(b).getTime() - new Date(a).getTime()) / 864e5) : null);
 type Hist = { alert_id: string; price: number; checked_at: string };
 
 const brl = (n: number) => Number(n).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const fmtDate = (d: string | null) => (d ? new Date(d + "T00:00:00").toLocaleDateString("pt-BR") : "—");
+const fmtShort = (d: string | null) => (d ? d.slice(0, 10).split("-").reverse().slice(0, 2).join("/") : "—");
+const monthName = (m: string) => new Date(m + "-01T00:00:00").toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
 const freqLabel: Record<string, string> = { "6h": "a cada 6h", "12h": "a cada 12h", "24h": "1x por dia" };
 const statusInfo: Record<string, { label: string; cls: string }> = {
   active: { label: "Ativo", cls: "" },
@@ -47,11 +50,26 @@ const AlertsPanel = () => {
           .in("alert_id", ids).order("checked_at", { ascending: true }).limit(1000);
         hist = (h ?? []) as Hist[];
       }
-      return { alerts: (alerts ?? []) as Alert[], hist };
+      return { alerts: (alerts ?? []) as unknown as Alert[], hist };
     },
   });
 
+  const [busy, setBusy] = useState<string | null>(null);
+  const [openOffers, setOpenOffers] = useState<Record<string, boolean>>({});
+
   if (!user) return null;
+
+  const searchNow = async (a: Alert) => {
+    setBusy(a.id);
+    const { data: r, error } = await supabase.functions.invoke("check-flight-prices", { body: { alert_id: a.id } });
+    setBusy(null);
+    if (error || r?.error) toast({ title: "Não foi possível buscar agora", description: "Tente novamente em instantes.", variant: "destructive" });
+    else {
+      toast({ title: "Busca concluída", description: r?.best_price != null ? `Melhor preço: ${brl(r.best_price)}` : "Nenhuma passagem encontrada com esses filtros." });
+      setOpenOffers((o) => ({ ...o, [a.id]: true }));
+    }
+    qc.invalidateQueries({ queryKey: ["alerts"] });
+  };
   const alerts = data?.alerts ?? [];
   const activeCount = alerts.filter((a) => a.status === "active").length;
 
@@ -163,7 +181,55 @@ const AlertsPanel = () => {
                     )}
                   </div>
 
-                  <div className="flex gap-2 pt-2 border-t">
+                  {(() => {
+                    const offers = (a.last_offers ?? []).slice(0, 5);
+                    const stats = a.month_stats ?? [];
+                    if (!offers.length && !stats.length) return null;
+                    const isOpen = !!openOffers[a.id];
+                    return (
+                      <div className="rounded-lg border border-border/50">
+                        <button type="button" className="w-full flex items-center justify-between px-3 py-2 text-sm font-semibold"
+                          aria-expanded={isOpen} onClick={() => setOpenOffers((o) => ({ ...o, [a.id]: !isOpen }))}>
+                          Melhores opções encontradas
+                          <ChevronDown className={`w-4 h-4 transition-transform ${isOpen ? "rotate-180" : ""}`} aria-hidden />
+                        </button>
+                        {isOpen && (
+                          <div className="px-3 pb-3 space-y-2">
+                            {offers.length ? offers.map((o, i) => {
+                              const days = o.days ?? daysBetween(o.depart_at, o.return_at);
+                              return (
+                                <div key={i} className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted/40 p-2 text-sm">
+                                  <div className="min-w-0">
+                                    <p className="font-medium break-words">{o.city || o.destination} <span className="font-mono text-muted-foreground">({o.destination})</span></p>
+                                    <p className="text-xs text-muted-foreground">
+                                      Ida {fmtShort(o.depart_at)}{o.return_at ? ` · Volta ${fmtShort(o.return_at)}` : " · Só ida"}{days ? ` · ${days} dias` : ""}
+                                      {o.airline ? ` · ${o.airline}` : ""} · {o.transfers ? `${o.transfers} parada(s)` : "Direto"}
+                                    </p>
+                                  </div>
+                                  <div className="flex items-center gap-2 shrink-0">
+                                    <span className="font-bold text-accent">{brl(o.price)}</span>
+                                    <Button size="sm" asChild><a href={o.link} target="_blank" rel="noopener noreferrer">Ver oferta<ExternalLink className="w-3.5 h-3.5 ml-1" aria-hidden /></a></Button>
+                                  </div>
+                                </div>
+                              );
+                            }) : (
+                              <div className="text-sm text-muted-foreground space-y-1">
+                                <p>Nenhuma passagem encontrada com esses filtros.</p>
+                                {stats.map((m) => (
+                                  <p key={m.month}>Preço médio em {monthName(m.month)}: <strong className="text-foreground">{brl(m.avg)}</strong> (mín {brl(m.min)})</p>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+
+                  <div className="flex flex-wrap gap-2 pt-2 border-t">
+                    <Button size="sm" className="flex-1 min-w-[130px]" onClick={() => searchNow(a)} disabled={busy === a.id}>
+                      {busy === a.id ? <Loader2 className="w-4 h-4 mr-1 animate-spin" aria-hidden /> : <Search className="w-4 h-4 mr-1" aria-hidden />}Buscar agora
+                    </Button>
                     <Button size="sm" variant="outline" className="flex-1" onClick={() => toggle(a)}>
                       {a.status === "active" ? <><Pause className="w-4 h-4 mr-1" aria-hidden />Pausar</> : <><Play className="w-4 h-4 mr-1" aria-hidden />Reativar</>}
                     </Button>
