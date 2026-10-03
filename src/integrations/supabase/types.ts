@@ -32,7 +32,6 @@ export type Database = {
           last_price: number | null
           max_stops: string | null
           month_stats: Json | null
-          month_stats: Json | null
           notify_channel: string
           origin: string
           return_date: string | null
@@ -63,7 +62,6 @@ export type Database = {
           last_price?: number | null
           max_stops?: string | null
           month_stats?: Json | null
-          month_stats?: Json | null
           notify_channel?: string
           origin: string
           return_date?: string | null
@@ -93,7 +91,6 @@ export type Database = {
           last_offers?: Json | null
           last_price?: number | null
           max_stops?: string | null
-          month_stats?: Json | null
           month_stats?: Json | null
           notify_channel?: string
           origin?: string
