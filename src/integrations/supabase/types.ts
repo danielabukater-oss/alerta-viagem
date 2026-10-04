@@ -187,6 +187,39 @@ export type Database = {
         }
         Relationships: []
       }
+      route_price_stats: {
+        Row: {
+          avg_price: number
+          destination: string
+          min_price: number
+          month: string
+          origin: string
+          sample_date: string
+          samples: number
+          updated_at: string
+        }
+        Insert: {
+          avg_price: number
+          destination: string
+          min_price: number
+          month: string
+          origin: string
+          sample_date?: string
+          samples?: number
+          updated_at?: string
+        }
+        Update: {
+          avg_price?: number
+          destination?: string
+          min_price?: number
+          month?: string
+          origin?: string
+          sample_date?: string
+          samples?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
