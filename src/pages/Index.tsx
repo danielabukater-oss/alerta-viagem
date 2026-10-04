@@ -17,7 +17,7 @@ const Index = () => {
     <div className="min-h-screen bg-background flex flex-col">
       <header className="container mx-auto px-4 py-4 max-w-7xl flex items-center justify-between gap-3">
         <a href="/" className="flex items-center gap-2 font-bold text-lg">
-          <Plane className="w-5 h-5 text-primary" aria-hidden /> Alerta de Passagens
+          <Plane className="w-5 h-5 text-primary" aria-hidden /> Alerta de Viagem
         </a>
         {user ? (
           <div className="flex items-center gap-2 min-w-0">
