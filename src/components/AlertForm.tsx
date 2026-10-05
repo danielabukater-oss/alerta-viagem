@@ -1,16 +1,21 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Calendar, MapPin, DollarSign, Mail, Clock, Plane, Lock, MessageCircle, AlertTriangle } from "lucide-react";
+import { Calendar, MapPin, DollarSign, Mail, Clock, Plane, Lock, MessageCircle, AlertTriangle, Search, Loader2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
 import { useProfile } from "@/hooks/useProfile";
 import { supabase } from "@/integrations/supabase/client";
 import { useQueryClient } from "@tanstack/react-query";
 import PlaceInput from "@/components/PlaceInput";
+import OfferCard, { AirlineTable, type AirlinePrice, type FlightOffer } from "@/components/OfferCard";
+import { brl, flightLinks } from "@/lib/flightLinks";
+
+type Preview = { offers?: FlightOffer[]; top3?: FlightOffer[]; by_airline?: AirlinePrice[]; month_stats?: Array<{month: string; avg: number; min: number; samples: number}>; period_avg?: number | null; period_min?: number | null; samples?: number; best_price?: number | null; best_airline?: string | null; best_link?: string | null; best_google_flights_url?: string | null; best_kayak_url?: string | null; error?: string };
+const AIRLINES = [ ["AD", "Azul"], ["LA", "LATAM"], ["G3", "GOL"], ["TP", "TAP"], ["AA", "American"], ["DL", "Delta"], ["UA", "United"], ["AF", "Air France"], ["KL", "KLM"], ["IB", "Iberia"], ["UX", "Air Europa"], ["LH", "Lufthansa"], ["BA", "British"], ["CM", "Copa"], ["AV", "Avianca"], ["EK", "Emirates"], ["QR", "Qatar"], ["TK", "Turkish"] ];
 
 export { normalizePhone } from "@/lib/phone";
 
@@ -31,9 +36,14 @@ const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => vo
   const qc = useQueryClient();
   const [f, setF] = useState(empty());
   const [saving, setSaving] = useState(false);
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState("");
+  const [airlines, setAirlines] = useState<string[]>([]);
+  const requestId = useRef(0);
 
   useEffect(() => {
-    if (user?.email) setF((p) => ({ ...p, email: p.email || user.email! }));
+    if (user?.email) setF((p) => ({ ...p, email: p.email || user.email }));
   }, [user]);
   useEffect(() => {
     if (profile?.notify_channel) setF((p) => ({ ...p, notifyChannel: profile.notify_channel }));
@@ -53,6 +63,40 @@ const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => vo
 
   const hasWa = !!(profile?.whatsapp_phone && profile?.callmebot_apikey);
   const needsWa = f.notifyChannel !== "email";
+
+  const destination = f.destRegion || f.destCode;
+  const validDates = f.searchMode === "exact"
+    ? !!f.departureDate && f.departureDate >= todayStr() && (!f.returnDate || f.returnDate > f.departureDate)
+    : !!f.departFrom && !!f.departTo && f.departFrom >= todayStr() && f.departTo >= f.departFrom && (new Date(f.departTo).getTime() - new Date(f.departFrom).getTime()) / 864e5 <= 62 && (!f.tripDays || (Number.isInteger(Number(f.tripDays)) && Number(f.tripDays) >= 1 && Number(f.tripDays) <= 60));
+  const canPreview = /^[A-Z]{3}$/.test(f.origin) && (!!f.destRegion || /^[A-Z]{3}$/.test(f.destCode)) && f.origin !== destination && validDates;
+  const previewBody = {
+    origin: f.origin, destination, destination_type: f.destRegion ? "region" : "airport", search_mode: f.searchMode,
+    departure_date: f.searchMode === "exact" ? f.departureDate : f.departFrom,
+    return_date: f.searchMode === "exact" ? f.returnDate || null : null,
+    depart_from: f.searchMode === "flexible" ? f.departFrom : null, depart_to: f.searchMode === "flexible" ? f.departTo : null,
+    trip_days: f.searchMode === "flexible" && f.tripDays ? Number(f.tripDays) : null,
+    trip_days_flex: Number(f.tripFlex), max_stops: f.maxStops,
+  };
+  const previewKey = JSON.stringify(previewBody);
+  const searchPrices = async (key = previewKey) => {
+    const id = ++requestId.current;
+    setPreviewLoading(true); setPreviewError(""); setPreview(null);
+    try {
+      const { data, error } = await supabase.functions.invoke("check-flight-prices", { body: { preview: JSON.parse(key) } });
+      if (id !== requestId.current) return;
+      if (error || data?.error) throw new Error(data?.error || "Não foi possível consultar preços agora.");
+      setPreview(data as Preview);
+    } catch (e) {
+      if (id === requestId.current) setPreviewError(e instanceof Error ? e.message : "Não foi possível consultar preços agora.");
+    } finally { if (id === requestId.current) setPreviewLoading(false); }
+  };
+  useEffect(() => {
+    ++requestId.current;
+    setPreview(null); setPreviewLoading(false); setPreviewError("");
+    if (!canPreview) return;
+    const timer = window.setTimeout(() => { void searchPrices(previewKey); }, 800);
+    return () => window.clearTimeout(timer);
+  }, [previewKey, canPreview]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -88,12 +132,12 @@ const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => vo
     if (needsWa && !hasWa) return fail("Configure o WhatsApp no seu perfil para receber por WhatsApp.");
 
     setSaving(true);
-    const { error } = await supabase.from("flight_alerts").insert({
+    const { data: created, error } = await supabase.from("flight_alerts").insert({
       user_id: user.id, user_email: f.email.trim(), origin: f.origin, destination: dest,
       destination_type: isRegion ? "region" : "airport",
       target_price: price, frequency: f.frequency, max_stops: f.maxStops, checked_baggage: f.checkedBaggage,
       status: "active", notify_channel: f.notifyChannel, ...extra,
-    });
+    }).select("id").single();
     setSaving(false);
 
     if (error) {
@@ -105,6 +149,11 @@ const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => vo
       });
     }
     toast({ title: "Alerta criado com sucesso!", description: "Avisaremos quando o preço atingir seu objetivo." });
+    if (created?.id) {
+      void supabase.functions.invoke("check-flight-prices", { body: { alert_id: created.id } })
+        .then(({ error: firstError }) => { if (firstError) console.error("Primeira busca indisponível", firstError); });
+      toast({ title: "Primeira busca iniciada" });
+    }
     setF(empty(user.email ?? "", profile?.notify_channel ?? "email"));
     qc.invalidateQueries({ queryKey: ["alerts"] });
   };
@@ -192,6 +241,38 @@ const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => vo
             </div>
           )}
 
+          <div className="space-y-3">
+            <Button type="button" className="w-full sm:w-auto" disabled={!canPreview || previewLoading} onClick={() => void searchPrices()}>
+              {previewLoading ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Search className="w-4 h-4 mr-2" />}Buscar preços agora
+            </Button>
+            {previewError && <p role="alert" className="text-sm text-destructive">{previewError}</p>}
+            <div className="space-y-2">
+              <Label>Companhias preferidas</Label>
+              <div className="flex flex-wrap gap-2" role="group" aria-label="Companhias preferidas">
+                {AIRLINES.map(([code, name]) => <Button key={code} type="button" size="sm" variant={airlines.includes(code) ? "default" : "outline"} aria-pressed={airlines.includes(code)} onClick={() => setAirlines((prev) => prev.includes(code) ? prev.filter((v) => v !== code) : [...prev, code])}>{name} {code}</Button>)}
+              </div>
+            </div>
+          </div>
+
+          {(previewLoading || preview) && <section className="space-y-4 border-t pt-5" aria-label="Resultado da busca" aria-live="polite">
+            <h3 className="text-lg font-bold">Resultado da busca</h3>
+            {previewLoading ? <p className="text-muted-foreground flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />Consultando preços…</p> : preview && (() => {
+              const options = (preview.top3?.length ? preview.top3 : preview.offers || []).filter((o) => !airlines.length || !!o.airline && airlines.includes(o.airline)).slice(0, 3);
+              const rows = (preview.by_airline || []).filter((r) => !airlines.length || !!r.code && airlines.includes(r.code));
+              const cheapest = options.length ? [...options].sort((a, b) => a.price - b.price)[0] : null;
+              const bestPrice = airlines.length ? cheapest?.price : preview.best_price;
+              const bestLink = airlines.length ? cheapest?.link : preview.best_link;
+              const links = flightLinks({ origin: f.origin, destination: cheapest?.destination || f.destCode || f.destRegion, depart_at: cheapest?.depart_at || f.departureDate || f.departFrom, return_at: cheapest?.return_at || f.returnDate, google_flights_url: airlines.length ? cheapest?.google_flights_url : preview.best_google_flights_url, kayak_url: airlines.length ? cheapest?.kayak_url : preview.best_kayak_url });
+              return <div className="space-y-4">
+                {bestPrice != null && <div className="space-y-2"><p className="text-xl font-bold text-accent">Melhor preço: {brl(bestPrice)} — {airlines.length ? cheapest?.airline_name || cheapest?.airline : preview.best_airline || "Companhia não informada"}</p><div className="flex flex-wrap gap-2">{bestLink && <Button type="button" asChild><a href={bestLink} target="_blank" rel="noopener noreferrer">Ver resultados do melhor preço</a></Button>}<Button type="button" variant="outline" asChild><a href={links.google} target="_blank" rel="noopener noreferrer">Google Voos</a></Button><Button type="button" variant="outline" asChild><a href={links.kayak} target="_blank" rel="noopener noreferrer">Kayak</a></Button></div></div>}
+                {preview.period_avg != null && <div className="space-y-2 text-sm"><p>Preço médio no período: <strong>{brl(preview.period_avg)}</strong> · Menor: {brl(preview.period_min ?? preview.period_avg)} ({preview.samples ?? 0} preços)</p><div className="flex flex-wrap gap-2"><Button type="button" size="sm" variant="outline" onClick={() => set("targetPrice", String(Math.round(preview.period_avg ?? 0)))}>Usar média ({brl(preview.period_avg)})</Button><Button type="button" size="sm" variant="outline" onClick={() => set("targetPrice", String(Math.round((preview.period_avg ?? 0) * .9)))}>Usar 10% abaixo da média</Button></div></div>}
+                {(preview.month_stats?.length ?? 0) > 1 && <div className="text-xs text-muted-foreground">{preview.month_stats?.map((m) => <p key={m.month}>{m.month}: média {brl(m.avg)} · menor {brl(m.min)} ({m.samples} preços)</p>)}</div>}
+                {options.length ? <><h4 className="font-semibold">3 melhores opções</h4>{options.map((o, i) => <OfferCard key={`${o.airline}-${o.depart_at}-${i}`} offer={o} origin={f.origin} />)}<AirlineTable rows={rows} /></> : <div className="space-y-2 text-sm"><p>Nenhuma passagem com esses filtros agora — use a média como referência.</p>{preview.month_stats?.map((m) => <p key={m.month}>Média em {m.month}: {brl(m.avg)} (mín {brl(m.min)})</p>)}<div className="flex gap-2"><Button type="button" variant="outline" asChild><a href={links.google} target="_blank" rel="noopener noreferrer">Google Voos</a></Button><Button type="button" variant="outline" asChild><a href={links.kayak} target="_blank" rel="noopener noreferrer">Kayak</a></Button></div></div>}
+                <p className="text-xs text-muted-foreground">A busca grátis usa preços recentes do Aviasales; para ver todas as companhias ao vivo, compare no Google Voos/Kayak. Preços de referência de buscas recentes; podem variar.</p>
+              </div>;
+            })()}
+          </section>}
+
           <div className="grid sm:grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label htmlFor="targetPrice" className="flex items-center gap-2"><DollarSign className="w-4 h-4 text-accent" aria-hidden />Preço-Alvo (R$)</Label>
@@ -203,6 +284,7 @@ const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => vo
               <Input id="email" type="email" placeholder="seu@email.com" value={f.email} onChange={(e) => set("email", e.target.value)} />
             </div>
           </div>
+          {preview?.period_min != null && Number(f.targetPrice) > 0 && Number(f.targetPrice) < preview.period_min * .5 && <p className="text-sm text-muted-foreground" role="status">Seu preço-alvo está abaixo de 50% do menor preço encontrado. Talvez seja difícil encontrar uma oferta nesse valor.</p>}
 
           <div className="border-t pt-6">
             <h3 className="font-semibold mb-4 text-sm text-muted-foreground">Preferências Opcionais</h3>
