@@ -9,8 +9,11 @@ import { LineChart, Line, ResponsiveContainer, Tooltip, YAxis, ReferenceLine } f
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
+import OfferCard, { AirlineTable, type AirlinePrice, type FlightOffer } from "@/components/OfferCard";
+import { brl, flightLinks } from "@/lib/flightLinks";
+import { ToastAction } from "@/components/ui/toast";
 
-type Offer = { destination: string; city?: string; depart_at: string | null; return_at: string | null; days?: number | null; price: number; airline?: string; transfers?: number; link: string };
+type Offer = FlightOffer;
 type MonthStat = { month: string; avg: number; min: number; samples: number };
 type Alert = {
   id: string; origin: string; destination: string; departure_date: string | null; return_date: string | null;
@@ -18,12 +21,9 @@ type Alert = {
   destination_type: string; search_mode: string; depart_from: string | null; depart_to: string | null; trip_days: number | null; trip_days_flex: number;
   last_offers: Offer[] | null; month_stats: MonthStat[] | null;
 };
-const daysBetween = (a: string | null, b: string | null) => (a && b ? Math.round((new Date(b).getTime() - new Date(a).getTime()) / 864e5) : null);
 type Hist = { alert_id: string; price: number; checked_at: string };
 
-const brl = (n: number) => Number(n).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const fmtDate = (d: string | null) => (d ? new Date(d + "T00:00:00").toLocaleDateString("pt-BR") : "—");
-const fmtShort = (d: string | null) => (d ? d.slice(0, 10).split("-").reverse().slice(0, 2).join("/") : "—");
 const monthName = (m: string) => new Date(m + "-01T00:00:00").toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
 const freqLabel: Record<string, string> = { "6h": "a cada 6h", "12h": "a cada 12h", "24h": "1x por dia" };
 const statusInfo: Record<string, { label: string; cls: string }> = {
@@ -65,7 +65,8 @@ const AlertsPanel = () => {
     setBusy(null);
     if (error || r?.error) toast({ title: "Não foi possível buscar agora", description: "Tente novamente em instantes.", variant: "destructive" });
     else {
-      toast({ title: "Busca concluída", description: r?.best_price != null ? `Melhor preço: ${brl(r.best_price)}` : "Nenhuma passagem encontrada com esses filtros." });
+      toast({ title: r?.best_price != null ? `Melhor preço: ${brl(r.best_price)}` : "Nenhuma passagem encontrada com esses filtros.",
+        action: r?.best_link ? <ToastAction altText="Abrir melhor preço" onClick={() => window.open(r.best_link, "_blank", "noopener,noreferrer")}>Abrir</ToastAction> : undefined });
       setOpenOffers((o) => ({ ...o, [a.id]: true }));
     }
     qc.invalidateQueries({ queryKey: ["alerts"] });
@@ -118,6 +119,9 @@ const AlertsPanel = () => {
             const series = (data?.hist ?? []).filter((h) => h.alert_id === a.id).map((h) => ({ price: Number(h.price), t: h.checked_at }));
             const st = statusInfo[a.status] ?? statusInfo.active;
             const hit = a.last_price != null && Number(a.last_price) <= Number(a.target_price);
+            const offers = (a.last_offers ?? []).slice(0, 5);
+            const best = [...offers].sort((x, y) => x.price - y.price)[0];
+            const bestLinks = best ? flightLinks({ origin: a.origin, destination: best.destination, depart_at: best.depart_at, return_at: best.return_at, google_flights_url: best.google_flights_url, kayak_url: best.kayak_url }) : null;
             return (
               <Card key={a.id} className="shadow-soft border-border/50">
                 <CardHeader className="pb-3">
@@ -153,9 +157,10 @@ const AlertsPanel = () => {
                     <div>
                       <p className="text-muted-foreground mb-1">Último preço</p>
                       <p className="font-bold flex items-center gap-1">
-                        {a.last_price != null ? brl(a.last_price) : "—"}
+                        {a.last_price != null && best?.link ? <a className="text-primary underline underline-offset-2" href={best.link} target="_blank" rel="noopener noreferrer">{brl(a.last_price)}</a> : a.last_price != null ? brl(a.last_price) : "—"}
                         {hit && <TrendingDown className="w-4 h-4 text-accent" aria-label="abaixo do alvo" />}
                       </p>
+                      {best?.link && <div className="mt-2 space-y-1"><Button size="sm" asChild><a href={best.link} target="_blank" rel="noopener noreferrer">Ver melhor preço <ExternalLink className="w-3 h-3 ml-1" /></a></Button><div className="flex gap-2 text-xs"><a className="text-primary underline" href={bestLinks?.google} target="_blank" rel="noopener noreferrer">Google Voos</a><a className="text-primary underline" href={bestLinks?.kayak} target="_blank" rel="noopener noreferrer">Kayak</a></div></div>}
                     </div>
                     <div>
                       <p className="text-muted-foreground mb-1">Última verificação</p>
@@ -182,37 +187,26 @@ const AlertsPanel = () => {
                   </div>
 
                   {(() => {
-                    const offers = (a.last_offers ?? []).slice(0, 5);
                     const stats = a.month_stats ?? [];
                     if (!offers.length && !stats.length) return null;
                     const isOpen = !!openOffers[a.id];
                     return (
                       <div className="rounded-lg border border-border/50">
-                        <button type="button" className="w-full flex items-center justify-between px-3 py-2 text-sm font-semibold"
+                        <Button type="button" variant="ghost" className="w-full flex items-center justify-between px-3 py-2 text-sm font-semibold"
                           aria-expanded={isOpen} onClick={() => setOpenOffers((o) => ({ ...o, [a.id]: !isOpen }))}>
                           Melhores opções encontradas
                           <ChevronDown className={`w-4 h-4 transition-transform ${isOpen ? "rotate-180" : ""}`} aria-hidden />
-                        </button>
+                        </Button>
                         {isOpen && (
-                          <div className="px-3 pb-3 space-y-2">
-                            {offers.length ? offers.map((o, i) => {
-                              const days = o.days ?? daysBetween(o.depart_at, o.return_at);
-                              return (
-                                <div key={i} className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted/40 p-2 text-sm">
-                                  <div className="min-w-0">
-                                    <p className="font-medium break-words">{o.city || o.destination} <span className="font-mono text-muted-foreground">({o.destination})</span></p>
-                                    <p className="text-xs text-muted-foreground">
-                                      Ida {fmtShort(o.depart_at)}{o.return_at ? ` · Volta ${fmtShort(o.return_at)}` : " · Só ida"}{days ? ` · ${days} dias` : ""}
-                                      {o.airline ? ` · ${o.airline}` : ""} · {o.transfers ? `${o.transfers} parada(s)` : "Direto"}
-                                    </p>
-                                  </div>
-                                  <div className="flex items-center gap-2 shrink-0">
-                                    <span className="font-bold text-accent">{brl(o.price)}</span>
-                                    <Button size="sm" asChild><a href={o.link} target="_blank" rel="noopener noreferrer">Ver oferta<ExternalLink className="w-3.5 h-3.5 ml-1" aria-hidden /></a></Button>
-                                  </div>
-                                </div>
-                              );
-                            }) : (
+                          <div className="px-3 pb-3 space-y-3">
+                            {offers.length ? <>
+                              {offers.map((o, i) => <OfferCard key={`${o.airline}-${o.depart_at}-${i}`} offer={o} origin={a.origin} />)}
+                              <AirlineTable rows={Object.values(offers.reduce<Record<string, AirlinePrice>>((map, o) => {
+                                const key = o.airline || "?";
+                                if (!map[key] || o.price < map[key].price) map[key] = { code: o.airline, name: o.airline_name, site: o.airline_site, price: o.price, depart: o.depart_at, return: o.return_at, transfers: o.transfers, stops: o.stops_out, destination: o.destination, city: o.city, link: o.link };
+                                return map;
+                              }, {})).sort((x, y) => x.price - y.price)} />
+                            </> : (
                               <div className="text-sm text-muted-foreground space-y-1">
                                 <p>Nenhuma passagem encontrada com esses filtros.</p>
                                 {stats.map((m) => (
