@@ -40,10 +40,10 @@ const Index = () => {
               <h3 className="text-xl font-bold mb-4">Como funciona?</h3>
               <div className="space-y-4">
                 {[
-                  ["Escolha a rota", "Digite a cidade ou aeroporto de origem e o destino — pode ser uma cidade, um aeroporto ou uma região inteira, como Europa"],
-                  ["Defina quando e quanto", "Use datas exatas ou um período flexível (mês e duração da viagem) e informe o preço máximo"],
-                  ["Monitoramos para você", "Buscamos as melhores opções na frequência escolhida; se não houver passagem, mostramos o preço médio do mês"],
-                  ["Receba o aviso", "Quando o preço atingir seu alvo, avisamos por e-mail ou WhatsApp (configure em \"Meu perfil\")"],
+                  ["Escolha a rota", "Busque por cidade, aeroporto ou região inteira, como Europa."],
+                  ["Escolha o período", "Use datas exatas ou período flexível. Em Buscar preços agora, veja o link direto do melhor preço, três opções de companhias diferentes e o menor preço por companhia."],
+                  ["Compare preços", "Consulte a média do último ano e compare também no Google Voos ou Kayak."],
+                  ["Receba o aviso", "Defina seu preço-alvo e receba um aviso por e-mail ou WhatsApp quando uma oferta atingir esse valor."],
                 ].map(([t, d], i) => (
                   <div key={t} className="flex gap-3">
                     <div className="flex-shrink-0 w-8 h-8 rounded-full bg-primary text-primary-foreground flex items-center justify-center font-bold">{i + 1}</div>
