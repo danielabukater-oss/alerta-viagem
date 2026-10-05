@@ -33,7 +33,7 @@ const Index = () => {
       <main className="container mx-auto px-4 pb-8 max-w-7xl flex-1">
         <Hero />
 
-        <div className="grid lg:grid-cols-2 gap-8 mb-12">
+        <div className="grid min-w-0 lg:grid-cols-2 gap-8 mb-12">
           <AlertForm onRequireLogin={() => setAuthOpen(true)} onOpenProfile={() => setProfileOpen(true)} />
           <div className="space-y-6">
             <div className="bg-gradient-card backdrop-blur-sm rounded-2xl p-6 border border-border/50">

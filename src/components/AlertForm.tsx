@@ -159,7 +159,7 @@ const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => vo
   };
 
   return (
-    <Card className="shadow-soft border-border/50 backdrop-blur-sm">
+    <Card className="shadow-soft border-border/50 backdrop-blur-sm min-w-0 max-w-full">
       <CardHeader>
         <CardTitle className="text-2xl flex items-center gap-2">
           <Plane className="w-6 h-6 text-primary" aria-hidden />
@@ -167,7 +167,7 @@ const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => vo
         </CardTitle>
         <CardDescription>Defina sua rota e preço desejado. Avisaremos quando encontrarmos ofertas!</CardDescription>
       </CardHeader>
-      <CardContent>
+      <CardContent className="min-w-0">
         <form onSubmit={handleSubmit} className="space-y-6" noValidate>
           <div className="grid sm:grid-cols-2 gap-4">
             <div className="space-y-2 min-w-0">
@@ -254,7 +254,7 @@ const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => vo
             </div>
           </div>
 
-          {(previewLoading || preview) && <section className="space-y-4 border-t pt-5" aria-label="Resultado da busca" aria-live="polite">
+          {(previewLoading || preview) && <section className="space-y-4 border-t pt-5 min-w-0 max-w-full" aria-label="Resultado da busca" aria-live="polite">
             <h3 className="text-lg font-bold">Resultado da busca</h3>
             {previewLoading ? <p className="text-muted-foreground flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />Consultando preços…</p> : preview && (() => {
               const options = (preview.top3?.length ? preview.top3 : preview.offers || []).filter((o) => !airlines.length || !!o.airline && airlines.includes(o.airline)).slice(0, 3);
