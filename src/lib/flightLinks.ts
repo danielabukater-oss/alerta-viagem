@@ -1,4 +1,4 @@
-export type FlightLinksInput = { origin: string; destination: string; depart_at?: string | null; return_at?: string | null; google_flights_url?: string | null; kayak_url?: string | null };
+export type FlightLinksInput = { origin: string; destination: string; depart_at?: string | null; return_at?: string | null; google_flights_url?: string | null; primary_link?: string | null; skyscanner_url?: string | null; momondo_url?: string | null; kayak_url?: string | null };
 
 export function flightLinks(input: FlightLinksInput) {
   const dep = input.depart_at?.slice(0, 10) || "";
@@ -6,9 +6,14 @@ export function flightLinks(input: FlightLinksInput) {
   const origin = input.origin.toUpperCase();
   const destination = input.destination.toUpperCase();
   const query = `Flights from ${origin} to ${destination} on ${dep}${ret ? ` through ${ret}` : ""}`;
+  const yymmdd = (d: string) => d.slice(2, 4) + d.slice(5, 7) + d.slice(8, 10);
+  const google = input.primary_link || input.google_flights_url || `https://www.google.com/travel/flights?q=${encodeURIComponent(query)}&curr=BRL&hl=pt-BR&gl=BR`;
   return {
-    google: input.google_flights_url || `https://www.google.com/travel/flights?q=${encodeURIComponent(query)}&curr=BRL&hl=pt-BR`,
-    kayak: input.kayak_url || `https://www.kayak.com.br/flights/${origin}-${destination}/${dep}${ret ? `/${ret}` : ""}?sort=price_a`,
+    google,
+    skyscanner: input.skyscanner_url || `https://www.skyscanner.com.br/transporte/passagens-aereas/${origin.toLowerCase()}/${destination.toLowerCase()}/${yymmdd(dep)}/${ret ? `${yymmdd(ret)}/` : ""}?adultsv2=1&cabinclass=economy&preferdirects=false`,
+    momondo: input.momondo_url || `https://www.momondo.com.br/flight-search/${origin}-${destination}/${dep}${ret ? `/${ret}` : ""}?sort=price_a`,
+    /** @deprecated mantido por compatibilidade; aponta para o Momondo */
+    kayak: input.momondo_url || `https://www.momondo.com.br/flight-search/${origin}-${destination}/${dep}${ret ? `/${ret}` : ""}?sort=price_a`,
   };
 }
 
