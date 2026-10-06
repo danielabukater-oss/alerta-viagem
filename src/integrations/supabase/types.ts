@@ -40,6 +40,7 @@ export type Database = {
           target_price: number
           trip_days: number | null
           trip_days_flex: number
+          trip_name: string | null
           updated_at: string
           user_email: string
           user_id: string | null
@@ -70,6 +71,7 @@ export type Database = {
           target_price: number
           trip_days?: number | null
           trip_days_flex?: number
+          trip_name?: string | null
           updated_at?: string
           user_email: string
           user_id?: string | null
@@ -100,6 +102,7 @@ export type Database = {
           target_price?: number
           trip_days?: number | null
           trip_days_flex?: number
+          trip_name?: string | null
           updated_at?: string
           user_email?: string
           user_id?: string | null
