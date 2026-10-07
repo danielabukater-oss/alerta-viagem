@@ -1,12 +1,15 @@
-import { ExternalLink, Plane, TrendingDown, TrendingUp } from "lucide-react";
+import { ExternalLink, TrendingDown, TrendingUp, CalendarClock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { brl, flightLinks, shortDate } from "@/lib/flightLinks";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { brl, ENGINES, flightNumberText, getPreferredLink, shortDate, type Engine, type FlightLinksInput } from "@/lib/flightLinks";
+import { usePreferredEngine } from "@/hooks/usePreferredEngine";
 
 export type FlightOffer = {
   origin?: string; destination: string; city?: string; depart_at: string | null; return_at: string | null;
   days?: number | null; price: number; airline?: string | null; airline_name?: string | null; airline_site?: string | null;
-  transfers?: number; link?: string | null; google_flights_url?: string | null; kayak_url?: string | null;
+  transfers?: number; link?: string | null; flight_number_label?: string | null; near_date?: boolean; source?: string;
+  primary_link?: string | null; google_flights_url?: string | null; skyscanner_url?: string | null; momondo_url?: string | null; kayak_url?: string | null; decolar_url?: string | null;
   out_depart?: string | null; out_arrive?: string | null; out_duration_min?: number | null; out_transfers?: number | null;
   stops_out?: Array<{ code: string; name?: string }>;
   back_depart?: string | null; back_arrive?: string | null; back_duration_min?: number | null; back_transfers?: number | null;
@@ -14,7 +17,44 @@ export type FlightOffer = {
   year_avg?: number | null; year_min?: number | null; year_samples?: number; year_basis?: string;
 };
 
-export type AirlinePrice = { code?: string | null; name?: string | null; site?: string | null; price: number; depart?: string | null; return?: string | null; transfers?: number | null; stops?: Array<{ code: string; name?: string }>; destination?: string; city?: string; link?: string | null; google_flights_url?: string | null; kayak_url?: string | null };
+export type AirlinePrice = {
+  code?: string | null; name?: string | null; site?: string | null; price: number; depart?: string | null; return?: string | null;
+  transfers?: number | null; stops?: Array<{ code: string; name?: string }>; destination?: string; city?: string; link?: string | null;
+  flight_number_label?: string | null; near_date?: boolean; primary_link?: string | null; google_flights_url?: string | null;
+  skyscanner_url?: string | null; momondo_url?: string | null; kayak_url?: string | null; decolar_url?: string | null;
+};
+
+export const offerLinkInput = (o: FlightOffer, origin: string): FlightLinksInput => ({
+  origin: o.origin || origin, destination: o.destination, depart_at: o.depart_at, return_at: o.return_at,
+  google_flights_url: o.google_flights_url, skyscanner_url: o.skyscanner_url, momondo_url: o.momondo_url,
+  kayak_url: o.kayak_url, decolar_url: o.decolar_url, airline_site: o.airline_site,
+});
+export const airlineText = (name?: string | null, code?: string | null, label?: string | null) =>
+  `Companhia: ${name || code || "Não informada"}${name && code ? ` (${code})` : ""} · ${flightNumberText(label)}`;
+
+export const NOTES = <p className="text-xs text-muted-foreground">Número do voo do 1º trecho; confirme no site da companhia. Preços de referência de buscas recentes convertidos para R$; confirme o valor final no buscador escolhido.</p>;
+
+export function EngineSelect({ id = "engine" }: { id?: string }) {
+  const { engine, setEngine } = usePreferredEngine();
+  return <div className="flex flex-wrap items-center gap-2 text-sm">
+    <label htmlFor={id} className="text-muted-foreground">Abrir links em:</label>
+    <Select value={engine} onValueChange={(v) => void setEngine(v as Engine)}>
+      <SelectTrigger id={id} className="h-8 w-[180px]"><SelectValue /></SelectTrigger>
+      <SelectContent>{ENGINES.map((e) => <SelectItem key={e.key} value={e.key}>{e.label}</SelectItem>)}</SelectContent>
+    </Select>
+  </div>;
+}
+
+/** Botão principal no buscador preferido + links menores para os demais. */
+export function EngineLinks({ input, price, mainLabel, size = "sm" }: { input: FlightLinksInput; price?: number | null; mainLabel?: string; size?: "sm" | "default" }) {
+  const { engine } = usePreferredEngine();
+  const p = getPreferredLink(input, engine);
+  const others = ENGINES.filter((e) => e.key !== p.key && p.links[e.key]);
+  return <div className="space-y-1.5">
+    <Button size={size} asChild><a href={p.url} target="_blank" rel="noopener noreferrer">{mainLabel ? `${mainLabel} · ` : ""}Ver no {p.label} (R$){price != null ? ` ${brl(price)}` : ""}<ExternalLink className="w-3 h-3 ml-1" aria-hidden /></a></Button>
+    <p className="text-xs text-muted-foreground flex flex-wrap gap-x-2 gap-y-1">Abrir em:{others.map((e, i) => <span key={e.key}><a className="text-primary underline" href={p.links[e.key]!} target="_blank" rel="noopener noreferrer">{e.label}</a>{i < others.length - 1 ? " ·" : ""}</span>)}</p>
+  </div>;
+}
 
 const dateTime = (s?: string | null) => s ? `${shortDate(s)}${s.length > 10 ? ` ${s.slice(11, 16)}` : ""}` : "—";
 const duration = (minutes?: number | null) => minutes != null ? ` · ${Math.floor(minutes / 60)}h ${minutes % 60}min` : "";
@@ -28,31 +68,32 @@ function Leg({ label, depart, arrive, minutes, count, stops, from, to }: { label
   </div>;
 }
 
+export const NearBadge = () => <Badge variant="outline" className="border-secondary/50 text-secondary"><CalendarClock className="h-3 w-3 mr-1" aria-hidden />Data próxima</Badge>;
+
 export default function OfferCard({ offer: o, origin }: { offer: FlightOffer; origin: string }) {
-  const links = flightLinks({ origin: o.origin || origin, destination: o.destination, depart_at: o.depart_at, return_at: o.return_at, google_flights_url: o.google_flights_url, kayak_url: o.kayak_url });
   const days = o.days ?? (o.depart_at && o.return_at ? Math.round((new Date(o.return_at).getTime() - new Date(o.depart_at).getTime()) / 864e5) : null);
   const delta = o.year_avg && o.year_avg > 0 ? Math.round((o.price / o.year_avg - 1) * 100) : null;
   return <article className="rounded-md border border-border bg-card p-4 space-y-3 min-w-0">
     <div className="flex flex-wrap items-start justify-between gap-2">
-      <div><p className="text-2xl font-bold text-accent">{brl(o.price)}</p><p className="font-semibold">{o.airline_name || o.airline || "Companhia não informada"}{o.airline && o.airline_name && ` (${o.airline})`}</p>
-        {o.airline_site && <a className="text-xs text-primary underline" href={o.airline_site.startsWith("http") ? o.airline_site : `https://${o.airline_site}`} target="_blank" rel="noopener noreferrer">Site da companhia <ExternalLink className="inline h-3 w-3" /></a>}</div>
-      <p className="text-sm text-muted-foreground">{o.city || o.destination}{o.city && ` (${o.destination})`}</p>
+      <div className="min-w-0"><p className="text-2xl font-bold text-accent">{brl(o.price)}</p>
+        <p className="font-semibold break-words">{airlineText(o.airline_name, o.airline, o.flight_number_label)}</p></div>
+      <div className="text-right space-y-1"><p className="text-sm text-muted-foreground">{o.city || o.destination}{o.city && ` (${o.destination})`}</p>{o.near_date && <NearBadge />}</div>
     </div>
     <Leg label="Ida" depart={o.out_depart || o.depart_at} arrive={o.out_arrive} minutes={o.out_duration_min} count={o.out_transfers ?? o.transfers ?? 0} stops={o.stops_out} from={o.origin || origin} to={o.destination} />
     {(o.back_depart || o.return_at) && <Leg label="Volta" depart={o.back_depart || o.return_at} arrive={o.back_arrive} minutes={o.back_duration_min} count={o.back_transfers ?? 0} stops={o.stops_back} from={o.destination} to={o.origin || origin} />}
     {days != null && days > 0 && <p className="text-sm text-muted-foreground">{days} dias</p>}
     {o.year_avg != null && <div className="text-sm">Média do último ano para este período: <strong>{brl(o.year_avg)}</strong> {delta != null && <Badge variant="outline" className={delta <= 0 ? "text-accent" : "text-destructive"}>{delta <= 0 ? <TrendingDown className="h-3 w-3 mr-1" /> : <TrendingUp className="h-3 w-3 mr-1" />}{Math.abs(delta)}% {delta <= 0 ? "abaixo" : "acima"} da média</Badge>}
       {o.year_basis === "referencia_atual" && <p className="text-xs text-muted-foreground">Histórico em formação; média baseada nos preços atuais do mês.</p>}</div>}
-    <div className="flex flex-wrap gap-2">
-      {o.link && <Button size="sm" asChild><a href={o.link} target="_blank" rel="noopener noreferrer"><Plane className="h-4 w-4 mr-1" />Ver oferta</a></Button>}
-      <Button size="sm" variant="outline" asChild><a href={links.google} target="_blank" rel="noopener noreferrer">Google Voos</a></Button>
-      <Button size="sm" variant="outline" asChild><a href={links.kayak} target="_blank" rel="noopener noreferrer">Kayak</a></Button>
-    </div>
+    <EngineLinks input={offerLinkInput(o, origin)} />
     <p className="text-xs text-muted-foreground">Horários previstos pela busca; confirme no site da companhia.</p>
   </article>;
 }
 
-export function AirlineTable({ rows }: { rows: AirlinePrice[] }) {
+export function AirlineTable({ rows, origin }: { rows: AirlinePrice[]; origin: string }) {
+  const { engine } = usePreferredEngine();
   if (!rows.length) return null;
-  return <div className="space-y-2 min-w-0"><h4 className="font-semibold">Menor preço por companhia</h4><div className="overflow-x-auto"><table className="w-full text-sm text-left min-w-[430px]"><thead><tr className="border-b text-muted-foreground"><th className="py-2">Companhia</th><th>Preço</th><th>Voo</th><th>Datas</th><th>Oferta</th></tr></thead><tbody>{rows.map((r, i) => <tr key={`${r.code}-${i}`} className="border-b border-border/50"><td className="py-2">{r.name || r.code || "Não informada"}{r.name && r.code && ` (${r.code})`}</td><td className="font-semibold">{brl(r.price)}</td><td>{r.transfers ? stopText(r.transfers, r.stops) : "Direto"}</td><td>{shortDate(r.depart)}{r.return ? ` – ${shortDate(r.return)}` : ""}</td><td>{r.link && <Button size="sm" variant="link" asChild><a href={r.link} target="_blank" rel="noopener noreferrer">Ver</a></Button>}</td></tr>)}</tbody></table></div></div>;
+  return <div className="space-y-2 min-w-0"><h4 className="font-semibold">Menor preço por companhia</h4><div className="overflow-x-auto"><table className="w-full text-sm text-left min-w-[560px]"><thead><tr className="border-b text-muted-foreground"><th className="py-2">Companhia</th><th>Preço</th><th>Voo</th><th>Paradas</th><th>Datas</th><th>Abrir</th></tr></thead><tbody>{rows.map((r, i) => {
+    const p = getPreferredLink({ origin, destination: r.destination || "", depart_at: r.depart, return_at: r.return, google_flights_url: r.google_flights_url, skyscanner_url: r.skyscanner_url, momondo_url: r.momondo_url, kayak_url: r.kayak_url, decolar_url: r.decolar_url, airline_site: r.site }, engine);
+    return <tr key={`${r.code}-${i}`} className="border-b border-border/50"><td className="py-2">{r.name || r.code || "Não informada"}{r.name && r.code && ` (${r.code})`}</td><td className="font-semibold">{brl(r.price)}</td><td>{flightNumberText(r.flight_number_label).replace(/^Voo /, "")}</td><td>{r.transfers ? stopText(r.transfers, r.stops) : "Direto"}</td><td>{shortDate(r.depart)}{r.return ? ` – ${shortDate(r.return)}` : ""}{r.near_date && <span className="block text-xs text-secondary">Data próxima</span>}</td><td>{r.destination && <Button size="sm" variant="link" className="px-0" asChild><a href={p.url} target="_blank" rel="noopener noreferrer">{p.label}</a></Button>}</td></tr>;
+  })}</tbody></table></div></div>;
 }
