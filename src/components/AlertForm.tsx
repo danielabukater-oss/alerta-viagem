@@ -9,12 +9,13 @@ import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
 import { useProfile } from "@/hooks/useProfile";
 import { supabase } from "@/integrations/supabase/client";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import PlaceInput from "@/components/PlaceInput";
-import OfferCard, { AirlineTable, type AirlinePrice, type FlightOffer } from "@/components/OfferCard";
-import { brl, flightLinks } from "@/lib/flightLinks";
+import OfferCard, { AirlineTable, EngineLinks, EngineSelect, NOTES, NearBadge, airlineText, offerLinkInput, type AirlinePrice, type FlightOffer } from "@/components/OfferCard";
+import { brl } from "@/lib/flightLinks";
+import { FolderPlus } from "lucide-react";
 
-type Preview = { offers?: FlightOffer[]; top3?: FlightOffer[]; by_airline?: AirlinePrice[]; month_stats?: Array<{month: string; avg: number; min: number; samples: number}>; period_avg?: number | null; period_min?: number | null; samples?: number; best_price?: number | null; best_airline?: string | null; best_link?: string | null; best_google_flights_url?: string | null; best_kayak_url?: string | null; error?: string };
+type Preview = { offers?: FlightOffer[]; top3?: FlightOffer[]; by_airline?: AirlinePrice[]; month_stats?: Array<{month: string; avg: number; min: number; samples: number}>; period_avg?: number | null; period_min?: number | null; samples?: number; best_price?: number | null; best_airline?: string | null; best_link?: string | null; best_flight_number?: string | null; best_google_flights_url?: string | null; best_skyscanner_url?: string | null; best_momondo_url?: string | null; serpapi_active?: boolean; error?: string };
 const AIRLINES = [ ["AD", "Azul"], ["LA", "LATAM"], ["G3", "GOL"], ["TP", "TAP"], ["AA", "American"], ["DL", "Delta"], ["UA", "United"], ["AF", "Air France"], ["KL", "KLM"], ["IB", "Iberia"], ["UX", "Air Europa"], ["LH", "Lufthansa"], ["BA", "British"], ["CM", "Copa"], ["AV", "Avianca"], ["EK", "Emirates"], ["QR", "Qatar"], ["TK", "Turkish"] ];
 
 export { normalizePhone } from "@/lib/phone";
@@ -41,6 +42,16 @@ const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => vo
   const [previewError, setPreviewError] = useState("");
   const [airlines, setAirlines] = useState<string[]>([]);
   const requestId = useRef(0);
+  const [tripSel, setTripSel] = useState("__none");
+  const [newTrip, setNewTrip] = useState("");
+  const [savedTrip, setSavedTrip] = useState<string | null>(null);
+  const { data: trips = [] } = useQuery({
+    queryKey: ["alerts", user?.id, "trips"], enabled: !!user,
+    queryFn: async () => {
+      const { data } = await supabase.from("flight_alerts").select("trip_name").not("trip_name", "is", null);
+      return [...new Set((data ?? []).map((t) => t.trip_name as string))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+    },
+  });
 
   useEffect(() => {
     if (user?.email) setF((p) => ({ ...p, email: p.email || user.email }));
@@ -130,13 +141,15 @@ const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => vo
     if (!(price > 0)) return fail("O preço-alvo deve ser maior que zero.");
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.trim())) return fail("Informe um e-mail válido.");
     if (needsWa && !hasWa) return fail("Configure o WhatsApp no seu perfil para receber por WhatsApp.");
+    const trip = tripSel === "__new" ? newTrip.trim() : tripSel === "__none" ? "" : tripSel;
+    if (tripSel === "__new" && (trip.length < 1 || trip.length > 60)) return fail("O nome da viagem deve ter de 1 a 60 caracteres.");
 
     setSaving(true);
     const { data: created, error } = await supabase.from("flight_alerts").insert({
       user_id: user.id, user_email: f.email.trim(), origin: f.origin, destination: dest,
       destination_type: isRegion ? "region" : "airport",
       target_price: price, frequency: f.frequency, max_stops: f.maxStops, checked_baggage: f.checkedBaggage,
-      status: "active", notify_channel: f.notifyChannel, ...extra,
+      status: "active", notify_channel: f.notifyChannel, trip_name: trip || null, ...extra,
     }).select("id").single();
     setSaving(false);
 
@@ -155,6 +168,7 @@ const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => vo
       toast({ title: "Primeira busca iniciada" });
     }
     setF(empty(user.email ?? "", profile?.notify_channel ?? "email"));
+    setSavedTrip(trip || null); setTripSel("__none"); setNewTrip("");
     qc.invalidateQueries({ queryKey: ["alerts"] });
   };
 
@@ -260,15 +274,17 @@ const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => vo
               const options = (preview.top3?.length ? preview.top3 : preview.offers || []).filter((o) => !airlines.length || !!o.airline && airlines.includes(o.airline)).slice(0, 3);
               const rows = (preview.by_airline || []).filter((r) => !airlines.length || !!r.code && airlines.includes(r.code));
               const cheapest = options.length ? [...options].sort((a, b) => a.price - b.price)[0] : null;
+              const bestOffer = airlines.length ? cheapest : (preview.offers || []).find((o) => o.price === preview.best_price) ?? cheapest;
               const bestPrice = airlines.length ? cheapest?.price : preview.best_price;
-              const bestLink = airlines.length ? cheapest?.link : preview.best_link;
-              const links = flightLinks({ origin: f.origin, destination: cheapest?.destination || f.destCode || f.destRegion, depart_at: cheapest?.depart_at || f.departureDate || f.departFrom, return_at: cheapest?.return_at || f.returnDate, google_flights_url: airlines.length ? cheapest?.google_flights_url : preview.best_google_flights_url, kayak_url: airlines.length ? cheapest?.kayak_url : preview.best_kayak_url });
+              const fallback: FlightOffer = { destination: f.destCode || (preview.offers?.[0]?.destination ?? f.destRegion), depart_at: f.departureDate || f.departFrom, return_at: f.returnDate || null, price: 0 };
+              const linkInput = offerLinkInput(bestOffer ?? fallback, f.origin);
               return <div className="space-y-4">
-                {bestPrice != null && <div className="space-y-2"><p className="text-xl font-bold text-accent">Melhor preço: {brl(bestPrice)} — {airlines.length ? cheapest?.airline_name || cheapest?.airline : preview.best_airline || "Companhia não informada"}</p><div className="flex flex-wrap gap-2">{bestLink && <Button type="button" asChild><a href={bestLink} target="_blank" rel="noopener noreferrer">Ver resultados do melhor preço</a></Button>}<Button type="button" variant="outline" asChild><a href={links.google} target="_blank" rel="noopener noreferrer">Google Voos</a></Button><Button type="button" variant="outline" asChild><a href={links.kayak} target="_blank" rel="noopener noreferrer">Kayak</a></Button></div></div>}
+                <EngineSelect id="engine-preview" />
+                {bestPrice != null && <div className="space-y-2 rounded-lg border border-accent/30 bg-accent/5 p-3"><p className="text-xl font-bold text-accent">Melhor preço: {brl(bestPrice)}</p><p className="text-sm font-medium">{bestOffer ? airlineText(bestOffer.airline_name, bestOffer.airline, bestOffer.flight_number_label) : `Companhia: ${preview.best_airline || "Não informada"}`}</p>{bestOffer?.near_date && <NearBadge />}<EngineLinks input={linkInput} size="default" mainLabel="Ver melhor preço" /></div>}
                 {preview.period_avg != null && <div className="space-y-2 text-sm"><p>Preço médio no período: <strong>{brl(preview.period_avg)}</strong> · Menor: {brl(preview.period_min ?? preview.period_avg)} ({preview.samples ?? 0} preços)</p><div className="flex flex-wrap gap-2"><Button type="button" size="sm" variant="outline" onClick={() => set("targetPrice", String(Math.round(preview.period_avg ?? 0)))}>Usar média ({brl(preview.period_avg)})</Button><Button type="button" size="sm" variant="outline" onClick={() => set("targetPrice", String(Math.round((preview.period_avg ?? 0) * .9)))}>Usar 10% abaixo da média</Button></div></div>}
                 {(preview.month_stats?.length ?? 0) > 1 && <div className="text-xs text-muted-foreground">{preview.month_stats?.map((m) => <p key={m.month}>{m.month}: média {brl(m.avg)} · menor {brl(m.min)} ({m.samples} preços)</p>)}</div>}
-                {options.length ? <><h4 className="font-semibold">3 melhores opções</h4>{options.map((o, i) => <OfferCard key={`${o.airline}-${o.depart_at}-${i}`} offer={o} origin={f.origin} />)}<AirlineTable rows={rows} /></> : <div className="space-y-2 text-sm"><p>Nenhuma passagem com esses filtros agora — use a média como referência.</p>{preview.month_stats?.map((m) => <p key={m.month}>Média em {m.month}: {brl(m.avg)} (mín {brl(m.min)})</p>)}<div className="flex gap-2"><Button type="button" variant="outline" asChild><a href={links.google} target="_blank" rel="noopener noreferrer">Google Voos</a></Button><Button type="button" variant="outline" asChild><a href={links.kayak} target="_blank" rel="noopener noreferrer">Kayak</a></Button></div></div>}
-                <p className="text-xs text-muted-foreground">A busca grátis usa preços recentes do Aviasales; para ver todas as companhias ao vivo, compare no Google Voos/Kayak. Preços de referência de buscas recentes; podem variar.</p>
+                {options.length ? <><h4 className="font-semibold">3 melhores opções</h4>{options.map((o, i) => <OfferCard key={`${o.airline}-${o.depart_at}-${i}`} offer={o} origin={f.origin} />)}<AirlineTable rows={rows} origin={f.origin} /></> : <div className="space-y-2 text-sm"><p>Nenhuma passagem com esses filtros agora — use a média como referência.</p>{preview.month_stats?.map((m) => <p key={m.month}>Média em {m.month}: {brl(m.avg)} (mín {brl(m.min)})</p>)}<EngineLinks input={linkInput} /></div>}
+                {NOTES}
               </div>;
             })()}
           </section>}
@@ -346,6 +362,20 @@ const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => vo
               </div>
             )}
           </div>
+
+          {user && <div className="space-y-2">
+            <Label htmlFor="trip" className="flex items-center gap-2"><FolderPlus className="w-4 h-4" aria-hidden />Viagem (opcional)</Label>
+            <Select value={tripSel} onValueChange={setTripSel}>
+              <SelectTrigger id="trip"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__none">Sem viagem</SelectItem>
+                {trips.map((t) => <SelectItem key={t} value={t}>{t}</SelectItem>)}
+                <SelectItem value="__new">+ Nova viagem</SelectItem>
+              </SelectContent>
+            </Select>
+            {tripSel === "__new" && <Input aria-label="Nome da nova viagem" maxLength={60} placeholder="Ex: Viagem Outubro" value={newTrip} onChange={(e) => setNewTrip(e.target.value)} />}
+          </div>}
+          {savedTrip && <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border/50 p-3 text-sm" role="status"><span className="flex-1">Alerta salvo na viagem <strong>{savedTrip}</strong>.</span><Button type="button" size="sm" variant="outline" onClick={() => { setTripSel(savedTrip); setSavedTrip(null); document.getElementById("origin")?.focus(); }}>Criar outro alerta nesta viagem</Button></div>}
 
           <Button type="submit" disabled={saving} className="w-full bg-gradient-sky hover:opacity-90 transition-opacity text-lg py-6">
             {!user && <Lock className="w-5 h-5 mr-2" aria-hidden />}
