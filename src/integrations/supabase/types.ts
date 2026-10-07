@@ -38,7 +38,6 @@ export type Database = {
           search_mode: string
           status: string
           target_price: number
-          trip_name: string | null
           trip_days: number | null
           trip_days_flex: number
           trip_name: string | null
@@ -70,7 +69,6 @@ export type Database = {
           search_mode?: string
           status?: string
           target_price: number
-          trip_name: string | null
           trip_days?: number | null
           trip_days_flex?: number
           trip_name?: string | null
@@ -102,7 +100,6 @@ export type Database = {
           search_mode?: string
           status?: string
           target_price?: number
-          trip_name?: string | null
           trip_days?: number | null
           trip_days_flex?: number
           trip_name?: string | null
@@ -171,6 +168,7 @@ export type Database = {
           callmebot_apikey: string | null
           created_at: string
           notify_channel: string
+          preferred_search_engine: string
           updated_at: string
           user_id: string
           whatsapp_phone: string | null
@@ -179,6 +177,7 @@ export type Database = {
           callmebot_apikey?: string | null
           created_at?: string
           notify_channel?: string
+          preferred_search_engine?: string
           updated_at?: string
           user_id: string
           whatsapp_phone?: string | null
@@ -187,6 +186,7 @@ export type Database = {
           callmebot_apikey?: string | null
           created_at?: string
           notify_channel?: string
+          preferred_search_engine?: string
           updated_at?: string
           user_id?: string
           whatsapp_phone?: string | null
