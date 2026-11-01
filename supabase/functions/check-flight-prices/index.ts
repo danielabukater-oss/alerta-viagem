@@ -340,7 +340,7 @@ async function search(supabase: any, a: any, tp: string, marker?: string, maxDes
     done.add(k);
     const rows = await ENDPOINTS[ep](tp, q);
     counts[ep] = (counts[ep] ?? 0) + rows.length;
-    console.log(`[${ep}] ${q.orig}→${q.dq} ${q.m}${q.rm ? `/${q.rm}` : ""}${q.oneWay != null ? ` one_way=${q.oneWay}` : ""}: ${rows.length} linhas`);
+    console.log(`[${ep}] ${q.orig}→${q.dq} ${q.m}${q.rm ? `/${q.rm}` : ""}${q.oneWay != null ? ` one_way=${q.oneWay}` : ""}: ${rows.length} linhas${rows[0] ? ` (ex.: ${String(rows[0].departure_at ?? "").slice(0, 10)} R$ ${rows[0].price})` : ""}`);
     for (const o of rows) {
       const dep = String(o.departure_at ?? "").slice(0, 10);
       if (!dep || !(Number(o.price) > 0)) continue;
