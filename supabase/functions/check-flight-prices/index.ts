@@ -44,7 +44,7 @@ type Offer = {
   out_depart: string | null; out_arrive: string | null; out_duration_min: number | null; out_transfers: number; stops_out: Stop[];
   back_depart: string | null; back_arrive: string | null; back_duration_min: number | null; back_transfers: number | null; stops_back: Stop[];
   flight_number: string | null; raw_link: string | null; link: string; flight_number_label: string; primary_link: string;
-  google_flights_url: string; skyscanner_url: string; momondo_url: string; near_date: boolean; source: string; dd?: number;
+  google_flights_url: string; skyscanner_url: string; momondo_url: string; kayak_url: string; decolar_url: string; near_date: boolean; source: string; dd?: number;
   year_avg?: number | null; year_min?: number | null; year_samples?: number; year_basis?: string;
 };
 type MonthStat = { month: string; avg: number; min: number; samples: number };
@@ -87,14 +87,14 @@ async function getJson(u: string) {
 }
 
 // ---------- Dados de referência (cache) ----------
-let placesP: Promise<{ airports: Map<string, { name: string; city: string }>; cities: Map<string, string> }> | null = null;
+let placesP: Promise<{ airports: Map<string, { name: string; city: string; ok: boolean }>; cities: Map<string, string> }> | null = null;
 function places() {
   if (!placesP) placesP = (async () => {
     const [ap, ct] = await Promise.all([getJson(`${TP}/data/pt/airports.json`), getJson(`${TP}/data/pt/cities.json`)]);
     const cities = new Map<string, string>();
     for (const c of Array.isArray(ct) ? ct : []) if (c?.code) cities.set(c.code, c.name || c.name_translations?.en || c.code);
-    const airports = new Map<string, { name: string; city: string }>();
-    for (const a of Array.isArray(ap) ? ap : []) if (a?.code) airports.set(a.code, { name: a.name || a.name_translations?.en || a.code, city: a.city_code });
+    const airports = new Map<string, { name: string; city: string; ok: boolean }>();
+    for (const a of Array.isArray(ap) ? ap : []) if (a?.code) airports.set(a.code, { name: a.name || a.name_translations?.en || a.code, city: a.city_code, ok: a.flightable !== false && (!a.iata_type || a.iata_type === "airport") });
     return { airports, cities };
   })();
   return placesP;
@@ -156,6 +156,8 @@ function buildLinks(o: Offer, marker?: string) {
   const yymmdd = (d: string) => d.slice(2, 4) + d.slice(5, 7) + d.slice(8, 10);
   o.skyscanner_url = `https://www.skyscanner.com.br/transporte/passagens-aereas/${o.origin.toLowerCase()}/${o.destination.toLowerCase()}/${yymmdd(dep)}/${ret ? `${yymmdd(ret)}/` : ""}?adultsv2=1&cabinclass=economy&preferdirects=false`;
   o.momondo_url = `https://www.momondo.com.br/flight-search/${o.origin}-${o.destination}/${dep}${ret ? `/${ret}` : ""}?sort=price_a`;
+  o.kayak_url = `https://www.kayak.com.br/flights/${o.origin}-${o.destination}/${dep}${ret ? `/${ret}` : ""}?sort=price_a&currency=BRL`;
+  o.decolar_url = `https://www.decolar.com/shop/flights/results/${ret ? "roundtrip" : "oneway"}/${o.origin}/${o.destination}/${dep}${ret ? `/${ret}` : ""}/1/0/0`;
   o.flight_number_label = o.airline && o.flight_number ? `${o.airline} ${o.flight_number}` : "Nº do voo não informado pela fonte";
 }
 
@@ -174,7 +176,7 @@ function toOffer(o: any, origin: string, d: string, exactDep?: string | null, ex
     back_depart: ret && ret.length > 10 ? ret : null, back_arrive: ret && ret.length > 10 ? addMin(ret, dback) : null, back_duration_min: ret ? dback : null,
     back_transfers: ret ? Number(o.return_transfers ?? o.transfers ?? 0) : null, stops_back: [],
     flight_number: o.flight_number != null && String(o.flight_number) !== "" ? String(o.flight_number) : null, raw_link: o.link ?? null, link: "",
-    flight_number_label: "", primary_link: "", google_flights_url: "", skyscanner_url: "", momondo_url: "", near_date: false, source: "travelpayouts",
+    flight_number_label: "", primary_link: "", google_flights_url: "", skyscanner_url: "", momondo_url: "", kayak_url: "", decolar_url: "", near_date: false, source: "travelpayouts",
   };
 }
 
@@ -259,6 +261,57 @@ async function serpLive(orig: string, dest: string, dep: string, ret: string | n
   return v;
 }
 
+// ---------- Variações de aeroporto/cidade ----------
+const NEARBY: Record<string, string[]> = { SAO: ["VCP"], GRU: ["VCP"], CGH: ["VCP"], VCP: ["SAO"], MIA: ["FLL"], FLL: ["MIA"] };
+async function variants(code: string, max = 6) {
+  const c = await cityOf(code);
+  const { airports } = await places();
+  const aps: string[] = [];
+  for (const [k, v] of airports) { if (v.city === c && v.ok) aps.push(k); if (aps.length >= 3) break; }
+  return [...new Set([code, c, ...aps, ...(NEARBY[code] ?? []), ...(NEARBY[c] ?? [])])].slice(0, max);
+}
+
+// ---------- Endpoints (normalizados para o formato do prices_for_dates) ----------
+type Q = { orig: string; dq: string; d: string; m: string; rm: string | null; oneWay: boolean | null; direct: boolean };
+const objVals = (x: any) => (x && typeof x === "object" ? (Array.isArray(x) ? x : Object.values(x)) : []) as any[];
+const fromMatrix = (o: any, src: string) => ({
+  departure_at: o.depart_date, return_at: o.return_date || null, price: Number(o.value ?? o.price), transfers: o.number_of_changes ?? 0,
+  airline: o.airline ?? null, destination: o.destination, _src: src,
+});
+const ENDPOINTS: Record<string, (tp: string, q: Q) => Promise<any[]>> = {
+  prices_for_dates: async (tp, q) => {
+    const p: Record<string, string> = { origin: q.orig, destination: q.dq, departure_at: q.m, currency: "brl", sorting: "price", unique: "false", limit: "1000", token: tp };
+    if (q.oneWay != null) p.one_way = String(q.oneWay);
+    if (q.rm && q.oneWay !== true) p.return_at = q.rm;
+    if (q.direct) p.direct = "true";
+    const b = await getJson(`${TP}/aviasales/v3/prices_for_dates?${new URLSearchParams(p)}`);
+    return (Array.isArray(b?.data) ? b.data : []).map((o: any) => ({ ...o, _src: "prices_for_dates" }));
+  },
+  grouped_prices: async (tp, q) => {
+    const p: Record<string, string> = { origin: q.orig, destination: q.dq, departure_at: q.m, group_by: "departure_at", currency: "brl", token: tp };
+    if (q.rm && q.oneWay !== true) p.return_at = q.rm;
+    if (q.direct) p.direct = "true";
+    const b = await getJson(`${TP}/aviasales/v3/grouped_prices?${new URLSearchParams(p)}`);
+    return objVals(b?.data).map((o: any) => ({ ...o, _src: "grouped_prices" }));
+  },
+  calendar: async (tp, q) => {
+    const p: Record<string, string> = { origin: q.orig, destination: q.dq, depart_date: q.m, calendar_type: "departure_date", currency: "brl", token: tp };
+    if (q.rm && q.oneWay !== true) p.return_date = q.rm;
+    const b = await getJson(`${TP}/v1/prices/calendar?${new URLSearchParams(p)}`);
+    return objVals(b?.data).map((o: any) => ({ ...o, _src: "calendar" }));
+  },
+  latest: async (tp, q) => {
+    const p: Record<string, string> = { origin: q.orig, destination: q.dq, beginning_of_period: `${q.m}-01`, period_type: "month", currency: "brl", sorting: "price", limit: "1000", show_to_affiliates: "true", token: tp };
+    if (q.oneWay != null) p.one_way = String(q.oneWay);
+    const b = await getJson(`${TP}/v2/prices/latest?${new URLSearchParams(p)}`);
+    return objVals(b?.data).map((o: any) => fromMatrix(o, "latest"));
+  },
+  month_matrix: async (tp, q) => {
+    const b = await getJson(`${TP}/v2/prices/month-matrix?${new URLSearchParams({ currency: "brl", origin: q.orig, destination: q.dq, month: `${q.m}-01`, show_to_affiliates: "true", token: tp })}`);
+    return objVals(b?.data).map((o: any) => fromMatrix(o, "month_matrix"));
+  },
+};
+
 async function search(supabase: any, a: any, tp: string, marker?: string, maxDests = 20, live = false) {
   const dests: string[] = (a.destination_type === "region" ? (REGIONS[a.destination] ?? []) : [a.destination]).slice(0, maxDests);
   const maxStops = a.max_stops && a.max_stops !== "any" ? Number(a.max_stops) : null;
@@ -266,122 +319,117 @@ async function search(supabase: any, a: any, tp: string, marker?: string, maxDes
   const raw: Raw[] = [];
   let all: Offer[] = [];
   const today = ymd(new Date());
-  const pfd = async (p: Record<string, string>) => {
-    const body = await getJson(`${TP}/aviasales/v3/prices_for_dates?${new URLSearchParams({ ...p, currency: "brl", sorting: "price", unique: "false", limit: "1000", token: tp })}`);
-    return Array.isArray(body?.data) ? body.data : [];
-  };
   const origC = await cityOf(a.origin);
   const origins = [...new Set([a.origin, origC])];
 
-  let windowMonths: string[] = [];
-  if (a.search_mode === "flexible" && a.depart_from && a.depart_to) {
-    windowMonths = monthsBetween(a.depart_from, a.depart_to);
-    const tasks = dests.flatMap((d) => windowMonths.map((m) => ({ d, m })));
-    await pool(tasks, 4, async ({ d, m }) => {
-      const p: Record<string, string> = { origin: a.origin, destination: d, departure_at: m, one_way: a.trip_days ? "false" : "true" };
-      if (a.max_stops === "0") p.direct = "true";
-      for (const o of await pfd(p)) {
-        const dep = String(o.departure_at ?? "").slice(0, 10);
-        if (!dep) continue;
-        raw.push({ price: Number(o.price), month: dep.slice(0, 7), dest: d });
-        if (dep < a.depart_from || dep > a.depart_to || !stopsOk(o)) continue;
-        const off = toOffer(o, a.origin, d);
-        if (a.trip_days) {
-          if (off.days == null) continue;
-          const flex = Number(a.trip_days_flex ?? 1);
-          if (off.days < a.trip_days - flex || off.days > a.trip_days + flex) continue;
-        }
-        all.push(off);
-      }
-    });
-  } else if (a.departure_date) {
-    const dep0: string = a.departure_date, ret0: string | null = a.return_date || null;
-    const m0 = dep0.slice(0, 7);
-    windowMonths = [m0];
-    const cands: { o: any; d: string; orig: string }[] = [];
-    const inWin = (o: any, tol: number) => {
+  const flex = a.search_mode === "flexible" && !!a.depart_from && !!a.depart_to;
+  const dep0: string | null = flex ? a.depart_from : a.departure_date ?? null;
+  const ret0: string | null = flex ? null : a.return_date || null;
+  const windowMonths: string[] = flex ? monthsBetween(a.depart_from, a.depart_to) : dep0 ? [dep0.slice(0, 7)] : [];
+  const wantRet = flex ? !!a.trip_days : !!ret0;
+  const rm = ret0 ? ret0.slice(0, 7) : null;
+  const tripDays = Number(a.trip_days ?? 0), tripFlex = Number(a.trip_days_flex ?? 1);
+
+  // Coleta de candidatos
+  const cands: { o: any; d: string; orig: string }[] = [];
+  const counts: Record<string, number> = {};
+  const done = new Set<string>();
+  const run = async (ep: string, q: Q) => {
+    const k = `${ep}|${q.orig}|${q.dq}|${q.m}|${q.rm}|${q.oneWay}`;
+    if (done.has(k)) return;
+    done.add(k);
+    const rows = await ENDPOINTS[ep](tp, q);
+    counts[ep] = (counts[ep] ?? 0) + rows.length;
+    console.log(`[${ep}] ${q.orig}→${q.dq} ${q.m}${q.rm ? `/${q.rm}` : ""}${q.oneWay != null ? ` one_way=${q.oneWay}` : ""}: ${rows.length} linhas${rows[0] ? ` (ex.: ${String(rows[0].departure_at ?? "").slice(0, 10)} R$ ${rows[0].price})` : ""}`);
+    for (const o of rows) {
       const dep = String(o.departure_at ?? "").slice(0, 10);
-      if (!dep || dep < today || !stopsOk(o)) return false;
-      if (tol === Infinity) { if (dep.slice(0, 7) !== m0) return false; }
-      else if (Math.abs(dayDiff(dep0, dep)) > tol) return false;
-      const r = String(o.return_at ?? "").slice(0, 10);
-      if (ret0 && tol !== Infinity) { if (!r || Math.abs(dayDiff(ret0, r)) > tol) return false; }
-      if (r && r <= dep) return false;
-      return true;
-    };
-    const pick = (tol: number) => cands.filter((c) => inWin(c.o, tol)).map((c) => {
-      const off = toOffer(c.o, c.orig, c.d, dep0, ret0);
-      off.dd = off.depart_at ? Math.abs(dayDiff(dep0, off.depart_at)) : 99;
-      off.near_date = off.dd > 3;
-      return off;
-    });
-    const addRows = (rows: any[], orig: string, d: string) => {
-      for (const o of rows) {
-        const dep = String(o.departure_at ?? "").slice(0, 10);
-        if (dep) raw.push({ price: Number(o.price), month: dep.slice(0, 7), dest: d });
-        cands.push({ o: { ...o, destination: o.destination ?? d }, d, orig });
-      }
-    };
-    const fetchPfd = (orig: string, toCity: boolean, oneWay: string | null) => pool(dests, 4, async (d) => {
-      const dq = toCity ? await cityOf(d) : d;
-      const p: Record<string, string> = { origin: orig, destination: dq, departure_at: m0 };
-      if (oneWay != null) p.one_way = oneWay;
-      if (ret0 && oneWay !== "true") p.return_at = ret0.slice(0, 7);
-      if (a.max_stops === "0") p.direct = "true";
-      addRows(await pfd(p), orig, d);
-    });
-
-    // Google Voos ao vivo (opcional)
-    const liveOffers: Offer[] = [];
-    if (live && a.destination_type !== "region") {
-      for (const o of await serpLive(a.origin, a.destination, dep0, ret0)) {
-        if (!stopsOk(o)) continue;
-        const off = toOffer(o, a.origin, a.destination, dep0, ret0);
-        off.source = "google_live"; off.out_arrive = o._arrive ?? off.out_arrive; off.stops_out = o._layovers; off.dd = 0;
-        liveOffers.push(off);
-      }
+      if (!dep || !(Number(o.price) > 0)) continue;
+      raw.push({ price: Number(o.price), month: dep.slice(0, 7), dest: q.d });
+      cands.push({ o: { ...o, return_at: o.return_at || null, destination: o.destination ?? q.d }, d: q.d, orig: q.orig });
     }
-    const take = (tol: number) => [...liveOffers, ...pick(tol)];
+  };
+  const build = async (origs: string[], destVar: (d: string) => Promise<string[]>, oneWays: (boolean | null)[], dl: string[]) => {
+    const qs: Q[] = [];
+    for (const orig of origs) for (const d of dl) for (const dq of await destVar(d)) for (const m of windowMonths) for (const ow of oneWays)
+      qs.push({ orig, dq, d, m, rm, oneWay: ow, direct: a.max_stops === "0" });
+    return qs.slice(0, 120);
+  };
 
-    await fetchPfd(a.origin, false, ret0 ? "false" : "true");
-    all = take(3);
-    // (a) sem one_way e com one_way invertido
-    if (!all.length) { await fetchPfd(a.origin, false, null); await fetchPfd(a.origin, false, ret0 ? "true" : "false"); all = take(3); }
-    // (b) código da cidade
-    if (!all.length) { await fetchPfd(origC, true, ret0 ? "false" : "true"); await fetchPfd(origC, true, null); all = take(3); }
-    // (c) ±7 dias e depois o mês todo
-    if (!all.length) all = take(7);
-    if (!all.length) all = take(Infinity);
-    // (d) calendário e month-matrix (aeroporto e cidade)
-    if (!all.length) {
-      for (const orig of origins) {
-        await pool(dests.slice(0, 10), 4, async (d) => {
-          for (const dq of [...new Set([d, await cityOf(d)])]) {
-            const p: Record<string, string> = { origin: orig, destination: dq, depart_date: m0, calendar_type: "departure_date", currency: "brl", token: tp };
-            if (ret0) p.return_date = ret0.slice(0, 7);
-            const body = await getJson(`${TP}/v1/prices/calendar?${new URLSearchParams(p)}`);
-            addRows(body?.data && typeof body.data === "object" ? Object.values(body.data) as any[] : [], orig, d);
-          }
-        });
-        all = take(Infinity);
-        if (all.length) break;
-      }
+  // Níveis de aceitação (do mais fiel ao mais relaxado)
+  const levels = flex ? 5 : 4;
+  const accept = (o: any, l: number) => {
+    const dep = String(o.departure_at ?? "").slice(0, 10);
+    const r = o.return_at ? String(o.return_at).slice(0, 10) : "";
+    if (!dep || dep < today || !stopsOk(o)) return false;
+    if (r && r <= dep) return false;
+    if (flex) {
+      if (l < 4 && (dep < a.depart_from || dep > a.depart_to)) return false;
+      if (l >= 4) return windowMonths.includes(dep.slice(0, 7));
+      if (l === 3) return true; // qualquer duração, inclusive só ida
+      if (wantRet && !r) return false;
+      if (!tripDays || l === 2) return true;
+      const days = dayDiff(dep, r);
+      const f = l === 0 ? tripFlex : Math.max(tripFlex, 5);
+      return days >= tripDays - f && days <= tripDays + f;
     }
-    if (!all.length) {
-      for (const orig of origins) {
-        await pool(dests.slice(0, 5), 4, async (d) => {
-          for (const dq of [...new Set([d, await cityOf(d)])]) {
-            const body = await getJson(`${TP}/v2/prices/month-matrix?${new URLSearchParams({ currency: "brl", origin: orig, destination: dq, month: `${m0}-01`, show_to_affiliates: "true", token: tp })}`);
-            addRows((Array.isArray(body?.data) ? body.data : []).map((o: any) => ({
-              departure_at: o.depart_date, return_at: o.return_date || null, price: Number(o.value ?? o.price), transfers: o.number_of_changes ?? 0, airline: o.airline ?? null, destination: d,
-            })), orig, d);
-          }
-        });
-        all = take(Infinity);
-        if (all.length) break;
-      }
+    const tol = l === 0 ? 3 : l === 1 ? 7 : Infinity;
+    if (tol === Infinity) { if (dep.slice(0, 7) !== windowMonths[0]) return false; }
+    else if (Math.abs(dayDiff(dep0!, dep)) > tol) return false;
+    if (ret0 && l < 3) { if (!r) return false; if (tol !== Infinity && Math.abs(dayDiff(ret0, r)) > tol) return false; }
+    return true;
+  };
+  const mk = (c: { o: any; d: string; orig: string }, l: number) => {
+    const off = toOffer(c.o, c.orig, c.d, flex ? null : dep0, ret0);
+    off.source = c.o._src ?? "travelpayouts";
+    if (flex) { off.dd = l; off.near_date = l > 0; }
+    else {
+      off.dd = off.depart_at ? Math.abs(dayDiff(dep0!, off.depart_at)) : 99;
+      const retFar = ret0 ? !off.return_at || Math.abs(dayDiff(ret0, off.return_at)) > 3 : false;
+      off.near_date = off.dd > 3 || retFar;
+    }
+    return off;
+  };
+  const pick = () => {
+    for (let l = 0; l < levels; l++) {
+      const offs = cands.filter((c) => accept(c.o, l)).map((c) => mk(c, l));
+      if (offs.length) { if (l > 0) console.log(`Filtros relaxados (nível ${l}): ${offs.length} ofertas`); return offs; }
+    }
+    return [] as Offer[];
+  };
+
+  // Google Voos ao vivo (opcional)
+  const liveOffers: Offer[] = [];
+  if (live && !flex && dep0 && a.destination_type !== "region") {
+    for (const o of await serpLive(a.origin, a.destination, dep0, ret0)) {
+      if (!stopsOk(o)) continue;
+      const off = toOffer(o, a.origin, a.destination, dep0, ret0);
+      off.source = "google_live"; off.out_arrive = o._arrive ?? off.out_arrive; off.stops_out = o._layovers; off.dd = 0;
+      liveOffers.push(off);
     }
   }
+  const take = () => [...liveOffers, ...pick()];
+
+  if (windowMonths.length) {
+    const self = async (d: string) => [d];
+    const base = !wantRet;
+    // 1) prices_for_dates, aeroporto pedido
+    await pool(await build([a.origin], self, [base], dests), 4, (q) => run("prices_for_dates", q));
+    all = take();
+    // 2) sem one_way e com one_way invertido (aceita só ida)
+    if (!all.length) { await pool(await build([a.origin], self, [null, !base], dests), 4, (q) => run("prices_for_dates", q)); all = take(); }
+    // 3) variações de cidade/aeroporto (GRU/CGH/VCP↔SAO, MIA↔FLL…)
+    const ov = await variants(a.origin, 4);
+    const dv = async (d: string) => variants(d, a.destination_type === "region" ? 2 : 4);
+    const dl = dests.slice(0, a.destination_type === "region" ? 5 : 1);
+    if (!all.length) { await pool(await build(ov, dv, [base, null], dl), 6, (q) => run("prices_for_dates", q)); all = take(); }
+    // 4) outros endpoints
+    for (const ep of ["grouped_prices", "calendar", "latest", "month_matrix"]) {
+      if (all.length) break;
+      await pool(await build(ov, dv, [ep === "latest" ? base : null], dl), 6, (q) => run(ep, q));
+      all = take();
+    }
+  }
+  console.log("Linhas por endpoint:", JSON.stringify(counts), `candidatos=${cands.length} ofertas=${all.length}`);
 
   // Estatísticas do período
   const statsFrom = (rows: Raw[]) => windowMonths.map((m) => {
@@ -401,6 +449,7 @@ async function search(supabase: any, a: any, tp: string, marker?: string, maxDes
       });
       if (fb.length) break;
     }
+    console.log(`[month_matrix stats] ${fb.length} linhas`);
     monthStats = statsFrom(fb);
   }
   if (!monthStats.length && windowMonths.length) {
@@ -409,6 +458,7 @@ async function search(supabase: any, a: any, tp: string, marker?: string, maxDes
     const { data } = await supabase.from("route_price_stats").select("month,avg_price,min_price,samples")
       .in("origin", origins).in("destination", [...destSet]).in("month", windowMonths).gte("sample_date", ymd(new Date(Date.now() - 30 * DAY)));
     const rows = (data ?? []) as any[];
+    console.log(`[route_price_stats] ${rows.length} linhas`);
     monthStats = windowMonths.map((m) => {
       const rs = rows.filter((r) => r.month === m);
       let w = 0, sum = 0, mn = Infinity;
@@ -416,7 +466,18 @@ async function search(supabase: any, a: any, tp: string, marker?: string, maxDes
       return w ? { month: m, avg: Math.round(sum / w), min: mn, samples: w } : null;
     }).filter(Boolean) as MonthStat[];
   }
-  await upsertStats(supabase, a.origin, raw.filter(() => true));
+  await upsertStats(supabase, a.origin, raw);
+
+  // Último recurso: oferta de referência a partir do mínimo do mês
+  if (!all.length && monthStats.length && dep0) {
+    const ms = [...monthStats].sort((x, y) => x.min - y.min)[0];
+    const depRef = flex ? a.depart_from : dep0;
+    const retRef = flex ? (tripDays ? ymd(new Date(new Date(depRef).getTime() + tripDays * DAY)) : null) : ret0;
+    const ref = toOffer({ departure_at: depRef, return_at: retRef, price: ms.min, airline: null, transfers: 0, destination: dests[0] }, a.origin, dests[0], dep0, ret0);
+    ref.near_date = true; ref.source = "month_stats"; ref.dd = 0;
+    console.log(`Oferta de referência (month_stats ${ms.month}): ${ms.min}`);
+    all = [ref];
+  }
 
   const pricesIn = all.map((o) => o.price).filter((p) => p > 0);
   const period_avg = pricesIn.length ? Math.round(pricesIn.reduce((s, x) => s + x, 0) / pricesIn.length) : null;
@@ -450,7 +511,7 @@ async function search(supabase: any, a: any, tp: string, marker?: string, maxDes
   const by_airline = byAirlineOffers.map((o) => ({
     code: o.airline, name: o.airline_name, site: o.airline_site, price: o.price, depart: o.depart_at, return: o.return_at,
     transfers: o.transfers, stops: o.stops_out, destination: o.destination, city: o.city, link: o.link, flight_number_label: o.flight_number_label,
-    primary_link: o.primary_link, google_flights_url: o.google_flights_url, skyscanner_url: o.skyscanner_url, momondo_url: o.momondo_url, near_date: !!o.near_date, source: o.source,
+    primary_link: o.primary_link, google_flights_url: o.google_flights_url, skyscanner_url: o.skyscanner_url, momondo_url: o.momondo_url, kayak_url: o.kayak_url, decolar_url: o.decolar_url, near_date: !!o.near_date, source: o.source,
   }));
   const clean = (o: Offer) => { const { raw_link: _r, exact: _e, query_dest: _q, dd: _d, ...rest } = o; return rest; };
   const offers = topSorted.map(clean);
@@ -461,6 +522,7 @@ async function search(supabase: any, a: any, tp: string, marker?: string, maxDes
     best_flight_number: cheapest?.flight_number_label ?? null,
     best_link: cheapest?.primary_link ?? null, best_google_flights_url: cheapest?.google_flights_url ?? null,
     best_skyscanner_url: cheapest?.skyscanner_url ?? null, best_momondo_url: cheapest?.momondo_url ?? null,
+    best_kayak_url: cheapest?.kayak_url ?? null, best_decolar_url: cheapest?.decolar_url ?? null, best_source: cheapest?.source ?? null,
     serpapi_active: live && !!Deno.env.get("SERPAPI_KEY"),
   };
 }
@@ -477,18 +539,19 @@ async function processAlert(supabase: any, a: any, tp: string, opts: { notify: b
       destination: best.destination, depart_at: best.depart_at, return_at: best.return_at, link: best.primary_link,
     });
     const recently = a.last_notified_at && Date.now() - new Date(a.last_notified_at).getTime() < DAY;
-    if (opts.notify && best.price <= Number(a.target_price) && !recently) {
+    if (opts.notify && best.source !== "month_stats" && best.price <= Number(a.target_price) && !recently) {
       let prof: any = null;
       if (a.user_id) prof = (await supabase.from("profiles").select("*").eq("user_id", a.user_id).maybeSingle()).data;
       const ch = a.notify_channel ?? prof?.notify_channel ?? "email";
+      const eng = String(prof?.preferred_search_engine ?? "google");
       const phone = prof?.whatsapp_phone ?? a.whatsapp_phone;
       const key = prof?.callmebot_apikey ?? a.callmebot_apikey;
       let sent = false;
       if (ch === "email" || ch === "both") {
-        if (opts.brevoKey && opts.sender) sent = (await sendEmail(opts.brevoKey, opts.sender, a, r)) || sent;
+        if (opts.brevoKey && opts.sender) sent = (await sendEmail(opts.brevoKey, opts.sender, a, r, eng)) || sent;
         else console.error(`Alerta ${a.id}: e-mail não configurado.`);
       }
-      if (ch === "whatsapp" || ch === "both") sent = (await sendWhatsApp(a, phone, key, r)) || sent;
+      if (ch === "whatsapp" || ch === "both") sent = (await sendWhatsApp(a, phone, key, r, eng)) || sent;
       if (sent) { update.last_notified_at = nowIso; update.status = "triggered"; }
     }
   }
@@ -601,9 +664,23 @@ function routeLabel(a: any) {
 const stopsText = (n: number | null, st: Stop[]) => !n ? "Voo direto" : `${n} parada(s)${st.length ? `: ${st.map((s) => `${s.name} (${s.code})`).join(", ")}` : ""}`;
 const flightTxt = (name: string, code: string | null, label: string) => `Companhia: ${name} (${code ?? "—"}) · ${/^Nº/.test(label) ? label : `Voo ${label}`}`;
 
-async function sendEmail(key: string, sender: string, a: any, r: SearchResult) {
+const ENG_LABEL: Record<string, string> = { google: "Google Voos", skyscanner: "Skyscanner", momondo: "Momondo", kayak: "Kayak", decolar: "Decolar", airline: "Site da companhia" };
+type LinkSet = { google_flights_url: string; skyscanner_url: string; momondo_url: string; kayak_url: string; decolar_url: string; airline_site?: string; site?: string };
+function engLinks(o: LinkSet) {
+  return { google: o.google_flights_url, skyscanner: o.skyscanner_url, momondo: o.momondo_url, kayak: o.kayak_url, decolar: o.decolar_url, airline: o.airline_site || o.site || "" } as Record<string, string>;
+}
+function prefLink(o: LinkSet, eng: string) {
+  const l = engLinks(o);
+  const k = ENG_LABEL[eng] && l[eng] ? eng : "google";
+  return { key: k, label: ENG_LABEL[k], url: l[k] };
+}
+const bestOf = (r: SearchResult) => [...r.top3].sort((x, y) => x.price - y.price)[0];
+
+async function sendEmail(key: string, sender: string, a: any, r: SearchResult, eng = "google") {
   const route = routeLabel(a);
   const top = r.top3;
+  const bo = bestOf(r);
+  const bestP = bo ? prefLink(bo, eng) : null;
   const leg = (label: string, d: string | null, ar: string | null, m: number | null, n: number | null, st: Stop[]) =>
     d ? `<br><span style="color:#444;font-size:13px">${label}: sai ${fmtDT(d)} → chega ${fmtDT(ar)}${m ? ` · ${dur(m)}` : ""} · ${esc(stopsText(n, st))}</span>` : "";
   const lk = (u: string, t: string) => `<a href="${esc(u)}" style="font-size:13px;color:#3b82f6">${t}</a>`;
@@ -613,19 +690,19 @@ async function sendEmail(key: string, sender: string, a: any, r: SearchResult) {
 <br><span style="color:#666;font-size:13px">Ida ${fmt(o.depart_at)}${o.return_at ? ` · Volta ${fmt(o.return_at)}` : " · Só ida"}${o.days ? ` · ${o.days} dias` : ""}</span>
 ${leg("Ida", o.out_depart, o.out_arrive, o.out_duration_min, o.out_transfers, o.stops_out)}${leg("Volta", o.back_depart, o.back_arrive, o.back_duration_min, o.back_transfers, o.stops_back)}
 ${o.year_avg ? `<br><span style="color:#666;font-size:13px">Média do último ano: ${brl(o.year_avg)}</span>` : ""}
-<br>${lk(o.primary_link, "Ver no Google Voos (R$)")} · ${lk(o.skyscanner_url, "Skyscanner")} · ${lk(o.momondo_url, "Momondo")}
+<br>${(() => { const p = prefLink(o, eng); const ls = engLinks(o); return [lk(p.url, `Ver no ${p.label} (R$)`), ...["google", "skyscanner", "kayak", "decolar", "momondo"].filter((k) => k !== p.key && ls[k]).map((k) => lk(ls[k], ENG_LABEL[k]))].join(" · "); })()}
 </td></tr>`).join("");
-  const air = r.by_airline.slice(0, 6).map((b) => `<tr><td style="padding:4px 0">${esc(b.name)} (${esc(b.code ?? "—")}) · ${esc(b.flight_number_label)}</td><td style="text-align:right"><a href="${esc(b.primary_link)}" style="color:#15803d">${brl(b.price)}</a></td></tr>`).join("");
+  const air = r.by_airline.slice(0, 6).map((b) => `<tr><td style="padding:4px 0">${esc(b.name)} (${esc(b.code ?? "—")}) · ${esc(b.flight_number_label)}</td><td style="text-align:right"><a href="${esc(prefLink(b, eng).url)}" style="color:#15803d">${brl(b.price)}</a></td></tr>`).join("");
   const html = `<!doctype html><html lang="pt-BR"><body style="font-family:Arial,sans-serif;background:#f4f6fb;padding:24px;color:#1a1d24">
 <div style="max-width:580px;margin:auto;background:#fff;border-radius:12px;padding:28px">
 <h1 style="font-size:22px;margin:0 0 8px">${esc(route)}: o preço caiu!</h1>
 <p style="font-size:16px;margin:0 0 16px">Tarifas dentro do seu alvo (${brl(a.target_price)}).${r.best_flight_number ? ` Melhor: ${esc(r.best_airline ?? "")} · ${esc(r.best_flight_number)}` : ""}</p>
-${r.best_link ? `<p style="margin:0 0 20px"><a href="${esc(r.best_link)}" style="display:inline-block;background:#15803d;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:bold">Ver melhor preço (R$): ${brl(r.best_price!)}</a></p>` : ""}
+${bestP ? `<p style="margin:0 0 20px"><a href="${esc(bestP.url)}" style="display:inline-block;background:#15803d;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:bold">Ver melhor preço no ${esc(bestP.label)}: ${brl(r.best_price!)}</a></p>` : ""}
 <h2 style="font-size:16px;margin:0">3 melhores opções</h2>
 <table style="width:100%;font-size:15px;border-collapse:collapse">${rows}</table>
 ${air ? `<h2 style="font-size:16px;margin:20px 0 6px">Menor preço por companhia</h2><table style="width:100%;font-size:14px">${air}</table>` : ""}
 <p style="font-size:13px;margin-top:24px"><a href="${SITE}" style="color:#3b82f6">Gerenciar meus alertas no Alerta de Viagem</a></p>
-<p style="font-size:12px;color:#888">Número do voo do 1º trecho; confirme no site da companhia. Preços de referência de buscas recentes convertidos para R$; confirme o valor final no Google Voos, Skyscanner ou Momondo.</p>
+<p style="font-size:12px;color:#888">Número do voo do 1º trecho; confirme no site da companhia. Preços de referência de buscas recentes convertidos para R$; confirme o valor final no Google Voos, Kayak, Decolar ou Skyscanner.</p>
 </div></body></html>`;
   try {
     const res = await fetch("https://api.brevo.com/v3/smtp/email", {
@@ -638,12 +715,14 @@ ${air ? `<h2 style="font-size:16px;margin:20px 0 6px">Menor preço por companhia
   } catch (e) { console.error("Brevo erro:", e instanceof Error ? e.message : e); return false; }
 }
 
-async function sendWhatsApp(a: any, phone: string | null, key: string | null, r: SearchResult) {
+async function sendWhatsApp(a: any, phone: string | null, key: string | null, r: SearchResult, eng = "google") {
   try {
     if (!phone || !key) { console.error(`Alerta ${a.id}: WhatsApp sem telefone ou chave CallMeBot.`); return false; }
-    const lines = r.top3.map((o, i) => `${i + 1}) ${brl(o.price)} · ${flightTxt(o.airline_name, o.airline, o.flight_number_label)} · ${o.city || o.destination} ${fmt(o.depart_at)}${o.return_at ? `–${fmt(o.return_at)}` : ""} · ${stopsText(o.out_transfers, o.stops_out)}${o.out_depart ? ` · sai ${fmtDT(o.out_depart)}` : ""}${o.year_avg ? ` · média ano ${brl(o.year_avg)}` : ""}\nGoogle Voos: ${o.primary_link}\nSkyscanner: ${o.skyscanner_url}\nMomondo: ${o.momondo_url}`).join("\n");
+    const lines = r.top3.map((o, i) => `${i + 1}) ${brl(o.price)} · ${flightTxt(o.airline_name, o.airline, o.flight_number_label)} · ${o.city || o.destination} ${fmt(o.depart_at)}${o.return_at ? `–${fmt(o.return_at)}` : ""} · ${stopsText(o.out_transfers, o.stops_out)}${o.out_depart ? ` · sai ${fmtDT(o.out_depart)}` : ""}${o.year_avg ? ` · média ano ${brl(o.year_avg)}` : ""}\n${(() => { const p = prefLink(o, eng); const ls = engLinks(o); return [`${p.label}: ${p.url}`, ...["google", "kayak", "decolar"].filter((k) => k !== p.key).map((k) => `${ENG_LABEL[k]}: ${ls[k]}`)].join("\n"); })()}`).join("\n");
     const air = r.by_airline.slice(0, 6).map((b) => `${b.name} (${b.code ?? "—"}) · ${b.flight_number_label}: ${brl(b.price)}`).join("\n");
-    const text = `Ver melhor preço (R$) ${brl(r.best_price!)}: ${r.best_link}\n✈️ Alerta de Viagem: ${routeLabel(a)} a partir de ${brl(r.best_price!)} (seu alvo ${brl(a.target_price)})\n${lines}${air ? `\nMenor preço por companhia:\n${air}` : ""}\nNº do voo do 1º trecho; confirme no site da companhia.\n${SITE}`;
+    const bo = bestOf(r);
+    const bp = bo ? prefLink(bo, eng) : { label: "Google Voos", url: r.best_link };
+    const text = `Ver melhor preço no ${bp.label} ${brl(r.best_price!)}: ${bp.url}\n✈️ Alerta de Viagem: ${routeLabel(a)} a partir de ${brl(r.best_price!)} (seu alvo ${brl(a.target_price)})\n${lines}${air ? `\nMenor preço por companhia:\n${air}` : ""}\nNº do voo do 1º trecho; confirme no site da companhia.\n${SITE}`;
     const res = await fetch(`https://api.callmebot.com/whatsapp.php?phone=${encodeURIComponent(String(phone).replace(/^\+/, ""))}&text=${encodeURIComponent(text)}&apikey=${encodeURIComponent(key)}`);
     const body = await res.text();
     if (!res.ok || /error|invalid/i.test(body)) { console.error(`CallMeBot falhou ${a.id}: ${res.status} ${body.slice(0, 200)}`); return false; }
