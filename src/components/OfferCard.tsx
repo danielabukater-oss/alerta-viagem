@@ -60,7 +60,7 @@ export function EngineLinks({ input, price, mainLabel, size = "sm" }: { input: F
   const p = getPreferredLink(input, engine);
   const others = ENGINES.filter((e) => e.key !== p.key && p.links[e.key]);
   return <div className="space-y-1.5">
-    <Button size={size} asChild><a href={p.url} target="_blank" rel="noopener noreferrer">{mainLabel ? `${mainLabel} · ` : ""}Ver no {p.label} (R$){price != null ? ` ${brl(price)}` : ""}<ExternalLink className="w-3 h-3 ml-1" aria-hidden /></a></Button>
+    <Button size={size} asChild className="h-auto min-h-9 max-w-full whitespace-normal text-left py-1.5"><a href={p.url} target="_blank" rel="noopener noreferrer">{mainLabel ? `${mainLabel} · ` : ""}Ver no {p.label} (R$){price != null ? ` ${brl(price)}` : ""}<ExternalLink className="w-3 h-3 ml-1 shrink-0" aria-hidden /></a></Button>
     <p className="text-xs text-muted-foreground flex flex-wrap gap-x-2 gap-y-1">Abrir em:{others.map((e, i) => <span key={e.key}><a className="text-primary underline" href={p.links[e.key]!} target="_blank" rel="noopener noreferrer">{e.label}</a>{i < others.length - 1 ? " ·" : ""}</span>)}</p>
   </div>;
 }
