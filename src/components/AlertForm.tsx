@@ -11,8 +11,10 @@ import { useProfile } from "@/hooks/useProfile";
 import { supabase } from "@/integrations/supabase/client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import PlaceInput from "@/components/PlaceInput";
-import OfferCard, { AirlineTable, EngineLinks, EngineSelect, NOTES, NearBadge, airlineText, offerLinkInput, type AirlinePrice, type FlightOffer } from "@/components/OfferCard";
-import { brl } from "@/lib/flightLinks";
+import OfferCard, { AirlineTable, EngineLinks, EngineSelect, NOTES, NearBadge, airlineText, offerLinkInput, resultLinkInput, type AirlinePrice, type FlightOffer } from "@/components/OfferCard";
+import { brl, getPreferredLink } from "@/lib/flightLinks";
+import { usePreferredEngine } from "@/hooks/usePreferredEngine";
+import { ToastAction } from "@/components/ui/toast";
 import { FolderPlus } from "lucide-react";
 
 type Preview = { offers?: FlightOffer[]; top3?: FlightOffer[]; by_airline?: AirlinePrice[]; month_stats?: Array<{month: string; avg: number; min: number; samples: number}>; period_avg?: number | null; period_min?: number | null; samples?: number; best_price?: number | null; best_airline?: string | null; best_link?: string | null; best_flight_number?: string | null; best_google_flights_url?: string | null; best_skyscanner_url?: string | null; best_momondo_url?: string | null; serpapi_active?: boolean; error?: string };
@@ -32,6 +34,7 @@ const todayStr = () => ymd(new Date());
 
 const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => void; onOpenProfile: () => void }) => {
   const { toast } = useToast();
+  const { engine } = usePreferredEngine();
   const { user } = useAuth();
   const { data: profile } = useProfile();
   const qc = useQueryClient();
@@ -163,8 +166,16 @@ const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => vo
     }
     toast({ title: "Alerta criado com sucesso!", description: "Avisaremos quando o preço atingir seu objetivo." });
     if (created?.id) {
+      const orig = f.origin;
       void supabase.functions.invoke("check-flight-prices", { body: { alert_id: created.id } })
-        .then(({ error: firstError }) => { if (firstError) console.error("Primeira busca indisponível", firstError); });
+        .then(({ data: r, error: firstError }) => {
+          if (firstError || r?.error) { console.error("Primeira busca indisponível", firstError ?? r?.error); return; }
+          if (r?.best_price == null) return;
+          const pref = getPreferredLink(resultLinkInput(r, orig, dest), engine);
+          toast({ title: `Melhor preço: ${brl(r.best_price)}`, description: `Abrir no ${pref.label}`,
+            action: <ToastAction altText={`Abrir no ${pref.label}`} onClick={() => window.open(pref.url, "_blank", "noopener,noreferrer")}>Abrir</ToastAction> });
+          qc.invalidateQueries({ queryKey: ["alerts"] });
+        });
       toast({ title: "Primeira busca iniciada" });
     }
     setF(empty(user.email ?? "", profile?.notify_channel ?? "email"));
