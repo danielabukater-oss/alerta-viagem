@@ -2,15 +2,20 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Bell, Pause, Play, Trash2, TrendingDown, Mail, MessageCircle, Search, Loader2, ChevronDown, ExternalLink } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Bell, Pause, Play, Trash2, TrendingDown, Mail, MessageCircle, Search, Loader2, ChevronDown, FolderOpen, Pencil, Ungroup, FolderInput } from "lucide-react";
 import { useState } from "react";
-import { regionLabel, REGIONS } from "@/lib/regions";
+import { regionLabel } from "@/lib/regions";
 import { LineChart, Line, ResponsiveContainer, Tooltip, YAxis, ReferenceLine } from "recharts";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
-import OfferCard, { AirlineTable, EngineLinks, EngineSelect, NOTES, airlineText, offerLinkInput, type AirlinePrice, type FlightOffer } from "@/components/OfferCard";
-import { brl, flightLinks } from "@/lib/flightLinks";
+import { usePreferredEngine } from "@/hooks/usePreferredEngine";
+import OfferCard, { AirlineTable, EngineLinks, EngineSelect, NOTES, airlineText, offerLinkInput, resultLinkInput, type AirlinePrice, type FlightOffer, type SearchResult } from "@/components/OfferCard";
+import { brl, getPreferredLink } from "@/lib/flightLinks";
 import { ToastAction } from "@/components/ui/toast";
 
 type Offer = FlightOffer;
@@ -19,10 +24,13 @@ type Alert = {
   id: string; origin: string; destination: string; departure_date: string | null; return_date: string | null;
   target_price: number; last_price: number | null; last_checked_at: string | null; status: string; frequency: string; notify_channel: string;
   destination_type: string; search_mode: string; depart_from: string | null; depart_to: string | null; trip_days: number | null; trip_days_flex: number;
-  last_offers: Offer[] | null; month_stats: MonthStat[] | null;
+  last_offers: Offer[] | null; month_stats: MonthStat[] | null; trip_name: string | null;
 };
 type Hist = { alert_id: string; price: number; checked_at: string };
+type Group = { key: string; name: string | null; alerts: Alert[]; nextDate: string };
 
+const NONE = "__none";
+const NEW = "__new";
 const fmtDate = (d: string | null) => (d ? new Date(d + "T00:00:00").toLocaleDateString("pt-BR") : "—");
 const monthName = (m: string) => new Date(m + "-01T00:00:00").toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
 const freqLabel: Record<string, string> = { "6h": "a cada 6h", "12h": "a cada 12h", "24h": "1x por dia" };
@@ -31,10 +39,34 @@ const statusInfo: Record<string, { label: string; cls: string }> = {
   paused: { label: "Pausado", cls: "bg-muted text-muted-foreground" },
   triggered: { label: "Disparado", cls: "bg-gradient-success text-accent-foreground" },
 };
+const departOf = (a: Alert) => a.search_mode === "flexible" ? (a.depart_from ?? a.departure_date) : a.departure_date;
+const cheapestOffer = (a: Alert) => [...(a.last_offers ?? [])].sort((x, y) => x.price - y.price)[0];
+const destLabel = (a: Alert) => a.destination_type === "region" ? regionLabel(a.destination) : a.destination;
+
+/** Agrupa por trip_name; viagens pela data de ida mais próxima (futuras primeiro) e "Sem viagem" por último. */
+function groupAlerts(alerts: Alert[]): Group[] {
+  const today = new Date().toISOString().slice(0, 10);
+  const map = new Map<string, Group>();
+  for (const a of alerts) {
+    const key = a.trip_name ?? NONE;
+    if (!map.has(key)) map.set(key, { key, name: a.trip_name, alerts: [], nextDate: "" });
+    map.get(key)!.alerts.push(a);
+  }
+  const rank = (g: Group) => {
+    const dates = g.alerts.map(departOf).filter(Boolean) as string[];
+    const future = dates.filter((d) => d >= today).sort();
+    return future[0] ?? (dates.sort()[0] ? `9${dates.sort()[0]}` : "99999");
+  };
+  for (const g of map.values()) g.nextDate = rank(g);
+  return [...map.values()].sort((x, y) => (x.key === NONE ? 1 : 0) - (y.key === NONE ? 1 : 0) || x.nextDate.localeCompare(y.nextDate));
+}
+
+type DialogState = { mode: "rename"; group: Group } | { mode: "move"; alert: Alert } | null;
 
 const AlertsPanel = () => {
   const { user } = useAuth();
   const { toast } = useToast();
+  const { engine } = usePreferredEngine();
   const qc = useQueryClient();
 
   const { data, isLoading } = useQuery({
@@ -54,54 +86,294 @@ const AlertsPanel = () => {
     },
   });
 
-  const [busy, setBusy] = useState<string | null>(null);
+  const [busyGroup, setBusyGroup] = useState<string | null>(null);
   const [openOffers, setOpenOffers] = useState<Record<string, boolean>>({});
+  const [closed, setClosed] = useState<Record<string, boolean>>({});
+  const [filter, setFilter] = useState<string>("all");
+  const [dialog, setDialog] = useState<DialogState>(null);
+  const [nameInput, setNameInput] = useState("");
+  const [moveSel, setMoveSel] = useState(NONE);
+  const [saving, setSaving] = useState(false);
 
   if (!user) return null;
 
-  const searchNow = async (a: Alert) => {
-    setBusy(a.id);
-    const { data: r, error } = await supabase.functions.invoke("check-flight-prices", { body: { alert_id: a.id } });
-    setBusy(null);
-    if (error || r?.error) toast({ title: "Não foi possível buscar agora", description: "Tente novamente em instantes.", variant: "destructive" });
-    else {
-      toast({ title: r?.best_price != null ? `Melhor preço: ${brl(r.best_price)}` : "Nenhuma passagem encontrada com esses filtros.",
-        action: r?.best_price != null ? <ToastAction altText="Abrir melhor preço" onClick={() => window.open(offerLinkInput && (r.best_google_flights_url || r.best_link), "_blank", "noopener,noreferrer")}>Abrir</ToastAction> : undefined });
-      setOpenOffers((o) => ({ ...o, [a.id]: true }));
-    }
-    qc.invalidateQueries({ queryKey: ["alerts"] });
-  };
   const alerts = data?.alerts ?? [];
   const activeCount = alerts.filter((a) => a.status === "active").length;
+  const groups = groupAlerts(alerts);
+  const tripNames = groups.filter((g) => g.name).map((g) => g.name as string).sort((a, b) => a.localeCompare(b, "pt-BR"));
+  const shown = filter === "all" ? groups : groups.filter((g) => g.key === filter);
+  const refresh = () => qc.invalidateQueries({ queryKey: ["alerts"] });
+  const validName = (s: string) => { const t = s.trim(); return t.length >= 1 && t.length <= 60 ? t : null; };
+
+  const searchGroup = async (g: Group) => {
+    setBusyGroup(g.key);
+    const total = g.alerts.length;
+    const t = toast({ title: `Atualizando 1 de ${total}…` });
+    let best: { price: number; r: SearchResult; a: Alert } | null = null;
+    let fails = 0;
+    for (let i = 0; i < total; i++) {
+      const a = g.alerts[i];
+      t.update({ id: t.id, title: `Atualizando ${i + 1} de ${total}…`, description: `${a.origin} → ${destLabel(a)}` });
+      const { data: r, error } = await supabase.functions.invoke("check-flight-prices", { body: { alert_id: a.id } });
+      if (error || r?.error) { fails++; continue; }
+      if (r?.best_price != null && (!best || r.best_price < best.price)) best = { price: Number(r.best_price), r, a };
+      setOpenOffers((o) => ({ ...o, [a.id]: true }));
+    }
+    setBusyGroup(null);
+    refresh();
+    const failTxt = fails ? ` · ${fails} sem resposta` : "";
+    if (best) {
+      const pref = getPreferredLink(resultLinkInput(best.r, best.a.origin, best.a.destination), engine);
+      t.update({ id: t.id, title: `Menor preço do grupo: ${brl(best.price)}`,
+        description: `${best.a.origin} → ${destLabel(best.a)} · ${total} alerta(s) atualizado(s)${failTxt}`,
+        action: <ToastAction altText={`Abrir no ${pref.label}`} onClick={() => window.open(pref.url, "_blank", "noopener,noreferrer")}>Abrir</ToastAction> });
+    } else {
+      t.update({ id: t.id, title: fails === total ? "Não foi possível buscar agora" : "Nenhuma passagem encontrada com esses filtros.",
+        description: fails === total ? "Tente novamente em instantes." : `${total} alerta(s) verificado(s)${failTxt}`, variant: fails === total ? "destructive" : "default" });
+    }
+  };
 
   const toggle = async (a: Alert) => {
     const next = a.status === "active" ? "paused" : "active";
     const { error } = await supabase.from("flight_alerts").update({ status: next }).eq("id", a.id);
-    if (error) {
-      toast({ title: "Não foi possível alterar", description: error.message.includes("Limite") ? "Você já tem 10 alertas ativos." : "Tente novamente.", variant: "destructive" });
+    if (error) toast({ title: "Não foi possível alterar", description: error.message.includes("Limite") ? "Você já tem 10 alertas ativos." : "Tente novamente.", variant: "destructive" });
+    refresh();
+  };
+
+  const toggleGroup = async (g: Group) => {
+    const anyActive = g.alerts.some((a) => a.status === "active");
+    const next = anyActive ? "paused" : "active";
+    const targets = g.alerts.filter((a) => a.status !== next);
+    let failed = 0;
+    for (const a of targets) {
+      const { error } = await supabase.from("flight_alerts").update({ status: next }).eq("id", a.id);
+      if (error) failed++;
     }
-    qc.invalidateQueries({ queryKey: ["alerts"] });
+    toast(failed
+      ? { title: "Alguns alertas não foram ativados", description: "O limite é de 10 alertas ativos.", variant: "destructive" }
+      : { title: anyActive ? "Alertas pausados" : "Alertas ativados" });
+    refresh();
+  };
+
+  const ungroup = async (g: Group) => {
+    if (!confirm(`Desagrupar a viagem "${g.name}"? Os alertas continuam salvos em "Sem viagem".`)) return;
+    const { error } = await supabase.from("flight_alerts").update({ trip_name: null }).in("id", g.alerts.map((a) => a.id));
+    toast(error ? { title: "Erro ao desagrupar", variant: "destructive" } : { title: "Viagem desagrupada" });
+    if (filter === g.key) setFilter("all");
+    refresh();
   };
 
   const remove = async (a: Alert) => {
     if (!confirm(`Excluir o alerta ${a.origin} → ${a.destination}?`)) return;
     const { error } = await supabase.from("flight_alerts").delete().eq("id", a.id);
-    if (error) toast({ title: "Erro ao excluir", variant: "destructive" });
-    else toast({ title: "Alerta excluído" });
-    qc.invalidateQueries({ queryKey: ["alerts"] });
+    toast(error ? { title: "Erro ao excluir", variant: "destructive" } : { title: "Alerta excluído" });
+    refresh();
   };
 
+  const openRename = (g: Group) => { setNameInput(g.name ?? ""); setDialog({ mode: "rename", group: g }); };
+  const openMove = (a: Alert) => { setMoveSel(a.trip_name ?? NONE); setNameInput(""); setDialog({ mode: "move", alert: a }); };
+
+  const saveDialog = async () => {
+    if (!dialog) return;
+    let name: string | null;
+    if (dialog.mode === "rename" || moveSel === NEW) {
+      name = validName(nameInput);
+      if (!name) return toast({ title: "Nome inválido", description: "Use de 1 a 60 caracteres.", variant: "destructive" });
+    } else name = moveSel === NONE ? null : moveSel;
+    setSaving(true);
+    const ids = dialog.mode === "rename" ? dialog.group.alerts.map((a) => a.id) : [dialog.alert.id];
+    const { error } = await supabase.from("flight_alerts").update({ trip_name: name }).in("id", ids);
+    setSaving(false);
+    if (error) return toast({ title: "Não foi possível salvar", description: "Tente novamente.", variant: "destructive" });
+    toast({ title: dialog.mode === "rename" ? "Viagem renomeada" : name ? `Movido para "${name}"` : "Movido para Sem viagem" });
+    if (dialog.mode === "rename" && filter === dialog.group.key && name) setFilter(name);
+    setDialog(null);
+    refresh();
+  };
+
+  const renderAlert = (a: Alert) => {
+    const series = (data?.hist ?? []).filter((h) => h.alert_id === a.id).map((h) => ({ price: Number(h.price), t: h.checked_at }));
+    const st = statusInfo[a.status] ?? statusInfo.active;
+    const hit = a.last_price != null && Number(a.last_price) <= Number(a.target_price);
+    const offers = (a.last_offers ?? []).slice(0, 5);
+    const best = cheapestOffer(a);
+    const stats = a.month_stats ?? [];
+    const isOpen = !!openOffers[a.id];
+    return (
+      <Card key={a.id} className="shadow-soft border-border/50 min-w-0">
+        <CardHeader className="pb-3">
+          <div className="flex items-start justify-between gap-2">
+            <div className="space-y-1 min-w-0">
+              <CardTitle className="text-xl flex flex-wrap items-center gap-2">
+                <span className="font-mono text-primary">{a.origin}</span>
+                <span className="text-muted-foreground" aria-label="para">→</span>
+                <span className={a.destination_type === "region" ? "text-secondary" : "font-mono text-secondary"}>{destLabel(a)}</span>
+              </CardTitle>
+              <CardDescription>
+                {a.search_mode === "flexible"
+                  ? `Ida entre ${fmtDate(a.depart_from)} e ${fmtDate(a.depart_to)}${a.trip_days ? ` · ${a.trip_days} dias ±${a.trip_days_flex}` : " · Só ida"}`
+                  : `Ida ${fmtDate(a.departure_date)}${a.return_date ? ` · Volta ${fmtDate(a.return_date)}` : " · Só ida"}`} · {freqLabel[a.frequency] ?? a.frequency}
+              </CardDescription>
+            </div>
+            <div className="flex flex-col items-end gap-1 shrink-0">
+              <Badge variant={a.status === "active" ? "default" : "secondary"} className={st.cls}>{st.label}</Badge>
+              <span className="flex items-center gap-1 text-xs text-muted-foreground" title="Canal de aviso">
+                {a.notify_channel !== "whatsapp" && <Mail className="w-3.5 h-3.5" aria-hidden />}
+                {a.notify_channel !== "email" && <MessageCircle className="w-3.5 h-3.5" aria-hidden />}
+                {a.notify_channel === "both" ? "E-mail e WhatsApp" : a.notify_channel === "whatsapp" ? "WhatsApp" : "E-mail"}
+              </span>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid grid-cols-3 gap-3 text-sm">
+            <div><p className="text-muted-foreground mb-1">Preço-alvo</p><p className="font-bold text-accent">{brl(a.target_price)}</p></div>
+            <div>
+              <p className="text-muted-foreground mb-1">Último preço</p>
+              <p className="font-bold flex items-center gap-1">
+                {a.last_price != null ? brl(a.last_price) : "—"}
+                {hit && <TrendingDown className="w-4 h-4 text-accent" aria-label="abaixo do alvo" />}
+              </p>
+            </div>
+            <div>
+              <p className="text-muted-foreground mb-1">Última verificação</p>
+              <p className="font-medium">{a.last_checked_at ? new Date(a.last_checked_at).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "Aguardando"}</p>
+            </div>
+          </div>
+
+          {best && <div className="space-y-1"><p className="text-sm font-medium">{airlineText(best.airline_name, best.airline, best.flight_number_label)}</p><EngineLinks input={offerLinkInput(best, a.origin)} price={best.price} mainLabel="Ver melhor preço" /></div>}
+          <div className="h-20 rounded-lg bg-muted/40 p-1" aria-label="Histórico de preços">
+            {series.length > 1 ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={series}>
+                  <YAxis hide domain={["auto", "auto"]} />
+                  <ReferenceLine y={Number(a.target_price)} stroke="hsl(var(--accent))" strokeDasharray="4 4" />
+                  <Tooltip formatter={(v: number) => brl(v)} labelFormatter={(_, p) => p?.[0] ? new Date(p[0].payload.t).toLocaleString("pt-BR") : ""}
+                    contentStyle={{ background: "hsl(var(--popover))", border: "1px solid hsl(var(--border))", borderRadius: 8 }} />
+                  <Line type="monotone" dataKey="price" stroke="hsl(var(--primary))" strokeWidth={2} dot={false} />
+                </LineChart>
+              </ResponsiveContainer>
+            ) : (
+              <p className="h-full flex items-center justify-center text-xs text-muted-foreground">O gráfico aparece após duas verificações</p>
+            )}
+          </div>
+
+          {(offers.length > 0 || stats.length > 0) && (
+            <div className="rounded-lg border border-border/50">
+              <Button type="button" variant="ghost" className="w-full flex items-center justify-between px-3 py-2 text-sm font-semibold"
+                aria-expanded={isOpen} onClick={() => setOpenOffers((o) => ({ ...o, [a.id]: !isOpen }))}>
+                Melhores opções encontradas
+                <ChevronDown className={`w-4 h-4 transition-transform ${isOpen ? "rotate-180" : ""}`} aria-hidden />
+              </Button>
+              {isOpen && (
+                <div className="px-3 pb-3 space-y-3">
+                  {offers.length ? <>
+                    {offers.map((o, i) => <OfferCard key={`${o.airline}-${o.depart_at}-${i}`} offer={o} origin={a.origin} />)}
+                    <AirlineTable rows={Object.values(offers.reduce<Record<string, AirlinePrice>>((map, o) => {
+                      const key = o.airline || "?";
+                      if (!map[key] || o.price < map[key].price) map[key] = { code: o.airline, name: o.airline_name, site: o.airline_site, price: o.price, depart: o.depart_at, return: o.return_at, transfers: o.transfers, stops: o.stops_out, destination: o.destination, city: o.city, flight_number_label: o.flight_number_label, near_date: o.near_date, google_flights_url: o.google_flights_url, skyscanner_url: o.skyscanner_url, momondo_url: o.momondo_url, kayak_url: o.kayak_url, decolar_url: o.decolar_url };
+                      return map;
+                    }, {})).sort((x, y) => x.price - y.price)} origin={a.origin} />{NOTES}
+                  </> : (
+                    <div className="text-sm text-muted-foreground space-y-1">
+                      <p>Nenhuma passagem encontrada com esses filtros.</p>
+                      {stats.map((m) => (
+                        <p key={m.month}>Preço médio em {monthName(m.month)}: <strong className="text-foreground">{brl(m.avg)}</strong> (mín {brl(m.min)})</p>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="flex flex-wrap gap-2 pt-2 border-t">
+            <Button size="sm" variant="outline" className="flex-1 min-w-[130px]" onClick={() => openMove(a)}>
+              <FolderInput className="w-4 h-4 mr-1" aria-hidden />Mover para viagem…
+            </Button>
+            <Button size="sm" variant="outline" className="flex-1" onClick={() => toggle(a)}>
+              {a.status === "active" ? <><Pause className="w-4 h-4 mr-1" aria-hidden />Pausar</> : <><Play className="w-4 h-4 mr-1" aria-hidden />Reativar</>}
+            </Button>
+            <Button size="sm" variant="outline" className="text-destructive hover:text-destructive" onClick={() => remove(a)} aria-label="Excluir alerta">
+              <Trash2 className="w-4 h-4" aria-hidden />
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+    );
+  };
+
+  const renderGroup = (g: Group) => {
+    const isClosed = !!closed[g.key];
+    const priced = g.alerts.filter((a) => a.last_price != null).sort((x, y) => Number(x.last_price) - Number(y.last_price));
+    const low = priced[0];
+    const lowOffer = low ? cheapestOffer(low) : undefined;
+    const active = g.alerts.filter((a) => a.status === "active").length;
+    const paused = g.alerts.filter((a) => a.status === "paused").length;
+    const triggered = g.alerts.filter((a) => a.status === "triggered").length;
+    const statusTxt = [active && `${active} ativo(s)`, paused && `${paused} pausado(s)`, triggered && `${triggered} disparado(s)`].filter(Boolean).join(" · ");
+    const running = busyGroup === g.key;
+    const title = g.name ?? "Sem viagem";
+    const headingId = `grupo-${g.key.replace(/[^a-z0-9]/gi, "-")}`;
+    return (
+      <section key={g.key} className="rounded-xl border border-border/60 bg-card/40 min-w-0" aria-labelledby={headingId}>
+        <div className="p-3 sm:p-4 space-y-3">
+          <button type="button" className="w-full flex items-start justify-between gap-3 text-left rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            aria-expanded={!isClosed} onClick={() => setClosed((c) => ({ ...c, [g.key]: !isClosed }))}>
+            <div className="min-w-0 space-y-1">
+              <h3 id={headingId} className="text-lg font-semibold flex flex-wrap items-center gap-2">
+                <FolderOpen className="w-5 h-5 text-primary shrink-0" aria-hidden />
+                <span className="break-words">{title}</span>
+                <Badge variant="secondary">{g.alerts.length} alerta(s)</Badge>
+              </h3>
+              <p className="text-sm text-muted-foreground">
+                {low ? <>Menor preço: <strong className="text-foreground">{brl(Number(low.last_price))}</strong> · {low.origin} → {destLabel(low)}
+                  {lowOffer ? ` · ${airlineText(lowOffer.airline_name, lowOffer.airline, lowOffer.flight_number_label).replace(/^Companhia: /, "")}` : ""}</> : "Ainda sem preço"}
+              </p>
+              {statusTxt && <p className="text-xs text-muted-foreground">{statusTxt}</p>}
+            </div>
+            <ChevronDown className={`w-5 h-5 mt-1 shrink-0 transition-transform ${isClosed ? "" : "rotate-180"}`} aria-hidden />
+          </button>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" className="flex-1 min-w-[140px] sm:flex-none" onClick={() => searchGroup(g)} disabled={busyGroup !== null}>
+              {running ? <Loader2 className="w-4 h-4 mr-1 animate-spin" aria-hidden /> : <Search className="w-4 h-4 mr-1" aria-hidden />}Buscar agora
+            </Button>
+            <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => toggleGroup(g)}>
+              {active ? <><Pause className="w-4 h-4 mr-1" aria-hidden />Pausar todos</> : <><Play className="w-4 h-4 mr-1" aria-hidden />Ativar todos</>}
+            </Button>
+            {g.name && <>
+              <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => openRename(g)}><Pencil className="w-4 h-4 mr-1" aria-hidden />Renomear</Button>
+              <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => ungroup(g)}><Ungroup className="w-4 h-4 mr-1" aria-hidden />Desagrupar</Button>
+            </>}
+          </div>
+        </div>
+        {!isClosed && <div className="grid gap-4 md:grid-cols-2 p-3 sm:p-4 pt-0 sm:pt-0">{g.alerts.map(renderAlert)}</div>}
+      </section>
+    );
+  };
+
+  const lastCheck = alerts.filter((x) => x.last_checked_at).map((x) => new Date(x.last_checked_at!).getTime());
+
   return (
-    <section className="space-y-6" aria-labelledby="meus-alertas">
+    <section className="space-y-6 min-w-0" aria-labelledby="meus-alertas">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 id="meus-alertas" className="text-2xl sm:text-3xl font-bold flex items-center gap-2">
             <Bell className="w-7 h-7 text-primary" aria-hidden /> Meus alertas
           </h2>
-          <p className="text-muted-foreground mt-1">Preços atualizados automaticamente de hora em hora{alerts.some((x) => x.last_checked_at) ? ` · última verificação ${new Date(Math.max(...alerts.filter((x) => x.last_checked_at).map((x) => new Date(x.last_checked_at!).getTime()))).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}` : ""}</p><div className="mt-2"><EngineSelect id="engine-panel" /></div>
+          <p className="text-muted-foreground mt-1">Preços atualizados automaticamente de hora em hora{lastCheck.length ? ` · última verificação ${new Date(Math.max(...lastCheck)).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}` : ""}</p>
+          <div className="mt-2"><EngineSelect id="engine-panel" /></div>
         </div>
         <Badge variant="secondary" className="text-base px-4 py-2">{activeCount}/10 ativos</Badge>
       </div>
+
+      {groups.length > 1 && (
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Filtrar por viagem">
+          {[{ k: "all", l: "Todas" }, ...tripNames.map((n) => ({ k: n, l: n })), ...(groups.some((g) => g.key === NONE) ? [{ k: NONE, l: "Sem viagem" }] : [])].map((o) => (
+            <Button key={o.k} size="sm" variant={filter === o.k ? "default" : "outline"} aria-pressed={filter === o.k} onClick={() => setFilter(o.k)} className="max-w-full truncate">{o.l}</Button>
+          ))}
+        </div>
+      )}
 
       {isLoading ? (
         <p className="text-muted-foreground">Carregando...</p>
@@ -114,129 +386,44 @@ const AlertsPanel = () => {
           </CardContent>
         </Card>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2">
-          {alerts.map((a) => {
-            const series = (data?.hist ?? []).filter((h) => h.alert_id === a.id).map((h) => ({ price: Number(h.price), t: h.checked_at }));
-            const st = statusInfo[a.status] ?? statusInfo.active;
-            const hit = a.last_price != null && Number(a.last_price) <= Number(a.target_price);
-            const offers = (a.last_offers ?? []).slice(0, 5);
-            const best = [...offers].sort((x, y) => x.price - y.price)[0];
-            return (
-              <Card key={a.id} className="shadow-soft border-border/50">
-                <CardHeader className="pb-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="space-y-1 min-w-0">
-                      <CardTitle className="text-xl flex items-center gap-2">
-                        <span className="font-mono text-primary">{a.origin}</span>
-                        <span className="text-muted-foreground" aria-label="para">→</span>
-                        <span className={a.destination_type === "region" ? "text-secondary" : "font-mono text-secondary"}>{a.destination_type === "region" ? regionLabel(a.destination) : a.destination}</span>
-                      </CardTitle>
-                      <CardDescription>
-                        {a.search_mode === "flexible"
-                          ? `Ida entre ${fmtDate(a.depart_from)} e ${fmtDate(a.depart_to)}${a.trip_days ? ` · ${a.trip_days} dias ±${a.trip_days_flex}` : " · Só ida"}`
-                          : `Ida ${fmtDate(a.departure_date)}${a.return_date ? ` · Volta ${fmtDate(a.return_date)}` : " · Só ida"}`} · {freqLabel[a.frequency] ?? a.frequency}
-                      </CardDescription>
-                    </div>
-                    <div className="flex flex-col items-end gap-1 shrink-0">
-                      <Badge variant={a.status === "active" ? "default" : "secondary"} className={st.cls}>{st.label}</Badge>
-                      <span className="flex items-center gap-1 text-xs text-muted-foreground" title="Canal de aviso">
-                        {a.notify_channel !== "whatsapp" && <Mail className="w-3.5 h-3.5" aria-hidden />}
-                        {a.notify_channel !== "email" && <MessageCircle className="w-3.5 h-3.5" aria-hidden />}
-                        {a.notify_channel === "both" ? "E-mail e WhatsApp" : a.notify_channel === "whatsapp" ? "WhatsApp" : "E-mail"}
-                      </span>
-                    </div>
-                  </div>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  <div className="grid grid-cols-3 gap-3 text-sm">
-                    <div>
-                      <p className="text-muted-foreground mb-1">Preço-alvo</p>
-                      <p className="font-bold text-accent">{brl(a.target_price)}</p>
-                    </div>
-                    <div>
-                      <p className="text-muted-foreground mb-1">Último preço</p>
-                      <p className="font-bold flex items-center gap-1">
-                        {a.last_price != null ? brl(a.last_price) : "—"}
-                        {hit && <TrendingDown className="w-4 h-4 text-accent" aria-label="abaixo do alvo" />}
-                      </p>
-                      
-                    </div>
-                    <div>
-                      <p className="text-muted-foreground mb-1">Última verificação</p>
-                      <p className="font-medium">{a.last_checked_at ? new Date(a.last_checked_at).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "Aguardando"}</p>
-                    </div>
-                  </div>
-
-                  {best && <div className="space-y-1"><p className="text-sm font-medium">{airlineText(best.airline_name, best.airline, best.flight_number_label)}</p><EngineLinks input={offerLinkInput(best, a.origin)} price={best.price} mainLabel="Ver melhor preço" /></div>}
-                  <div className="h-20 rounded-lg bg-muted/40 p-1" aria-label="Histórico de preços">
-                    {series.length > 1 ? (
-                      <ResponsiveContainer width="100%" height="100%">
-                        <LineChart data={series}>
-                          <YAxis hide domain={["auto", "auto"]} />
-                          <ReferenceLine y={Number(a.target_price)} stroke="hsl(var(--accent))" strokeDasharray="4 4" />
-                          <Tooltip formatter={(v: number) => brl(v)} labelFormatter={(_, p) => p?.[0] ? new Date(p[0].payload.t).toLocaleString("pt-BR") : ""}
-                            contentStyle={{ background: "hsl(var(--popover))", border: "1px solid hsl(var(--border))", borderRadius: 8 }} />
-                          <Line type="monotone" dataKey="price" stroke="hsl(var(--primary))" strokeWidth={2} dot={false} />
-                        </LineChart>
-                      </ResponsiveContainer>
-                    ) : (
-                      <p className="h-full flex items-center justify-center text-xs text-muted-foreground">
-                        O gráfico aparece após duas verificações
-                      </p>
-                    )}
-                  </div>
-
-                  {(() => {
-                    const stats = a.month_stats ?? [];
-                    if (!offers.length && !stats.length) return null;
-                    const isOpen = !!openOffers[a.id];
-                    return (
-                      <div className="rounded-lg border border-border/50">
-                        <Button type="button" variant="ghost" className="w-full flex items-center justify-between px-3 py-2 text-sm font-semibold"
-                          aria-expanded={isOpen} onClick={() => setOpenOffers((o) => ({ ...o, [a.id]: !isOpen }))}>
-                          Melhores opções encontradas
-                          <ChevronDown className={`w-4 h-4 transition-transform ${isOpen ? "rotate-180" : ""}`} aria-hidden />
-                        </Button>
-                        {isOpen && (
-                          <div className="px-3 pb-3 space-y-3">
-                            {offers.length ? <>
-                              {offers.map((o, i) => <OfferCard key={`${o.airline}-${o.depart_at}-${i}`} offer={o} origin={a.origin} />)}
-                              <AirlineTable rows={Object.values(offers.reduce<Record<string, AirlinePrice>>((map, o) => {
-                                const key = o.airline || "?";
-                                if (!map[key] || o.price < map[key].price) map[key] = { code: o.airline, name: o.airline_name, site: o.airline_site, price: o.price, depart: o.depart_at, return: o.return_at, transfers: o.transfers, stops: o.stops_out, destination: o.destination, city: o.city, flight_number_label: o.flight_number_label, near_date: o.near_date, google_flights_url: o.google_flights_url, skyscanner_url: o.skyscanner_url, momondo_url: o.momondo_url, kayak_url: o.kayak_url, decolar_url: o.decolar_url };
-                                return map;
-                              }, {})).sort((x, y) => x.price - y.price)} origin={a.origin} />{NOTES}
-                            </> : (
-                              <div className="text-sm text-muted-foreground space-y-1">
-                                <p>Nenhuma passagem encontrada com esses filtros.</p>
-                                {stats.map((m) => (
-                                  <p key={m.month}>Preço médio em {monthName(m.month)}: <strong className="text-foreground">{brl(m.avg)}</strong> (mín {brl(m.min)})</p>
-                                ))}
-                              </div>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })()}
-
-                  <div className="flex flex-wrap gap-2 pt-2 border-t">
-                    <Button size="sm" className="flex-1 min-w-[130px]" onClick={() => searchNow(a)} disabled={busy === a.id}>
-                      {busy === a.id ? <Loader2 className="w-4 h-4 mr-1 animate-spin" aria-hidden /> : <Search className="w-4 h-4 mr-1" aria-hidden />}Buscar agora
-                    </Button>
-                    <Button size="sm" variant="outline" className="flex-1" onClick={() => toggle(a)}>
-                      {a.status === "active" ? <><Pause className="w-4 h-4 mr-1" aria-hidden />Pausar</> : <><Play className="w-4 h-4 mr-1" aria-hidden />Reativar</>}
-                    </Button>
-                    <Button size="sm" variant="outline" className="text-destructive hover:text-destructive" onClick={() => remove(a)} aria-label="Excluir alerta">
-                      <Trash2 className="w-4 h-4" aria-hidden />
-                    </Button>
-                  </div>
-                </CardContent>
-              </Card>
-            );
-          })}
-        </div>
+        <div className="space-y-5">{(shown.length ? shown : groups).map(renderGroup)}</div>
       )}
+
+      <Dialog open={!!dialog} onOpenChange={(o) => !o && setDialog(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{dialog?.mode === "rename" ? "Renomear viagem" : "Mover para viagem"}</DialogTitle>
+            <DialogDescription>
+              {dialog?.mode === "rename" ? "O novo nome vale para todos os alertas desta viagem." : dialog?.mode === "move" ? `${dialog.alert.origin} → ${destLabel(dialog.alert)}` : ""}
+            </DialogDescription>
+          </DialogHeader>
+          <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void saveDialog(); }}>
+            {dialog?.mode === "move" && (
+              <div className="space-y-1">
+                <Label htmlFor="move-trip">Viagem</Label>
+                <Select value={moveSel} onValueChange={setMoveSel}>
+                  <SelectTrigger id="move-trip"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NONE}>Nenhuma (Sem viagem)</SelectItem>
+                    {tripNames.map((n) => <SelectItem key={n} value={n}>{n}</SelectItem>)}
+                    <SelectItem value={NEW}>Nova viagem…</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+            {(dialog?.mode === "rename" || moveSel === NEW) && (
+              <div className="space-y-1">
+                <Label htmlFor="trip-name">Nome da viagem</Label>
+                <Input id="trip-name" value={nameInput} maxLength={60} onChange={(e) => setNameInput(e.target.value)} placeholder="Ex.: Viagem Outubro" autoFocus />
+              </div>
+            )}
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setDialog(null)}>Cancelar</Button>
+              <Button type="submit" disabled={saving}>{saving && <Loader2 className="w-4 h-4 mr-1 animate-spin" aria-hidden />}Salvar</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </section>
   );
 };
