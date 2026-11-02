@@ -29,6 +29,15 @@ export const offerLinkInput = (o: FlightOffer, origin: string): FlightLinksInput
   google_flights_url: o.google_flights_url, skyscanner_url: o.skyscanner_url, momondo_url: o.momondo_url,
   kayak_url: o.kayak_url, decolar_url: o.decolar_url, airline_site: o.airline_site,
 });
+/** Entrada de links para o melhor preço de uma resposta da busca (oferta mais barata ou links best_*). */
+export type SearchResult = { offers?: FlightOffer[] | null; best_price?: number | null; best_link?: string | null; best_google_flights_url?: string | null;
+  best_skyscanner_url?: string | null; best_momondo_url?: string | null; best_kayak_url?: string | null; best_decolar_url?: string | null };
+export const resultLinkInput = (r: SearchResult, origin: string, destination: string): FlightLinksInput => {
+  const cheapest = [...(r.offers ?? [])].sort((x, y) => x.price - y.price)[0];
+  if (cheapest) return offerLinkInput(cheapest, origin);
+  return { origin, destination, primary_link: r.best_link, google_flights_url: r.best_google_flights_url, skyscanner_url: r.best_skyscanner_url,
+    momondo_url: r.best_momondo_url, kayak_url: r.best_kayak_url, decolar_url: r.best_decolar_url };
+};
 export const airlineText = (name?: string | null, code?: string | null, label?: string | null) =>
   `Companhia: ${name || code || "Não informada"}${name && code ? ` (${code})` : ""} · ${flightNumberText(label)}`;
 
