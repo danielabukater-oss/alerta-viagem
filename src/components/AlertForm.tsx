@@ -16,6 +16,7 @@ import { brl, getPreferredLink } from "@/lib/flightLinks";
 import { usePreferredEngine } from "@/hooks/usePreferredEngine";
 import { ToastAction } from "@/components/ui/toast";
 import { FolderPlus } from "lucide-react";
+import AirlineMultiSelect from "@/components/AirlineMultiSelect";
 
 type Preview = { offers?: FlightOffer[]; top3?: FlightOffer[]; by_airline?: AirlinePrice[]; month_stats?: Array<{month: string; avg: number; min: number; samples: number}>; period_avg?: number | null; period_min?: number | null; samples?: number; best_price?: number | null; best_airline?: string | null; best_link?: string | null; best_flight_number?: string | null; best_google_flights_url?: string | null; best_skyscanner_url?: string | null; best_momondo_url?: string | null; serpapi_active?: boolean; error?: string };
 const AIRLINES = [ ["AD", "Azul"], ["LA", "LATAM"], ["G3", "GOL"], ["TP", "TAP"], ["AA", "American"], ["DL", "Delta"], ["UA", "United"], ["AF", "Air France"], ["KL", "KLM"], ["IB", "Iberia"], ["UX", "Air Europa"], ["LH", "Lufthansa"], ["BA", "British"], ["CM", "Copa"], ["AV", "Avianca"], ["EK", "Emirates"], ["QR", "Qatar"], ["TK", "Turkish"] ];
@@ -272,10 +273,8 @@ const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => vo
             </Button>
             {previewError && <p role="alert" className="text-sm text-destructive">{previewError}</p>}
             <div className="space-y-2">
-              <Label>Companhias preferidas</Label>
-              <div className="flex flex-wrap gap-2" role="group" aria-label="Companhias preferidas">
-                {AIRLINES.map(([code, name]) => <Button key={code} type="button" size="sm" variant={airlines.includes(code) ? "default" : "outline"} aria-pressed={airlines.includes(code)} onClick={() => setAirlines((prev) => prev.includes(code) ? prev.filter((v) => v !== code) : [...prev, code])}>{name} {code}</Button>)}
-              </div>
+              <Label htmlFor="airlines">Companhias preferidas</Label>
+              <AirlineMultiSelect id="airlines" options={AIRLINES} value={airlines} onChange={setAirlines} />
             </div>
           </div>
 
