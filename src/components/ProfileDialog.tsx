@@ -10,6 +10,7 @@ import { useProfile } from "@/hooks/useProfile";
 import { useToast } from "@/hooks/use-toast";
 import { useQueryClient } from "@tanstack/react-query";
 import { normalizePhone } from "@/lib/phone";
+import { EngineSelect } from "@/components/OfferCard";
 
 export const WhatsAppHelp = () => (
   <details className="rounded-lg bg-muted/50 p-4 text-sm">
@@ -87,6 +88,10 @@ const ProfileDialog = ({ open, onOpenChange }: { open: boolean; onOpenChange: (o
                 <SelectItem value="both">Ambos</SelectItem>
               </SelectContent>
             </Select>
+          </div>
+          <div className="space-y-2">
+            <p className="text-sm font-medium">Buscador preferido</p>
+            <EngineSelect id="pf-engine" />
           </div>
           <WhatsAppHelp />
           {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
