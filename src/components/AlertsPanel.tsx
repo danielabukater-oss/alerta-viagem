@@ -201,10 +201,10 @@ const AlertsPanel = () => {
     const isOpen = !!openOffers[a.id];
     return (
       <Card key={a.id} className="shadow-soft border-border/50 min-w-0">
-        <CardHeader className="pb-3">
+        <CardHeader className="p-4 pb-3 sm:p-6 sm:pb-3">
           <div className="flex items-start justify-between gap-2">
             <div className="space-y-1 min-w-0">
-              <CardTitle className="text-xl flex flex-wrap items-center gap-2">
+              <CardTitle className="text-lg sm:text-xl flex flex-wrap items-center gap-2">
                 <span className="font-mono text-primary">{a.origin}</span>
                 <span className="text-muted-foreground" aria-label="para">→</span>
                 <span className={a.destination_type === "region" ? "text-secondary" : "font-mono text-secondary"}>{destLabel(a)}</span>
@@ -225,8 +225,8 @@ const AlertsPanel = () => {
             </div>
           </div>
         </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="grid grid-cols-3 gap-3 text-sm">
+        <CardContent className="space-y-4 p-4 pt-0 sm:p-6 sm:pt-0">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-sm">
             <div><p className="text-muted-foreground mb-1">Preço-alvo</p><p className="font-bold text-accent">{brl(a.target_price)}</p></div>
             <div>
               <p className="text-muted-foreground mb-1">Último preço</p>
@@ -347,7 +347,7 @@ const AlertsPanel = () => {
             </>}
           </div>
         </div>
-        {!isClosed && <div className="grid gap-4 md:grid-cols-2 p-3 sm:p-4 pt-0 sm:pt-0">{g.alerts.map(renderAlert)}</div>}
+        {!isClosed && <div className="grid gap-4 p-2 sm:p-4 pt-0 sm:pt-0">{g.alerts.map(renderAlert)}</div>}
       </section>
     );
   };

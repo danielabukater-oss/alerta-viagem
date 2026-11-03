@@ -186,14 +186,14 @@ const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => vo
 
   return (
     <Card className="shadow-soft border-border/50 backdrop-blur-sm min-w-0 max-w-full">
-      <CardHeader>
-        <CardTitle className="text-2xl flex items-center gap-2">
+      <CardHeader className="p-4 sm:p-6">
+        <CardTitle className="text-xl sm:text-2xl flex items-center gap-2">
           <Plane className="w-6 h-6 text-primary" aria-hidden />
           Criar Alerta de Preço
         </CardTitle>
         <CardDescription>Defina sua rota e preço desejado. Avisaremos quando encontrarmos ofertas!</CardDescription>
       </CardHeader>
-      <CardContent className="min-w-0">
+      <CardContent className="min-w-0 p-4 pt-0 sm:p-6 sm:pt-0">
         <form onSubmit={handleSubmit} className="space-y-6" noValidate>
           <div className="grid sm:grid-cols-2 gap-4">
             <div className="space-y-2 min-w-0">
@@ -234,12 +234,12 @@ const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => vo
               </div>
             </div>
           ) : (
-            <div className="space-y-4 rounded-lg border border-border/50 p-4">
+            <div className="space-y-4 rounded-lg border border-border/50 p-3 sm:p-4">
               <div className="space-y-2">
                 <Label htmlFor="month">Atalho: mês inteiro</Label>
                 <Input id="month" type="month" min={todayStr().slice(0, 7)} value={f.month} onChange={(e) => pickMonth(e.target.value)} />
               </div>
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid sm:grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <Label htmlFor="departFrom">Ida entre</Label>
                   <Input id="departFrom" type="date" min={todayStr()} value={f.departFrom} onChange={(e) => setF((p) => ({ ...p, departFrom: e.target.value, month: "" }))} />
@@ -249,7 +249,7 @@ const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => vo
                   <Input id="departTo" type="date" min={f.departFrom || todayStr()} value={f.departTo} onChange={(e) => setF((p) => ({ ...p, departTo: e.target.value, month: "" }))} />
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid sm:grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <Label htmlFor="tripDays">Duração da viagem (dias)</Label>
                   <Input id="tripDays" type="number" min={1} max={60} placeholder="Vazio = só ida" value={f.tripDays} onChange={(e) => set("tripDays", e.target.value)} />
@@ -314,7 +314,7 @@ const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => vo
 
           <div className="border-t pt-6">
             <h3 className="font-semibold mb-4 text-sm text-muted-foreground">Preferências Opcionais</h3>
-            <div className="grid sm:grid-cols-3 gap-4">
+            <div className="grid sm:grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label htmlFor="frequency" className="flex items-center gap-2"><Clock className="w-4 h-4" aria-hidden />Frequência</Label>
                 <Select value={f.frequency} onValueChange={(v) => set("frequency", v)}>
