@@ -15,7 +15,7 @@ const Index = () => {
 
   return (
     <div className="min-h-screen bg-background flex flex-col">
-      <header className="container mx-auto px-4 py-4 max-w-7xl flex items-center justify-between gap-3">
+      <header className="mx-auto w-full px-3 sm:px-4 py-3 sm:py-4 max-w-3xl flex items-center justify-between gap-3">
         <a href="/" className="flex items-center gap-2 font-bold text-lg">
           <Plane className="w-5 h-5 text-primary" aria-hidden /> Alerta de Viagem
         </a>
@@ -30,14 +30,14 @@ const Index = () => {
         )}
       </header>
 
-      <main className="container mx-auto px-4 pb-8 max-w-7xl flex-1">
+      <main className="mx-auto w-full px-3 sm:px-4 pb-8 max-w-3xl flex-1 min-w-0">
         <Hero />
 
-        <div className="grid min-w-0 lg:grid-cols-2 gap-8 mb-12">
+        <div className="grid min-w-0 gap-6 sm:gap-8 mb-10 sm:mb-12">
           <AlertForm onRequireLogin={() => setAuthOpen(true)} onOpenProfile={() => setProfileOpen(true)} />
           <div className="space-y-6">
-            <div className="bg-gradient-card backdrop-blur-sm rounded-2xl p-6 border border-border/50">
-              <h3 className="text-xl font-bold mb-4">Como funciona?</h3>
+            <div className="bg-gradient-card backdrop-blur-sm rounded-2xl p-4 sm:p-6 border border-border/50">
+              <h3 className="text-lg sm:text-xl font-bold mb-4">Como funciona?</h3>
               <div className="space-y-4">
                 {[
                   ["Escolha a rota", "Busque por cidade, aeroporto ou região inteira, como Europa."],
@@ -56,7 +56,7 @@ const Index = () => {
               </div>
             </div>
 
-            <div className="bg-muted/50 rounded-2xl p-6 border border-border/50">
+            <div className="bg-muted/50 rounded-2xl p-4 sm:p-6 border border-border/50">
               <h3 className="text-lg font-bold mb-3 flex items-center gap-2"><Lightbulb className="w-5 h-5 text-accent" aria-hidden />Dicas para economizar</h3>
               <ul className="space-y-2 text-sm text-muted-foreground">
                 <li className="flex gap-2"><Plane className="w-4 h-4 mt-0.5 shrink-0 text-primary" aria-hidden /><span>Seja flexível com as datas (+/- 3 dias pode fazer diferença)</span></li>

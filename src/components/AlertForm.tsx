@@ -16,6 +16,7 @@ import { brl, getPreferredLink } from "@/lib/flightLinks";
 import { usePreferredEngine } from "@/hooks/usePreferredEngine";
 import { ToastAction } from "@/components/ui/toast";
 import { FolderPlus } from "lucide-react";
+import AirlineMultiSelect from "@/components/AirlineMultiSelect";
 
 type Preview = { offers?: FlightOffer[]; top3?: FlightOffer[]; by_airline?: AirlinePrice[]; month_stats?: Array<{month: string; avg: number; min: number; samples: number}>; period_avg?: number | null; period_min?: number | null; samples?: number; best_price?: number | null; best_airline?: string | null; best_link?: string | null; best_flight_number?: string | null; best_google_flights_url?: string | null; best_skyscanner_url?: string | null; best_momondo_url?: string | null; serpapi_active?: boolean; error?: string };
 const AIRLINES = [ ["AD", "Azul"], ["LA", "LATAM"], ["G3", "GOL"], ["TP", "TAP"], ["AA", "American"], ["DL", "Delta"], ["UA", "United"], ["AF", "Air France"], ["KL", "KLM"], ["IB", "Iberia"], ["UX", "Air Europa"], ["LH", "Lufthansa"], ["BA", "British"], ["CM", "Copa"], ["AV", "Avianca"], ["EK", "Emirates"], ["QR", "Qatar"], ["TK", "Turkish"] ];
@@ -185,14 +186,14 @@ const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => vo
 
   return (
     <Card className="shadow-soft border-border/50 backdrop-blur-sm min-w-0 max-w-full">
-      <CardHeader>
-        <CardTitle className="text-2xl flex items-center gap-2">
+      <CardHeader className="p-4 sm:p-6">
+        <CardTitle className="text-xl sm:text-2xl flex items-center gap-2">
           <Plane className="w-6 h-6 text-primary" aria-hidden />
           Criar Alerta de Preço
         </CardTitle>
         <CardDescription>Defina sua rota e preço desejado. Avisaremos quando encontrarmos ofertas!</CardDescription>
       </CardHeader>
-      <CardContent className="min-w-0">
+      <CardContent className="min-w-0 p-4 pt-0 sm:p-6 sm:pt-0">
         <form onSubmit={handleSubmit} className="space-y-6" noValidate>
           <div className="grid sm:grid-cols-2 gap-4">
             <div className="space-y-2 min-w-0">
@@ -233,12 +234,12 @@ const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => vo
               </div>
             </div>
           ) : (
-            <div className="space-y-4 rounded-lg border border-border/50 p-4">
+            <div className="space-y-4 rounded-lg border border-border/50 p-3 sm:p-4">
               <div className="space-y-2">
                 <Label htmlFor="month">Atalho: mês inteiro</Label>
                 <Input id="month" type="month" min={todayStr().slice(0, 7)} value={f.month} onChange={(e) => pickMonth(e.target.value)} />
               </div>
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid sm:grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <Label htmlFor="departFrom">Ida entre</Label>
                   <Input id="departFrom" type="date" min={todayStr()} value={f.departFrom} onChange={(e) => setF((p) => ({ ...p, departFrom: e.target.value, month: "" }))} />
@@ -248,7 +249,7 @@ const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => vo
                   <Input id="departTo" type="date" min={f.departFrom || todayStr()} value={f.departTo} onChange={(e) => setF((p) => ({ ...p, departTo: e.target.value, month: "" }))} />
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid sm:grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <Label htmlFor="tripDays">Duração da viagem (dias)</Label>
                   <Input id="tripDays" type="number" min={1} max={60} placeholder="Vazio = só ida" value={f.tripDays} onChange={(e) => set("tripDays", e.target.value)} />
@@ -272,10 +273,8 @@ const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => vo
             </Button>
             {previewError && <p role="alert" className="text-sm text-destructive">{previewError}</p>}
             <div className="space-y-2">
-              <Label>Companhias preferidas</Label>
-              <div className="flex flex-wrap gap-2" role="group" aria-label="Companhias preferidas">
-                {AIRLINES.map(([code, name]) => <Button key={code} type="button" size="sm" variant={airlines.includes(code) ? "default" : "outline"} aria-pressed={airlines.includes(code)} onClick={() => setAirlines((prev) => prev.includes(code) ? prev.filter((v) => v !== code) : [...prev, code])}>{name} {code}</Button>)}
-              </div>
+              <Label htmlFor="airlines">Companhias preferidas</Label>
+              <AirlineMultiSelect id="airlines" options={AIRLINES} value={airlines} onChange={setAirlines} />
             </div>
           </div>
 
@@ -315,7 +314,7 @@ const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => vo
 
           <div className="border-t pt-6">
             <h3 className="font-semibold mb-4 text-sm text-muted-foreground">Preferências Opcionais</h3>
-            <div className="grid sm:grid-cols-3 gap-4">
+            <div className="grid sm:grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label htmlFor="frequency" className="flex items-center gap-2"><Clock className="w-4 h-4" aria-hidden />Frequência</Label>
                 <Select value={f.frequency} onValueChange={(v) => set("frequency", v)}>
