@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Bell, Pause, Play, Trash2, TrendingDown, Mail, MessageCircle, Search, Loader2, ChevronDown, FolderOpen, Pencil, Ungroup, FolderInput } from "lucide-react";
+import { Bell, Pause, Play, Trash2, TrendingDown, Mail, MessageCircle, Search, Loader2, ChevronDown, FolderOpen, Pencil, Ungroup, FolderInput, FolderPlus } from "lucide-react";
 import { useState } from "react";
 import { regionLabel } from "@/lib/regions";
 import { LineChart, Line, ResponsiveContainer, Tooltip, YAxis, ReferenceLine } from "recharts";
@@ -17,6 +17,8 @@ import { usePreferredEngine } from "@/hooks/usePreferredEngine";
 import OfferCard, { AirlineTable, EngineLinks, EngineSelect, NOTES, airlineText, offerLinkInput, resultLinkInput, type AirlinePrice, type FlightOffer, type SearchResult } from "@/components/OfferCard";
 import { brl, getPreferredLink } from "@/lib/flightLinks";
 import { ToastAction } from "@/components/ui/toast";
+import { Checkbox } from "@/components/ui/checkbox";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 
 type Offer = FlightOffer;
 type MonthStat = { month: string; avg: number; min: number; samples: number };
@@ -94,6 +96,10 @@ const AlertsPanel = () => {
   const [nameInput, setNameInput] = useState("");
   const [moveSel, setMoveSel] = useState(NONE);
   const [saving, setSaving] = useState(false);
+  const [confirmBox, setConfirmBox] = useState<{ title: string; desc: string; action: string; destructive?: boolean; run: () => Promise<void> } | null>(null);
+  const [newOpen, setNewOpen] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [newSel, setNewSel] = useState<Record<string, boolean>>({});
 
   if (!user) return null;
 
@@ -170,6 +176,37 @@ const AlertsPanel = () => {
     refresh();
   };
 
+  const deleteGroup = (g: Group) => setConfirmBox({
+    title: "Excluir viagem",
+    desc: `Excluir a viagem "${g.name}" e os ${g.alerts.length} alertas dela? Esta ação não pode ser desfeita.`,
+    action: "Excluir", destructive: true,
+    run: async () => {
+      // O histórico (flight_price_history) sai junto por FK em cascata.
+      const { error } = await supabase.from("flight_alerts").delete().in("id", g.alerts.map((a) => a.id));
+      toast(error ? { title: "Erro ao excluir a viagem", description: "Tente novamente.", variant: "destructive" } : { title: `Viagem "${g.name}" excluída` });
+      if (!error && filter === g.key) setFilter("all");
+      refresh();
+    },
+  });
+
+  const nameTaken = (name: string, except?: string | null) => tripNames.some((n) => n.toLocaleLowerCase("pt-BR") === name.toLocaleLowerCase("pt-BR") && n !== except);
+
+  const openNew = () => { setNewName(""); setNewSel({}); setNewOpen(true); };
+  const saveNew = async () => {
+    const name = validName(newName);
+    if (!name) return toast({ title: "Nome inválido", description: "Use de 1 a 60 caracteres.", variant: "destructive" });
+    if (nameTaken(name)) return toast({ title: "Nome já usado", description: "Já existe uma viagem com esse nome.", variant: "destructive" });
+    const ids = Object.keys(newSel).filter((k) => newSel[k]);
+    if (!ids.length) return toast({ title: "Selecione ao menos 1 alerta", variant: "destructive" });
+    setSaving(true);
+    const { error } = await supabase.from("flight_alerts").update({ trip_name: name }).in("id", ids);
+    setSaving(false);
+    if (error) return toast({ title: "Não foi possível criar a viagem", variant: "destructive" });
+    toast({ title: `Viagem "${name}" criada` });
+    setNewOpen(false);
+    refresh();
+  };
+
   const openRename = (g: Group) => { setNameInput(g.name ?? ""); setDialog({ mode: "rename", group: g }); };
   const openMove = (a: Alert) => { setMoveSel(a.trip_name ?? NONE); setNameInput(""); setDialog({ mode: "move", alert: a }); };
 
@@ -180,6 +217,22 @@ const AlertsPanel = () => {
       name = validName(nameInput);
       if (!name) return toast({ title: "Nome inválido", description: "Use de 1 a 60 caracteres.", variant: "destructive" });
     } else name = moveSel === NONE ? null : moveSel;
+    if (dialog.mode === "rename" && name && nameTaken(name, dialog.group.name)) {
+      const existing = tripNames.find((n) => n.toLocaleLowerCase("pt-BR") === name!.toLocaleLowerCase("pt-BR"))!;
+      const d = dialog;
+      setConfirmBox({
+        title: "Juntar viagens?",
+        desc: `Já existe a viagem "${existing}". Deseja juntar "${d.group.name}" com ela?`,
+        action: "Juntar",
+        run: async () => {
+          const { error } = await supabase.from("flight_alerts").update({ trip_name: existing }).in("id", d.group.alerts.map((a) => a.id));
+          toast(error ? { title: "Não foi possível juntar", variant: "destructive" } : { title: `Viagens juntadas em "${existing}"` });
+          if (!error) { setDialog(null); if (filter === d.group.key) setFilter(existing); }
+          refresh();
+        },
+      });
+      return;
+    }
     setSaving(true);
     const ids = dialog.mode === "rename" ? dialog.group.alerts.map((a) => a.id) : [dialog.alert.id];
     const { error } = await supabase.from("flight_alerts").update({ trip_name: name }).in("id", ids);
@@ -344,6 +397,7 @@ const AlertsPanel = () => {
             {g.name && <>
               <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => openRename(g)}><Pencil className="w-4 h-4 mr-1" aria-hidden />Renomear</Button>
               <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => ungroup(g)}><Ungroup className="w-4 h-4 mr-1" aria-hidden />Desagrupar</Button>
+              <Button size="sm" variant="destructive" className="flex-1 sm:flex-none" onClick={() => deleteGroup(g)}><Trash2 className="w-4 h-4 mr-1" aria-hidden />Excluir grupo</Button>
             </>}
           </div>
         </div>
@@ -364,7 +418,10 @@ const AlertsPanel = () => {
           <p className="text-muted-foreground mt-1">Preços atualizados automaticamente de hora em hora{lastCheck.length ? ` · última verificação ${new Date(Math.max(...lastCheck)).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}` : ""}</p>
           <div className="mt-2"><EngineSelect id="engine-panel" /></div>
         </div>
-        <Badge variant="secondary" className="text-base px-4 py-2">{activeCount}/10 ativos</Badge>
+        <div className="flex items-center gap-2">
+          {alerts.length > 0 && <Button size="sm" onClick={openNew}><FolderPlus className="w-4 h-4 mr-1" aria-hidden />Nova viagem</Button>}
+          <Badge variant="secondary" className="text-base px-4 py-2">{activeCount}/10 ativos</Badge>
+        </div>
       </div>
 
       {groups.length > 1 && (
@@ -424,6 +481,53 @@ const AlertsPanel = () => {
           </form>
         </DialogContent>
       </Dialog>
+      <Dialog open={newOpen} onOpenChange={setNewOpen}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Nova viagem</DialogTitle>
+            <DialogDescription>Dê um nome e escolha os alertas que entram nela. A viagem precisa ter pelo menos 1 alerta.</DialogDescription>
+          </DialogHeader>
+          <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void saveNew(); }}>
+            <div className="space-y-1">
+              <Label htmlFor="new-trip-name">Nome da viagem</Label>
+              <Input id="new-trip-name" value={newName} maxLength={60} onChange={(e) => setNewName(e.target.value)} placeholder="Ex.: Viagem Outubro" autoFocus />
+              {newName.trim() && nameTaken(newName.trim()) && <p className="text-xs text-destructive">Já existe uma viagem com esse nome.</p>}
+            </div>
+            <fieldset className="space-y-2">
+              <legend className="text-sm font-medium mb-1">Alertas</legend>
+              {alerts.map((a) => (
+                <label key={a.id} className="flex items-start gap-2 rounded-md border border-border/60 p-2 text-sm cursor-pointer">
+                  <Checkbox checked={!!newSel[a.id]} onCheckedChange={(v) => setNewSel((s) => ({ ...s, [a.id]: !!v }))} className="mt-0.5" />
+                  <span className="min-w-0">
+                    <span className="font-medium block break-words">{a.origin} → {destLabel(a)}</span>
+                    <span className="text-xs text-muted-foreground block">
+                      {a.search_mode === "flexible" ? `${fmtDate(a.depart_from)} a ${fmtDate(a.depart_to)}` : `${fmtDate(a.departure_date)}${a.return_date ? ` – ${fmtDate(a.return_date)}` : ""}`} · {a.trip_name ? `Viagem: ${a.trip_name}` : "Sem viagem"}
+                    </span>
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+            <p className="text-xs text-muted-foreground">{Object.values(newSel).filter(Boolean).length} selecionado(s)</p>
+            <DialogFooter className="gap-2">
+              <Button type="button" variant="outline" onClick={() => setNewOpen(false)}>Cancelar</Button>
+              <Button type="submit" disabled={saving || !Object.values(newSel).some(Boolean)}>{saving && <Loader2 className="w-4 h-4 mr-1 animate-spin" aria-hidden />}Criar viagem</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <AlertDialog open={!!confirmBox} onOpenChange={(o) => !o && setConfirmBox(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{confirmBox?.title}</AlertDialogTitle>
+            <AlertDialogDescription>{confirmBox?.desc}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction className={confirmBox?.destructive ? "bg-destructive text-destructive-foreground hover:bg-destructive/90" : ""} onClick={() => { const c = confirmBox; setConfirmBox(null); void c?.run(); }}>{confirmBox?.action}</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </section>
   );
 };
