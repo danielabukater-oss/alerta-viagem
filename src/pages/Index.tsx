@@ -5,6 +5,7 @@ import AlertForm from "@/components/AlertForm";
 import AlertsPanel from "@/components/AlertsPanel";
 import AuthDialog from "@/components/AuthDialog";
 import ProfileDialog from "@/components/ProfileDialog";
+import WhatsAppGuide from "@/components/WhatsAppGuide";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/useAuth";
 
@@ -55,6 +56,8 @@ const Index = () => {
                 ))}
               </div>
             </div>
+
+            <WhatsAppGuide onConfigure={() => (user ? setProfileOpen(true) : setAuthOpen(true))} />
 
             <div className="bg-muted/50 rounded-2xl p-4 sm:p-6 border border-border/50">
               <h3 className="text-lg font-bold mb-3 flex items-center gap-2"><Lightbulb className="w-5 h-5 text-accent" aria-hidden />Dicas para economizar</h3>
