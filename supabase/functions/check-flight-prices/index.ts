@@ -580,6 +580,8 @@ function validatePreview(p: any): string | null {
   return null;
 }
 
+const waTestHits = new Map<string, number[]>();
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
@@ -593,6 +595,36 @@ Deno.serve(async (req) => {
 
   let body: any = {};
   try { if (req.method === "POST") body = await req.json(); } catch { body = {}; }
+
+  if (body?.whatsapp_test === true) {
+    const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
+    if (!token || token === anonKey) return json({ error: "Entre na sua conta para enviar o teste" }, 401);
+    const { data: u, error: ue } = await createClient(url, anonKey).auth.getUser(token);
+    if (ue || !u?.user) return json({ error: "Sessão inválida. Entre novamente." }, 401);
+    const uid = u.user.id;
+    const now = Date.now();
+    const hits = (waTestHits.get(uid) ?? []).filter((t) => now - t < 10 * 60e3);
+    if (hits.length >= 3) return json({ error: "Limite de 3 testes a cada 10 minutos. Tente mais tarde." }, 429);
+    hits.push(now); waTestHits.set(uid, hits);
+    const { data: prof } = await supabase.from("profiles").select("whatsapp_phone, callmebot_apikey").eq("user_id", uid).maybeSingle();
+    const phone = prof?.whatsapp_phone, key = prof?.callmebot_apikey;
+    if (!phone || !key) return json({ error: "Celular ou chave CallMeBot ausentes. Salve o perfil primeiro." }, 400);
+    const text = "✈️ Alerta de Viagem: teste OK! Você vai receber aqui os avisos quando o preço atingir o seu alvo. https://alerta-viagem.lovable.app";
+    try {
+      const r = await fetch(`https://api.callmebot.com/whatsapp.php?phone=${encodeURIComponent(String(phone).replace(/^\+/, ""))}&text=${encodeURIComponent(text)}&apikey=${encodeURIComponent(key)}`);
+      const t = await r.text();
+      const low = t.toLowerCase();
+      if (!r.ok || low.includes("apikey is invalid") || low.includes("invalid apikey") || low.includes("error")) {
+        console.error("whatsapp_test:", r.status, t.slice(0, 300));
+        if (low.includes("apikey")) return json({ error: "CallMeBot recusou: chave inválida" }, 400);
+        return json({ error: `CallMeBot recusou a mensagem (código ${r.status}). Confira o celular e a chave.` }, 502);
+      }
+      return json({ ok: true });
+    } catch (e) {
+      console.error("whatsapp_test:", e);
+      return json({ error: "Não foi possível falar com o CallMeBot agora. Tente de novo." }, 502);
+    }
+  }
 
   if (body?.preview) {
     const p = body.preview;
