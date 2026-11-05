@@ -3,7 +3,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 
 const FREQ_MS: Record<string, number> = { "6h": 6 * 3600e3, "12h": 12 * 3600e3, "24h": 24 * 3600e3 };
 const DAY = 24 * 3600e3;
-const SITE = "https://alerta-de-viagem.lovable.app";
+const SITE = "https://alerta-viagem.lovable.app";
 const TP = "https://api.travelpayouts.com";
 
 const REGIONS: Record<string, string[]> = {
