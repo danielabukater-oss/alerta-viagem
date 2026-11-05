@@ -11,14 +11,13 @@ import { useToast } from "@/hooks/use-toast";
 import { useQueryClient } from "@tanstack/react-query";
 import { normalizePhone } from "@/lib/phone";
 import { EngineSelect } from "@/components/OfferCard";
+import { WhatsAppActions, WHATSAPP_STEPS } from "@/components/WhatsAppGuide";
 
-export const WhatsAppHelp = () => (
-  <details className="rounded-lg bg-muted/50 p-4 text-sm">
+export const WhatsAppHelp = ({ defaultOpen = false }: { defaultOpen?: boolean }) => (
+  <details className="rounded-lg bg-muted/50 p-4 text-sm" open={defaultOpen}>
     <summary className="cursor-pointer font-medium">Como ativar o WhatsApp (grátis)</summary>
-    <ol className="list-decimal pl-5 mt-3 space-y-1 text-muted-foreground">
-      <li>Salve o número <strong className="text-foreground">+34 644 71 81 99</strong> nos contatos (CallMeBot).</li>
-      <li>Envie para ele no WhatsApp a mensagem: <code className="text-foreground">I allow callmebot to send me messages</code></li>
-      <li>Você recebe a sua chave (apikey) em instantes; cole no campo "Chave CallMeBot".</li>
+    <ol className="list-decimal pl-5 mt-3 space-y-2 text-muted-foreground">
+      {WHATSAPP_STEPS.map((st, i) => <li key={i}>{st}{i === 1 && <div className="mt-2"><WhatsAppActions /></div>}</li>)}
     </ol>
   </details>
 );
@@ -33,6 +32,16 @@ const ProfileDialog = ({ open, onOpenChange }: { open: boolean; onOpenChange: (o
   const [channel, setChannel] = useState("email");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const sendTest = async () => {
+    setTesting(true);
+    const { data, error } = await supabase.functions.invoke("check-flight-prices", { body: { whatsapp_test: true } });
+    setTesting(false);
+    let msg = data?.error as string | undefined;
+    if (error && !msg) { try { msg = (await (error as any).context?.json())?.error; } catch { /* */ } }
+    if (error || msg) return toast({ title: "Teste não enviado", description: msg ?? "Tente novamente.", variant: "destructive" });
+    toast({ title: "Mensagem enviada! Confira seu WhatsApp" });
+  };
 
   useEffect(() => {
     if (open) {
@@ -93,7 +102,9 @@ const ProfileDialog = ({ open, onOpenChange }: { open: boolean; onOpenChange: (o
             <p className="text-sm font-medium">Buscador preferido</p>
             <EngineSelect id="pf-engine" />
           </div>
-          <WhatsAppHelp />
+          <WhatsAppHelp defaultOpen={!(profile?.whatsapp_phone && profile?.callmebot_apikey)} />
+          <Button type="button" variant="outline" className="w-full" disabled={testing || !phone.trim() || !apikey.trim()} onClick={sendTest}>{testing ? "Enviando..." : "Enviar mensagem de teste"}</Button>
+          <p className="text-xs text-muted-foreground">O teste usa o celular e a chave já salvos no perfil.</p>
           {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
           <Button type="submit" className="w-full" disabled={saving}>{saving ? "Salvando..." : "Salvar"}</Button>
         </form>
