@@ -146,18 +146,27 @@ const AlertsPanel = () => {
     refresh();
   };
 
-  const toggleGroup = async (g: Group) => {
-    const anyActive = g.alerts.some((a) => a.status === "active");
-    const next = anyActive ? "paused" : "active";
-    const targets = g.alerts.filter((a) => a.status !== next);
-    let failed = 0;
+  const pauseGroup = async (g: Group) => {
+    const ids = g.alerts.filter((a) => a.status === "active").map((a) => a.id);
+    if (!ids.length) return;
+    const { error } = await supabase.from("flight_alerts").update({ status: "paused" }).in("id", ids);
+    toast(error ? { title: "Não foi possível pausar", description: "Tente novamente.", variant: "destructive" } : { title: `${ids.length} alerta(s) pausado(s)` });
+    refresh();
+  };
+
+  const reactivateGroup = async (g: Group) => {
+    const targets = g.alerts.filter((a) => a.status !== "active");
+    if (!targets.length) return;
+    let slots = Math.max(0, 10 - activeCount);
+    let ok = 0, failed = 0;
     for (const a of targets) {
-      const { error } = await supabase.from("flight_alerts").update({ status: next }).eq("id", a.id);
-      if (error) failed++;
+      if (slots <= 0) { failed++; continue; }
+      const { error } = await supabase.from("flight_alerts").update({ status: "active" }).eq("id", a.id);
+      if (error) failed++; else { ok++; slots--; }
     }
     toast(failed
-      ? { title: "Alguns alertas não foram ativados", description: "O limite é de 10 alertas ativos.", variant: "destructive" }
-      : { title: anyActive ? "Alertas pausados" : "Alertas ativados" });
+      ? { title: ok ? `${ok} reativado(s), ${failed} não` : "Nenhum alerta reativado", description: `${failed} alerta(s) não puderam ser reativados: o limite é de 10 alertas ativos.`, variant: "destructive" }
+      : { title: `${ok} alerta(s) reativado(s)` });
     refresh();
   };
 
@@ -391,8 +400,11 @@ const AlertsPanel = () => {
             <Button size="sm" className="flex-1 min-w-[140px] sm:flex-none" onClick={() => searchGroup(g)} disabled={busyGroup !== null}>
               {running ? <Loader2 className="w-4 h-4 mr-1 animate-spin" aria-hidden /> : <Search className="w-4 h-4 mr-1" aria-hidden />}Buscar agora
             </Button>
-            <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => toggleGroup(g)}>
-              {active ? <><Pause className="w-4 h-4 mr-1" aria-hidden />Pausar todos</> : <><Play className="w-4 h-4 mr-1" aria-hidden />Ativar todos</>}
+            <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => pauseGroup(g)} disabled={!g.alerts.some((a) => a.status === "active")}>
+              <Pause className="w-4 h-4 mr-1" aria-hidden />Pausar todos
+            </Button>
+            <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => reactivateGroup(g)} disabled={!g.alerts.some((a) => a.status !== "active")}>
+              <Play className="w-4 h-4 mr-1" aria-hidden />Reativar todos
             </Button>
             {g.name && <>
               <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => openRename(g)}><Pencil className="w-4 h-4 mr-1" aria-hidden />Renomear</Button>
