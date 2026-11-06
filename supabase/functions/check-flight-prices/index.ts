@@ -336,7 +336,7 @@ async function search(supabase: any, a: any, tp: string, marker?: string, maxDes
   const done = new Set<string>();
   const run = async (ep: string, q: Q) => {
     const k = `${ep}|${q.orig}|${q.dq}|${q.m}|${q.rm}|${q.oneWay}`;
-    if (done.has(k)) return;
+    if (done.has(k) || done.size >= 120) return; // limite total de requisições
     done.add(k);
     const rows = await ENDPOINTS[ep](tp, q);
     counts[ep] = (counts[ep] ?? 0) + rows.length;
@@ -392,8 +392,9 @@ async function search(supabase: any, a: any, tp: string, marker?: string, maxDes
   const pick = () => {
     for (let l = 0; l < levels; l++) {
       const offs = cands.filter((c) => accept(c.o, l)).map((c) => mk(c, l));
-      if (offs.length) { if (l > 0) console.log(`Filtros relaxados (nível ${l}): ${offs.length} ofertas`); return offs; }
+      if (offs.length >= 3 || (offs.length && l === levels - 1)) { if (l > 0) console.log(`Filtros relaxados (nível ${l}): ${offs.length} ofertas`); return offs; }
     }
+    for (let l = levels - 1; l >= 0; l--) { const offs = cands.filter((c) => accept(c.o, l)).map((c) => mk(c, l)); if (offs.length) return offs; }
     return [] as Offer[];
   };
 
@@ -416,15 +417,15 @@ async function search(supabase: any, a: any, tp: string, marker?: string, maxDes
     await pool(await build([a.origin], self, [base], dests), 4, (q) => run("prices_for_dates", q));
     all = take();
     // 2) sem one_way e com one_way invertido (aceita só ida)
-    if (!all.length) { await pool(await build([a.origin], self, [null, !base], dests), 4, (q) => run("prices_for_dates", q)); all = take(); }
+    if (all.length < 5) { await pool(await build([a.origin], self, [null, !base], dests), 4, (q) => run("prices_for_dates", q)); all = take(); }
     // 3) variações de cidade/aeroporto (GRU/CGH/VCP↔SAO, MIA↔FLL…)
     const ov = await variants(a.origin, 4);
     const dv = async (d: string) => variants(d, a.destination_type === "region" ? 2 : 4);
     const dl = dests.slice(0, a.destination_type === "region" ? 5 : 1);
-    if (!all.length) { await pool(await build(ov, dv, [base, null], dl), 6, (q) => run("prices_for_dates", q)); all = take(); }
+    if (all.length < 5) { await pool(await build(ov, dv, [base, null], dl), 6, (q) => run("prices_for_dates", q)); all = take(); }
     // 4) outros endpoints
     for (const ep of ["grouped_prices", "calendar", "latest", "month_matrix"]) {
-      if (all.length) break;
+      if (all.length >= 5) break;
       await pool(await build(ov, dv, [ep === "latest" ? base : null], dl), 6, (q) => run(ep, q));
       all = take();
     }
