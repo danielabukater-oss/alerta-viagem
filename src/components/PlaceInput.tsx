@@ -4,7 +4,17 @@ import { Globe, Building2, Plane, Loader2 } from "lucide-react";
 import { REGIONS } from "@/lib/regions";
 
 export type PlacePick = { code: string; kind: "city" | "airport" | "region" | "typed" };
-type Place = { code: string; name: string; type: string; country_name?: string; city_name?: string };
+type Place = { code: string; name: string; type: string; country_name?: string; city_name?: string; weight?: number; state_code?: string | null };
+
+/** Ordena por weight, remove homônimos fracos (<30% do maior) e itens sem weight quando houver alternativas. */
+export function rankPlaces(list: Place[]): Place[] {
+  const sorted = [...list].sort((a, b) => (b.weight ?? 0) - (a.weight ?? 0));
+  const withW = sorted.filter((p) => (p.weight ?? 0) > 0);
+  const base = withW.length ? withW : sorted;
+  const top = new Map<string, number>();
+  for (const p of base) { const k = norm(p.type === "airport" ? p.city_name || p.name : p.name); if (!top.has(k)) top.set(k, p.weight ?? 0); }
+  return base.filter((p) => { const k = norm(p.type === "airport" ? p.city_name || p.name : p.name); const m = top.get(k) ?? 0; return (p.weight ?? 0) >= m * 0.3; });
+}
 
 const norm = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
@@ -28,7 +38,7 @@ const PlaceInput = ({
       try {
         const r = await fetch(`https://autocomplete.travelpayouts.com/places2?term=${encodeURIComponent(q)}&locale=pt&types[]=city&types[]=airport`);
         const d = await r.json();
-        if (my === reqId.current) setPlaces(Array.isArray(d) ? d.slice(0, 8) : []);
+        if (my === reqId.current) setPlaces(Array.isArray(d) ? rankPlaces(d).slice(0, 8) : []);
       } catch { if (my === reqId.current) setPlaces([]); }
       finally { if (my === reqId.current) setLoading(false); }
     }, 300);
@@ -66,14 +76,15 @@ const PlaceInput = ({
           {places.map((p) => {
             const isAir = p.type === "airport";
             const city = isAir ? p.city_name || p.name : p.name;
-            const label = `${city} (${p.code})${p.country_name ? ` – ${p.country_name}` : ""}`;
+            const country = p.state_code && /estados unidos|united states|eua/i.test(p.country_name || "") ? `${p.state_code}, ${p.country_name}` : p.country_name;
+            const label = `${city} (${p.code})${country ? ` – ${country}` : ""}`;
             return (
               <li key={`${p.type}-${p.code}`} role="option" aria-selected={false}>
                 <button type="button" className={item} onMouseDown={(e) => e.preventDefault()}
                   onClick={() => pick({ code: p.code, kind: isAir ? "airport" : "city" }, label)}>
                   {isAir ? <Plane className="w-4 h-4 mt-0.5 shrink-0 text-secondary" aria-hidden /> : <Building2 className="w-4 h-4 mt-0.5 shrink-0 text-primary" aria-hidden />}
                   <span className="min-w-0 break-words">
-                    {label}
+                    {city} ({p.code}){country && <> – <strong className="font-semibold">{country}</strong></>}
                     {isAir && <span className="block text-xs text-muted-foreground">{p.name}</span>}
                   </span>
                 </button>
