@@ -11,11 +11,12 @@ import { useProfile } from "@/hooks/useProfile";
 import { supabase } from "@/integrations/supabase/client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import PlaceInput from "@/components/PlaceInput";
-import OfferCard, { AirlineTable, EngineLinks, EngineSelect, NOTES, NearBadge, airlineText, offerLinkInput, resultLinkInput, type AirlinePrice, type FlightOffer } from "@/components/OfferCard";
+import { OfferRow, AirlineTable, EngineLinks, EngineSelect, NOTES, NearBadge, airlineText, offerLinkInput, resultLinkInput, type AirlinePrice, type FlightOffer } from "@/components/OfferCard";
 import { brl, getPreferredLink } from "@/lib/flightLinks";
 import { usePreferredEngine } from "@/hooks/usePreferredEngine";
 import { ToastAction } from "@/components/ui/toast";
-import { FolderPlus } from "lucide-react";
+import { FolderPlus, ChevronDown } from "lucide-react";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import AirlineMultiSelect from "@/components/AirlineMultiSelect";
 
 type Preview = { offers?: FlightOffer[]; top3?: FlightOffer[]; by_airline?: AirlinePrice[]; month_stats?: Array<{month: string; avg: number; min: number; samples: number}>; period_avg?: number | null; period_min?: number | null; samples?: number; best_price?: number | null; best_airline?: string | null; best_link?: string | null; best_flight_number?: string | null; best_google_flights_url?: string | null; best_skyscanner_url?: string | null; best_momondo_url?: string | null; serpapi_active?: boolean; error?: string };
@@ -293,8 +294,9 @@ const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => vo
                 {bestPrice != null && <div className="space-y-2 rounded-lg border border-accent/30 bg-accent/5 p-3"><p className="text-xl font-bold text-accent">Melhor preço: {brl(bestPrice)}</p><p className="text-sm font-medium">{bestOffer ? airlineText(bestOffer.airline_name, bestOffer.airline, bestOffer.flight_number_label) : `Companhia: ${preview.best_airline || "Não informada"}`}</p>{bestOffer?.near_date && <NearBadge />}<EngineLinks input={linkInput} size="default" mainLabel="Ver melhor preço" /></div>}
                 {preview.period_avg != null && <div className="space-y-2 text-sm"><p>Preço médio no período: <strong>{brl(preview.period_avg)}</strong> · Menor: {brl(preview.period_min ?? preview.period_avg)} ({preview.samples ?? 0} preços)</p><div className="flex flex-wrap gap-2"><Button type="button" size="sm" variant="outline" onClick={() => set("targetPrice", String(Math.round(preview.period_avg ?? 0)))}>Usar média ({brl(preview.period_avg)})</Button><Button type="button" size="sm" variant="outline" onClick={() => set("targetPrice", String(Math.round((preview.period_avg ?? 0) * .9)))}>Usar 10% abaixo da média</Button></div></div>}
                 {(preview.month_stats?.length ?? 0) > 1 && <div className="text-xs text-muted-foreground">{preview.month_stats?.map((m) => <p key={m.month}>{m.month}: média {brl(m.avg)} · menor {brl(m.min)} ({m.samples} preços)</p>)}</div>}
-                {options.length ? <><h4 className="font-semibold">3 melhores opções</h4>{options.map((o, i) => <OfferCard key={`${o.airline}-${o.depart_at}-${i}`} offer={o} origin={f.origin} />)}<AirlineTable rows={rows} origin={f.origin} /></> : <div className="space-y-2 text-sm"><p>Nenhuma passagem com esses filtros agora — use a média como referência.</p>{preview.month_stats?.map((m) => <p key={m.month}>Média em {m.month}: {brl(m.avg)} (mín {brl(m.min)})</p>)}<EngineLinks input={linkInput} /></div>}
-                {NOTES}
+                {options.length ? <><h4 className="font-semibold">3 melhores opções</h4><ul className="space-y-2">{options.map((o, i) => <OfferRow key={`${o.airline}-${o.depart_at}-${i}`} offer={o} origin={f.origin} />)}</ul></> : <div className="space-y-2 text-sm"><p>Nenhuma passagem com esses filtros agora — use a média como referência.</p>{preview.month_stats?.map((m) => <p key={m.month}>Média em {m.month}: {brl(m.avg)} (mín {brl(m.min)})</p>)}<EngineLinks input={linkInput} /></div>}
+                <Collapsible className="min-w-0"><CollapsibleTrigger className="group flex items-center gap-1 text-sm font-medium text-primary rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Ver mais opções<ChevronDown className="h-4 w-4 transition-transform group-data-[state=open]:rotate-180" aria-hidden /></CollapsibleTrigger>
+                  <CollapsibleContent className="space-y-3 pt-3"><AirlineTable rows={rows} origin={f.origin} />{NOTES}</CollapsibleContent></Collapsible>
               </div>;
             })()}
           </section>}
@@ -312,8 +314,13 @@ const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => vo
           </div>
           {preview?.period_min != null && Number(f.targetPrice) > 0 && Number(f.targetPrice) < preview.period_min * .5 && <p className="text-sm text-muted-foreground" role="status">Seu preço-alvo está abaixo de 50% do menor preço encontrado. Talvez seja difícil encontrar uma oferta nesse valor.</p>}
 
-          <div className="border-t pt-6">
-            <h3 className="font-semibold mb-4 text-sm text-muted-foreground">Preferências Opcionais</h3>
+          <Collapsible className="border-t pt-6">
+            <CollapsibleTrigger className="group flex w-full items-start justify-between gap-2 text-left rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <span className="min-w-0"><span className="block font-semibold text-sm text-muted-foreground">Preferências Opcionais</span>
+                <span className="block text-xs text-muted-foreground">{({ "6h": "A cada 6h", "12h": "A cada 12h", "24h": "1 vez por dia" } as Record<string, string>)[f.frequency] ?? f.frequency} · {({ any: "Qualquer escala", "0": "Voo direto", "1": "Até 1 escala", "2": "Até 2 escalas" } as Record<string, string>)[f.maxStops] ?? f.maxStops} · {({ any: "Qualquer bagagem", included: "Bagagem incluída", "not-required": "Sem bagagem" } as Record<string, string>)[f.checkedBaggage] ?? f.checkedBaggage}</span></span>
+              <ChevronDown className="h-4 w-4 mt-0.5 shrink-0 transition-transform group-data-[state=open]:rotate-180" aria-hidden />
+            </CollapsibleTrigger>
+            <CollapsibleContent className="pt-4">
             <div className="grid sm:grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label htmlFor="frequency" className="flex items-center gap-2"><Clock className="w-4 h-4" aria-hidden />Frequência</Label>
@@ -350,7 +357,8 @@ const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => vo
                 </Select>
               </div>
             </div>
-          </div>
+            </CollapsibleContent>
+          </Collapsible>
 
           <div className="border-t pt-6 space-y-4">
             <div className="space-y-2">
