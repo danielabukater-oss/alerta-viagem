@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Plane, LogIn, LogOut, Lightbulb, CalendarX, Briefcase, BellRing, User } from "lucide-react";
+import { Plane, LogIn, LogOut, Lightbulb, CalendarX, Briefcase, BellRing, User, ChevronDown } from "lucide-react";
 import Hero from "@/components/Hero";
 import AlertForm from "@/components/AlertForm";
 import AlertsPanel from "@/components/AlertsPanel";
@@ -7,6 +7,7 @@ import AuthDialog from "@/components/AuthDialog";
 import ProfileDialog from "@/components/ProfileDialog";
 import WhatsAppGuide from "@/components/WhatsAppGuide";
 import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { useAuth } from "@/hooks/useAuth";
 
 const Index = () => {
@@ -59,15 +60,15 @@ const Index = () => {
 
             <WhatsAppGuide onConfigure={() => (user ? setProfileOpen(true) : setAuthOpen(true))} />
 
-            <div className="bg-muted/50 rounded-2xl p-4 sm:p-6 border border-border/50">
-              <h3 className="text-lg font-bold mb-3 flex items-center gap-2"><Lightbulb className="w-5 h-5 text-accent" aria-hidden />Dicas para economizar</h3>
-              <ul className="space-y-2 text-sm text-muted-foreground">
+            <Collapsible className="bg-muted/50 rounded-2xl p-4 sm:p-6 border border-border/50">
+              <h3 className="text-lg font-bold"><CollapsibleTrigger className="group flex w-full items-center gap-2 text-left rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><Lightbulb className="w-5 h-5 text-accent shrink-0" aria-hidden /><span className="flex-1">Dicas para economizar</span><ChevronDown className="w-5 h-5 shrink-0 transition-transform group-data-[state=open]:rotate-180" aria-hidden /></CollapsibleTrigger></h3>
+              <CollapsibleContent className="pt-3"><ul className="space-y-2 text-sm text-muted-foreground">
                 <li className="flex gap-2"><Plane className="w-4 h-4 mt-0.5 shrink-0 text-primary" aria-hidden /><span>Seja flexível com as datas (+/- 3 dias pode fazer diferença)</span></li>
                 <li className="flex gap-2"><CalendarX className="w-4 h-4 mt-0.5 shrink-0 text-primary" aria-hidden /><span>Evite feriados e alta temporada quando possível</span></li>
                 <li className="flex gap-2"><Briefcase className="w-4 h-4 mt-0.5 shrink-0 text-primary" aria-hidden /><span>Considere viajar apenas com bagagem de mão</span></li>
                 <li className="flex gap-2"><BellRing className="w-4 h-4 mt-0.5 shrink-0 text-primary" aria-hidden /><span>Configure múltiplos alertas para comparar rotas alternativas</span></li>
-              </ul>
-            </div>
+              </ul></CollapsibleContent>
+            </Collapsible>
           </div>
         </div>
 

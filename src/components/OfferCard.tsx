@@ -1,4 +1,4 @@
-import { ExternalLink, TrendingDown, TrendingUp, CalendarClock } from "lucide-react";
+import { ChevronDown, ExternalLink, TrendingDown, TrendingUp, CalendarClock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -113,4 +113,26 @@ export function AirlineTable({ rows, origin }: { rows: AirlinePrice[]; origin: s
     <div className="hidden sm:block"><table className="w-full text-sm text-left"><thead><tr className="border-b text-muted-foreground"><th className="py-2">Companhia</th><th>Preço</th><th>Voo</th><th>Paradas</th><th>Datas</th><th>Abrir</th></tr></thead><tbody>{items.map(({ r, p }, i) =>
     <tr key={`${r.code}-${i}`} className="border-b border-border/50"><td className="py-2 pr-2">{name(r)}</td><td className="font-semibold pr-2">{brl(r.price)}</td><td className="pr-2">{flightNumberText(r.flight_number_label).replace(/^Voo /, "")}</td><td className="pr-2">{r.transfers ? stopText(r.transfers, r.stops) : "Direto"}</td><td className="pr-2">{dates(r)}{r.near_date && <span className="block text-xs text-secondary">Data próxima</span>}</td><td>{r.destination && <Button size="sm" variant="link" className="px-0" asChild><a href={p.url} target="_blank" rel="noopener noreferrer">{p.label}</a></Button>}</td></tr>
   )}</tbody></table></div></div>;
+}
+
+/** Linha compacta de uma opção: preço, companhia/voo, datas, paradas e "Abrir"; expande para o OfferCard. */
+export function OfferRow({ offer: o, origin }: { offer: FlightOffer; origin: string }) {
+  const { engine } = usePreferredEngine();
+  const p = getPreferredLink(offerLinkInput(o, origin), engine);
+  const stops = o.out_transfers ?? o.transfers ?? 0;
+  return <li className="rounded-md border border-border bg-card min-w-0">
+    <details className="group">
+      <summary className="flex flex-wrap items-center gap-x-3 gap-y-1 p-3 cursor-pointer list-none [&::-webkit-details-marker]:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-md">
+        <span className="text-lg font-bold text-accent shrink-0">{brl(o.price)}</span>
+        <span className="min-w-0 flex-1 text-sm"><span className="font-medium break-words">{o.airline_name || o.airline || "Companhia não informada"}{o.airline_name && o.airline ? ` (${o.airline})` : ""}</span>
+          <span className="block text-xs text-muted-foreground">{flightNumberText(o.flight_number_label)} · {shortDate(o.depart_at)}{o.return_at ? ` – ${shortDate(o.return_at)}` : ""} · {stops ? `${stops} parada${stops === 1 ? "" : "s"}` : "Direto"}</span></span>
+        {o.near_date && <NearBadge />}
+        <span className="flex items-center gap-2 ml-auto">
+          <span className="text-xs text-primary flex items-center">Detalhes<ChevronDown className="h-3 w-3 ml-0.5 transition-transform group-open:rotate-180" aria-hidden /></span>
+          <Button size="sm" asChild className="h-8"><a href={p.url} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} aria-label={`Abrir no ${p.label}`}>Abrir<ExternalLink className="w-3 h-3 ml-1" aria-hidden /></a></Button>
+        </span>
+      </summary>
+      <div className="p-2 pt-0"><OfferCard offer={o} origin={origin} /></div>
+    </details>
+  </li>;
 }
