@@ -10,3 +10,9 @@
 - [x] Recolher Como funciona e identificar Só ida nas ofertas.
 - [x] Exibir aviso e comparadores em alertas verificados sem preços.
 - [x] Rodar testes, conferir tela e verificar tipos.
+
+# Reserva SerpApi
+- [ ] Criar controle persistente de cota e última tentativa por alerta.
+- [ ] Usar Google Voos somente após Travelpayouts sem preço compatível.
+- [ ] Mostrar fonte ao vivo e bloqueio mensal no painel.
+- [ ] Testar limites, verificar tipos e publicar.
