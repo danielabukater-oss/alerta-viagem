@@ -16,6 +16,7 @@ import { useToast } from "@/hooks/use-toast";
 import { usePreferredEngine } from "@/hooks/usePreferredEngine";
 import OfferCard, { AirlineTable, EngineLinks, EngineSelect, NOTES, airlineText, offerLinkInput, resultLinkInput, type AirlinePrice, type FlightOffer, type SearchResult } from "@/components/OfferCard";
 import { brl, getPreferredLink } from "@/lib/flightLinks";
+import { salesMayNotBeOpen } from "@/lib/alertAvailability";
 import { ToastAction } from "@/components/ui/toast";
 import { Checkbox } from "@/components/ui/checkbox";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
@@ -305,7 +306,7 @@ const AlertsPanel = () => {
 
           {best && <div className="space-y-1"><p className="text-sm font-medium">{airlineText(best.airline_name, best.airline, best.flight_number_label)}</p><EngineLinks input={offerLinkInput(best, a.origin)} price={best.price} mainLabel="Ver melhor preço" /></div>}
           {a.last_checked_at && !offers.length && !stats.length && <div className="space-y-2 text-sm" role="status">
-            <p className="text-muted-foreground">Sem preços na fonte para essas datas ainda — continuamos verificando{departOf(a) && (new Date(departOf(a) ?? "").getTime() - Date.now()) / 864e5 > 330 ? "; as vendas costumam abrir ~11 meses antes" : ""}</p>
+            <p className="text-muted-foreground">Sem preços na fonte para essas datas ainda — continuamos verificando{salesMayNotBeOpen(departOf(a)) ? "; as vendas costumam abrir ~11 meses antes" : ""}</p>
             <EngineLinks input={{ origin: a.origin, destination: a.destination, depart_at: departOf(a), return_at: a.search_mode === "flexible" && a.trip_days && departOf(a) ? new Date(new Date(departOf(a) ?? "").getTime() + a.trip_days * 864e5).toISOString().slice(0, 10) : a.return_date }} />
           </div>}
           <div className="h-20 rounded-lg bg-muted/40 p-1" aria-label="Histórico de preços">
