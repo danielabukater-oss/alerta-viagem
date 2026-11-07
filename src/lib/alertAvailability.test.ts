@@ -1,9 +1,10 @@
-import { expect, test } from "bun:test";
+import { test } from "node:test";
+import assert from "node:assert/strict";
 import { salesMayNotBeOpen } from "./alertAvailability";
 
 test("sales notice applies only more than 330 days before departure", () => {
   const now = Date.UTC(2026, 10, 7);
-  expect(salesMayNotBeOpen(new Date(now + 330 * 864e5).toISOString(), now)).toBe(false);
-  expect(salesMayNotBeOpen(new Date(now + 331 * 864e5).toISOString(), now)).toBe(true);
-  expect(salesMayNotBeOpen(null, now)).toBe(false);
+  assert.equal(salesMayNotBeOpen(new Date(now + 330 * 864e5).toISOString(), now), false);
+  assert.equal(salesMayNotBeOpen(new Date(now + 331 * 864e5).toISOString(), now), true);
+  assert.equal(salesMayNotBeOpen(null, now), false);
 });
