@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { salesMayNotBeOpen } from "./alertAvailability";
+import { salesMayNotBeOpen } from "../src/lib/alertAvailability";
 
 test("sales notice applies only more than 330 days before departure", () => {
   const now = Date.UTC(2026, 10, 7);
