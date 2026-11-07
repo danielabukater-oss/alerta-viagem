@@ -1,5 +1,6 @@
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { compatibleOffers, mergeOfferLevels, priceSummary } from "./offerSelection.ts";
 
 const FREQ_MS: Record<string, number> = { "6h": 6 * 3600e3, "12h": 12 * 3600e3, "24h": 24 * 3600e3 };
 const DAY = 24 * 3600e3;
@@ -45,7 +46,7 @@ type Offer = {
   back_depart: string | null; back_arrive: string | null; back_duration_min: number | null; back_transfers: number | null; stops_back: Stop[];
   flight_number: string | null; raw_link: string | null; link: string; flight_number_label: string; primary_link: string;
   google_flights_url: string; skyscanner_url: string; momondo_url: string; kayak_url: string; decolar_url: string; near_date: boolean; source: string; dd?: number;
-  year_avg?: number | null; year_min?: number | null; year_samples?: number; year_basis?: string;
+  year_avg?: number | null; year_min?: number | null; year_samples?: number; year_basis?: string; one_way_fallback?: boolean;
 };
 type MonthStat = { month: string; avg: number; min: number; samples: number };
 type Raw = { price: number; month: string; dest: string };
@@ -381,21 +382,21 @@ async function search(supabase: any, a: any, tp: string, marker?: string, maxDes
   const mk = (c: { o: any; d: string; orig: string }, l: number) => {
     const off = toOffer(c.o, c.orig, c.d, flex ? null : dep0, ret0);
     off.source = c.o._src ?? "travelpayouts";
+    off.one_way_fallback = wantRet && !off.return_at;
     if (flex) { off.dd = l; off.near_date = l > 0; }
     else {
       off.dd = off.depart_at ? Math.abs(dayDiff(dep0!, off.depart_at)) : 99;
       const retFar = ret0 ? !off.return_at || Math.abs(dayDiff(ret0, off.return_at)) > 3 : false;
       off.near_date = off.dd > 3 || retFar;
     }
+    if (off.one_way_fallback) off.near_date = true;
     return off;
   };
   const pick = () => {
-    for (let l = 0; l < levels; l++) {
-      const offs = cands.filter((c) => accept(c.o, l)).map((c) => mk(c, l));
-      if (offs.length >= 3 || (offs.length && l === levels - 1)) { if (l > 0) console.log(`Filtros relaxados (nível ${l}): ${offs.length} ofertas`); return offs; }
-    }
-    for (let l = levels - 1; l >= 0; l--) { const offs = cands.filter((c) => accept(c.o, l)).map((c) => mk(c, l)); if (offs.length) return offs; }
-    return [] as Offer[];
+    const seen = new Set<string>();
+    const accepted = Array.from({ length: levels }, (_, l) => cands.filter((c) => accept(c.o, l)).map((c) => mk(c, l))
+      .filter((o) => { const k = `${o.origin}|${o.destination}|${o.depart_at}|${o.return_at}|${o.airline}|${o.price}`; if (seen.has(k)) return false; seen.add(k); return true; }));
+    return mergeOfferLevels(accepted, wantRet);
   };
 
   // Google Voos ao vivo (opcional)
@@ -417,15 +418,15 @@ async function search(supabase: any, a: any, tp: string, marker?: string, maxDes
     await pool(await build([a.origin], self, [base], dests), 4, (q) => run("prices_for_dates", q));
     all = take();
     // 2) sem one_way e com one_way invertido (aceita só ida)
-    if (all.length < 5) { await pool(await build([a.origin], self, [null, !base], dests), 4, (q) => run("prices_for_dates", q)); all = take(); }
+    if (compatibleOffers(all, wantRet).length < 5) { await pool(await build([a.origin], self, [null, !base], dests), 4, (q) => run("prices_for_dates", q)); all = take(); }
     // 3) variações de cidade/aeroporto (GRU/CGH/VCP↔SAO, MIA↔FLL…)
     const ov = await variants(a.origin, 4);
     const dv = async (d: string) => variants(d, a.destination_type === "region" ? 2 : 4);
     const dl = dests.slice(0, a.destination_type === "region" ? 5 : 1);
-    if (all.length < 5) { await pool(await build(ov, dv, [base, null], dl), 6, (q) => run("prices_for_dates", q)); all = take(); }
+    if (compatibleOffers(all, wantRet).length < 5) { await pool(await build(ov, dv, [base, null], dl), 6, (q) => run("prices_for_dates", q)); all = take(); }
     // 4) outros endpoints
     for (const ep of ["grouped_prices", "calendar", "latest", "month_matrix"]) {
-      if (all.length >= 5) break;
+      if (compatibleOffers(all, wantRet).length >= 5) break;
       await pool(await build(ov, dv, [ep === "latest" ? base : null], dl), 6, (q) => run(ep, q));
       all = take();
     }
@@ -473,34 +474,33 @@ async function search(supabase: any, a: any, tp: string, marker?: string, maxDes
   if (!all.length && monthStats.length && dep0) {
     const ms = [...monthStats].sort((x, y) => x.min - y.min)[0];
     const depRef = flex ? a.depart_from : dep0;
-    const retRef = flex ? (tripDays ? ymd(new Date(new Date(depRef).getTime() + tripDays * DAY)) : null) : ret0;
+    const retRef = null; // Estatísticas mensais não comprovam uma tarifa de ida e volta.
     const ref = toOffer({ departure_at: depRef, return_at: retRef, price: ms.min, airline: null, transfers: 0, destination: dests[0] }, a.origin, dests[0], dep0, ret0);
-    ref.near_date = true; ref.source = "month_stats"; ref.dd = 0;
+    ref.near_date = true; ref.source = "month_stats"; ref.dd = 0; ref.one_way_fallback = wantRet;
     console.log(`Oferta de referência (month_stats ${ms.month}): ${ms.min}`);
     all = [ref];
   }
-
-  const pricesIn = all.map((o) => o.price).filter((p) => p > 0);
-  const period_avg = pricesIn.length ? Math.round(pricesIn.reduce((s, x) => s + x, 0) / pricesIn.length) : null;
-  const period_min = pricesIn.length ? Math.min(...pricesIn) : null;
 
   // Dedupe + ordenação (datas exatas primeiro)
   const seen = new Set<string>();
   all = all.filter((o) => o.price > 0).sort((x, y) => x.price - y.price)
     .filter((o) => { const k = `${o.destination}|${o.depart_at}|${o.return_at}|${o.airline}|${o.price}`; if (seen.has(k)) return false; seen.add(k); return true; });
   const nd = (o: Offer) => (o.near_date ? o.dd ?? 0 : 0);
-  const ranked = [...all].sort((x, y) => (Number(y.exact) - Number(x.exact)) || (nd(x) - nd(y)) || (x.price - y.price));
+  const compare = (x: Offer, y: Offer) => Number(!!x.one_way_fallback) - Number(!!y.one_way_fallback) || (Number(y.exact) - Number(x.exact)) || (nd(x) - nd(y)) || (x.price - y.price);
+  const ranked = [...all].sort(compare);
 
   // Top 5: 1 por companhia, depois completar
   const top: Offer[] = [];
   const usedAir = new Set<string>();
   for (const o of ranked) { if (top.length >= 5) break; const k = o.airline ?? "?"; if (!usedAir.has(k)) { usedAir.add(k); top.push(o); } }
   for (const o of ranked) { if (top.length >= 5) break; if (!top.includes(o)) top.push(o); }
-  const topSorted = [...top.slice(0, 3)].sort((x, y) => (Number(y.exact) - Number(x.exact)) || (nd(x) - nd(y)) || (x.price - y.price)).concat(top.slice(3));
+  const topSorted = top.sort(compare);
+  const summary = priceSummary(all, wantRet);
+  if (summary.best && !topSorted.includes(summary.best)) { topSorted[4] = summary.best; topSorted.sort(compare); }
 
   // Menor por companhia
   const byAir = new Map<string, Offer>();
-  for (const o of all) { const k = o.airline ?? "?"; if (!byAir.has(k)) byAir.set(k, o); }
+  for (const o of [...all].sort((x, y) => Number(!!x.one_way_fallback) - Number(!!y.one_way_fallback) || x.price - y.price)) { const k = o.airline ?? "?"; if (!byAir.has(k)) byAir.set(k, o); }
   const byAirlineOffers = [...byAir.values()].slice(0, 15);
 
   await Promise.all([...new Set([...topSorted, ...byAirlineOffers])].map((o) => enrich(o, marker)));
@@ -512,13 +512,13 @@ async function search(supabase: any, a: any, tp: string, marker?: string, maxDes
   const by_airline = byAirlineOffers.map((o) => ({
     code: o.airline, name: o.airline_name, site: o.airline_site, price: o.price, depart: o.depart_at, return: o.return_at,
     transfers: o.transfers, stops: o.stops_out, destination: o.destination, city: o.city, link: o.link, flight_number_label: o.flight_number_label,
-    primary_link: o.primary_link, google_flights_url: o.google_flights_url, skyscanner_url: o.skyscanner_url, momondo_url: o.momondo_url, kayak_url: o.kayak_url, decolar_url: o.decolar_url, near_date: !!o.near_date, source: o.source,
+    primary_link: o.primary_link, google_flights_url: o.google_flights_url, skyscanner_url: o.skyscanner_url, momondo_url: o.momondo_url, kayak_url: o.kayak_url, decolar_url: o.decolar_url, near_date: !!o.near_date, source: o.source, one_way_fallback: !!o.one_way_fallback,
   }));
   const clean = (o: Offer) => { const { raw_link: _r, exact: _e, query_dest: _q, dd: _d, ...rest } = o; return rest; };
   const offers = topSorted.map(clean);
-  const cheapest = [...topSorted].sort((x, y) => x.price - y.price)[0];
+  const cheapest = summary.best;
   return {
-    offers, top3: offers.slice(0, 3), by_airline, month_stats: monthStats, period_avg, period_min, samples: pricesIn.length,
+    offers, top3: offers.slice(0, 3), by_airline, month_stats: monthStats, period_avg: summary.avg, period_min: summary.min, samples: summary.samples,
     best_price: cheapest?.price ?? null, best_airline: cheapest ? `${cheapest.airline_name} (${cheapest.airline ?? "—"})` : null,
     best_flight_number: cheapest?.flight_number_label ?? null,
     best_link: cheapest?.primary_link ?? null, best_google_flights_url: cheapest?.google_flights_url ?? null,
@@ -531,8 +531,8 @@ async function search(supabase: any, a: any, tp: string, marker?: string, maxDes
 async function processAlert(supabase: any, a: any, tp: string, opts: { notify: boolean; brevoKey?: string; sender?: string; marker?: string; live?: boolean }) {
   const r = await search(supabase, a, tp, opts.marker, 20, !!opts.live);
   const nowIso = new Date().toISOString();
-  const update: Record<string, unknown> = { last_checked_at: nowIso, last_offers: r.offers, month_stats: r.month_stats };
-  const best = r.offers.length ? [...r.offers].sort((x, y) => x.price - y.price)[0] : null;
+  const update: Record<string, unknown> = { last_checked_at: nowIso, last_offers: r.offers, month_stats: r.month_stats, last_price: r.best_price };
+  const best = priceSummary(r.offers, a.search_mode === "flexible" ? !!a.trip_days : !!a.return_date).best;
   if (best) {
     update.last_price = best.price;
     await supabase.from("flight_price_history").insert({
@@ -707,7 +707,7 @@ function prefLink(o: LinkSet, eng: string) {
   const k = ENG_LABEL[eng] && l[eng] ? eng : "google";
   return { key: k, label: ENG_LABEL[k], url: l[k] };
 }
-const bestOf = (r: SearchResult) => [...r.top3].sort((x, y) => x.price - y.price)[0];
+const bestOf = (r: SearchResult) => r.offers.find((o) => !o.one_way_fallback && o.price === r.best_price);
 
 async function sendEmail(key: string, sender: string, a: any, r: SearchResult, eng = "google") {
   const route = routeLabel(a);
