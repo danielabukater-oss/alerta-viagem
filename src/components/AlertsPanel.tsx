@@ -16,6 +16,7 @@ import { useToast } from "@/hooks/use-toast";
 import { usePreferredEngine } from "@/hooks/usePreferredEngine";
 import OfferCard, { AirlineTable, EngineLinks, EngineSelect, NOTES, airlineText, offerLinkInput, resultLinkInput, type AirlinePrice, type FlightOffer, type SearchResult } from "@/components/OfferCard";
 import { brl, getPreferredLink } from "@/lib/flightLinks";
+import { salesMayNotBeOpen } from "@/lib/alertAvailability";
 import { ToastAction } from "@/components/ui/toast";
 import { Checkbox } from "@/components/ui/checkbox";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
@@ -42,7 +43,7 @@ const statusInfo: Record<string, { label: string; cls: string }> = {
   triggered: { label: "Disparado", cls: "bg-gradient-success text-accent-foreground" },
 };
 const departOf = (a: Alert) => a.search_mode === "flexible" ? (a.depart_from ?? a.departure_date) : a.departure_date;
-const cheapestOffer = (a: Alert) => [...(a.last_offers ?? [])].sort((x, y) => x.price - y.price)[0];
+const cheapestOffer = (a: Alert) => [...(a.last_offers ?? [])].filter((o) => !o.one_way_fallback && (!(a.search_mode === "flexible" ? a.trip_days : a.return_date) || !!o.return_at && o.source !== "month_stats")).sort((x, y) => x.price - y.price)[0];
 const destLabel = (a: Alert) => a.destination_type === "region" ? regionLabel(a.destination) : a.destination;
 
 /** Agrupa por trip_name; viagens pela data de ida mais próxima (futuras primeiro) e "Sem viagem" por último. */
@@ -304,6 +305,10 @@ const AlertsPanel = () => {
           </div>
 
           {best && <div className="space-y-1"><p className="text-sm font-medium">{airlineText(best.airline_name, best.airline, best.flight_number_label)}</p><EngineLinks input={offerLinkInput(best, a.origin)} price={best.price} mainLabel="Ver melhor preço" /></div>}
+          {a.last_checked_at && !offers.length && !stats.length && <div className="space-y-2 text-sm" role="status">
+            <p className="text-muted-foreground">Sem preços na fonte para essas datas ainda — continuamos verificando{salesMayNotBeOpen(departOf(a)) ? "; as vendas costumam abrir ~11 meses antes" : ""}</p>
+            <EngineLinks input={{ origin: a.origin, destination: a.destination, depart_at: departOf(a), return_at: a.search_mode === "flexible" && a.trip_days && departOf(a) ? new Date(new Date(departOf(a) ?? "").getTime() + a.trip_days * 864e5).toISOString().slice(0, 10) : a.return_date }} />
+          </div>}
           <div className="h-20 rounded-lg bg-muted/40 p-1" aria-label="Histórico de preços">
             {series.length > 1 ? (
               <ResponsiveContainer width="100%" height="100%">
@@ -333,7 +338,7 @@ const AlertsPanel = () => {
                     {offers.map((o, i) => <OfferCard key={`${o.airline}-${o.depart_at}-${i}`} offer={o} origin={a.origin} />)}
                     <AirlineTable rows={Object.values(offers.reduce<Record<string, AirlinePrice>>((map, o) => {
                       const key = o.airline || "?";
-                      if (!map[key] || o.price < map[key].price) map[key] = { code: o.airline, name: o.airline_name, site: o.airline_site, price: o.price, depart: o.depart_at, return: o.return_at, transfers: o.transfers, stops: o.stops_out, destination: o.destination, city: o.city, flight_number_label: o.flight_number_label, near_date: o.near_date, google_flights_url: o.google_flights_url, skyscanner_url: o.skyscanner_url, momondo_url: o.momondo_url, kayak_url: o.kayak_url, decolar_url: o.decolar_url };
+                      if (!map[key] || o.price < map[key].price) map[key] = { code: o.airline, name: o.airline_name, site: o.airline_site, price: o.price, depart: o.depart_at, return: o.return_at, transfers: o.transfers, stops: o.stops_out, destination: o.destination, city: o.city, flight_number_label: o.flight_number_label, near_date: o.near_date, one_way_fallback: o.one_way_fallback, google_flights_url: o.google_flights_url, skyscanner_url: o.skyscanner_url, momondo_url: o.momondo_url, kayak_url: o.kayak_url, decolar_url: o.decolar_url };
                       return map;
                     }, {})).sort((x, y) => x.price - y.price)} origin={a.origin} />{NOTES}
                   </> : (

@@ -38,9 +38,9 @@ const Index = () => {
         <div className="grid min-w-0 gap-6 sm:gap-8 mb-10 sm:mb-12">
           <AlertForm onRequireLogin={() => setAuthOpen(true)} onOpenProfile={() => setProfileOpen(true)} />
           <div className="space-y-6">
-            <div className="bg-gradient-card backdrop-blur-sm rounded-2xl p-4 sm:p-6 border border-border/50">
-              <h3 className="text-lg sm:text-xl font-bold mb-4">Como funciona?</h3>
-              <div className="space-y-4">
+            <Collapsible className="bg-gradient-card backdrop-blur-sm rounded-2xl p-4 sm:p-6 border border-border/50">
+              <h3 className="text-lg sm:text-xl font-bold"><CollapsibleTrigger className="group flex w-full items-center gap-2 text-left rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><span className="flex-1">Como funciona?</span><ChevronDown className="w-5 h-5 shrink-0 transition-transform group-data-[state=open]:rotate-180" aria-hidden /></CollapsibleTrigger></h3>
+              <CollapsibleContent className="space-y-4 pt-4">
                 {[
                   ["Escolha a rota", "Busque por cidade, aeroporto ou região inteira, como Europa."],
                   ["Escolha o período", "Use datas exatas ou período flexível. Em Buscar preços agora, veja o link direto do melhor preço, três opções de companhias diferentes e o menor preço por companhia."],
@@ -55,8 +55,8 @@ const Index = () => {
                     </div>
                   </div>
                 ))}
-              </div>
-            </div>
+              </CollapsibleContent>
+            </Collapsible>
 
             <WhatsAppGuide onConfigure={() => (user ? setProfileOpen(true) : setAuthOpen(true))} />
 

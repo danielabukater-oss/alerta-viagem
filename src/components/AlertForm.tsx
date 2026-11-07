@@ -284,7 +284,8 @@ const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => vo
             {previewLoading ? <p className="text-muted-foreground flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />Consultando preços…</p> : preview && (() => {
               const options = (preview.top3?.length ? preview.top3 : preview.offers || []).filter((o) => !airlines.length || !!o.airline && airlines.includes(o.airline)).slice(0, 3);
               const rows = (preview.by_airline || []).filter((r) => !airlines.length || !!r.code && airlines.includes(r.code));
-              const cheapest = options.length ? [...options].sort((a, b) => a.price - b.price)[0] : null;
+              const wantsReturn = f.searchMode === "flexible" ? !!Number(f.tripDays) : !!f.returnDate;
+              const cheapest = [...options].filter((o) => !o.one_way_fallback && (!wantsReturn || !!o.return_at && o.source !== "month_stats")).sort((a, b) => a.price - b.price)[0] ?? null;
               const bestOffer = airlines.length ? cheapest : (preview.offers || []).find((o) => o.price === preview.best_price) ?? cheapest;
               const bestPrice = airlines.length ? cheapest?.price : preview.best_price;
               const fallback: FlightOffer = { destination: f.destCode || (preview.offers?.[0]?.destination ?? f.destRegion), depart_at: f.departureDate || f.departFrom, return_at: f.returnDate || null, price: 0 };

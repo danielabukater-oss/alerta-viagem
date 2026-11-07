@@ -4,3 +4,9 @@
 - [x] Integrar busca prévia, filtros de companhias e primeira busca no formulário.
 - [x] Integrar links, cartões e preços por companhia no painel.
 - [x] Atualizar textos e conferir layout e compilação.
+
+# Ajustes atuais
+- [x] Separar tarifas só de ida de preços válidos para ida e volta; testar e publicar a função.
+- [x] Recolher Como funciona e identificar Só ida nas ofertas.
+- [x] Exibir aviso e comparadores em alertas verificados sem preços.
+- [x] Rodar testes, conferir tela e verificar tipos.

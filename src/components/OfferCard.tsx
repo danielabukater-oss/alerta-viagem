@@ -7,7 +7,7 @@ import { usePreferredEngine } from "@/hooks/usePreferredEngine";
 
 export type FlightOffer = {
   origin?: string; destination: string; city?: string; depart_at: string | null; return_at: string | null;
-  days?: number | null; price: number; airline?: string | null; airline_name?: string | null; airline_site?: string | null;
+  days?: number | null; price: number; airline?: string | null; airline_name?: string | null; airline_site?: string | null; one_way_fallback?: boolean;
   transfers?: number; link?: string | null; flight_number_label?: string | null; near_date?: boolean; source?: string;
   primary_link?: string | null; google_flights_url?: string | null; skyscanner_url?: string | null; momondo_url?: string | null; kayak_url?: string | null; decolar_url?: string | null;
   out_depart?: string | null; out_arrive?: string | null; out_duration_min?: number | null; out_transfers?: number | null;
@@ -20,7 +20,7 @@ export type FlightOffer = {
 export type AirlinePrice = {
   code?: string | null; name?: string | null; site?: string | null; price: number; depart?: string | null; return?: string | null;
   transfers?: number | null; stops?: Array<{ code: string; name?: string }>; destination?: string; city?: string; link?: string | null;
-  flight_number_label?: string | null; near_date?: boolean; primary_link?: string | null; google_flights_url?: string | null;
+  flight_number_label?: string | null; near_date?: boolean; one_way_fallback?: boolean; primary_link?: string | null; google_flights_url?: string | null;
   skyscanner_url?: string | null; momondo_url?: string | null; kayak_url?: string | null; decolar_url?: string | null;
 };
 
@@ -33,7 +33,7 @@ export const offerLinkInput = (o: FlightOffer, origin: string): FlightLinksInput
 export type SearchResult = { offers?: FlightOffer[] | null; best_price?: number | null; best_link?: string | null; best_google_flights_url?: string | null;
   best_skyscanner_url?: string | null; best_momondo_url?: string | null; best_kayak_url?: string | null; best_decolar_url?: string | null };
 export const resultLinkInput = (r: SearchResult, origin: string, destination: string): FlightLinksInput => {
-  const cheapest = [...(r.offers ?? [])].sort((x, y) => x.price - y.price)[0];
+  const cheapest = [...(r.offers ?? [])].filter((o) => !o.one_way_fallback && (r.best_price == null || o.price === r.best_price)).sort((x, y) => x.price - y.price)[0];
   if (cheapest) return offerLinkInput(cheapest, origin);
   return { origin, destination, primary_link: r.best_link, google_flights_url: r.best_google_flights_url, skyscanner_url: r.best_skyscanner_url,
     momondo_url: r.best_momondo_url, kayak_url: r.best_kayak_url, decolar_url: r.best_decolar_url };
@@ -78,6 +78,7 @@ function Leg({ label, depart, arrive, minutes, count, stops, from, to }: { label
 }
 
 export const NearBadge = () => <Badge variant="outline" className="border-secondary/50 text-secondary"><CalendarClock className="h-3 w-3 mr-1" aria-hidden />Data próxima</Badge>;
+export const OneWayBadge = () => <Badge variant="outline">Só ida</Badge>;
 
 export default function OfferCard({ offer: o, origin }: { offer: FlightOffer; origin: string }) {
   const days = o.days ?? (o.depart_at && o.return_at ? Math.round((new Date(o.return_at).getTime() - new Date(o.depart_at).getTime()) / 864e5) : null);
@@ -86,7 +87,7 @@ export default function OfferCard({ offer: o, origin }: { offer: FlightOffer; or
     <div className="flex flex-wrap items-start justify-between gap-2">
       <div className="min-w-0"><p className="text-xl sm:text-2xl font-bold text-accent">{brl(o.price)}</p>
         <p className="font-semibold break-words">{airlineText(o.airline_name, o.airline, o.flight_number_label)}</p></div>
-      <div className="text-right space-y-1"><p className="text-sm text-muted-foreground">{o.city || o.destination}{o.city && ` (${o.destination})`}</p>{o.near_date && <NearBadge />}</div>
+      <div className="text-right space-y-1"><p className="text-sm text-muted-foreground">{o.city || o.destination}{o.city && ` (${o.destination})`}</p><div className="flex flex-wrap justify-end gap-1">{o.one_way_fallback && <OneWayBadge />}{o.near_date && <NearBadge />}</div></div>
     </div>
     <Leg label="Ida" depart={o.out_depart || o.depart_at} arrive={o.out_arrive} minutes={o.out_duration_min} count={o.out_transfers ?? o.transfers ?? 0} stops={o.stops_out} from={o.origin || origin} to={o.destination} />
     {(o.back_depart || o.return_at) && <Leg label="Volta" depart={o.back_depart || o.return_at} arrive={o.back_arrive} minutes={o.back_duration_min} count={o.back_transfers ?? 0} stops={o.stops_back} from={o.destination} to={o.origin || origin} />}
@@ -107,7 +108,7 @@ export function AirlineTable({ rows, origin }: { rows: AirlinePrice[]; origin: s
   return <div className="space-y-2 min-w-0"><h4 className="font-semibold">Menor preço por companhia</h4>
     <ul className="space-y-2 sm:hidden">{items.map(({ r, p }, i) => <li key={`${r.code}-${i}`} className="rounded-md border border-border/60 p-3 text-sm space-y-1">
       <div className="flex items-start justify-between gap-2"><span className="font-medium break-words min-w-0">{name(r)}</span><span className="font-semibold shrink-0">{brl(r.price)}</span></div>
-      <p className="text-xs text-muted-foreground">{flightNumberText(r.flight_number_label)} · {r.transfers ? stopText(r.transfers, r.stops) : "Direto"}</p>
+      <p className="text-xs text-muted-foreground">{flightNumberText(r.flight_number_label)} · {r.transfers ? stopText(r.transfers, r.stops) : "Direto"}</p>{r.one_way_fallback && <OneWayBadge />}
       <div className="flex items-center justify-between gap-2 text-xs"><span>{dates(r)}{r.near_date && <span className="ml-1 text-secondary">· Data próxima</span>}</span>{r.destination && <a className="text-primary underline shrink-0" href={p.url} target="_blank" rel="noopener noreferrer">Abrir no {p.label}</a>}</div>
     </li>)}</ul>
     <div className="hidden sm:block"><table className="w-full text-sm text-left"><thead><tr className="border-b text-muted-foreground"><th className="py-2">Companhia</th><th>Preço</th><th>Voo</th><th>Paradas</th><th>Datas</th><th>Abrir</th></tr></thead><tbody>{items.map(({ r, p }, i) =>
@@ -126,7 +127,7 @@ export function OfferRow({ offer: o, origin }: { offer: FlightOffer; origin: str
         <span className="text-lg font-bold text-accent shrink-0">{brl(o.price)}</span>
         <span className="min-w-0 flex-1 text-sm"><span className="font-medium break-words">{o.airline_name || o.airline || "Companhia não informada"}{o.airline_name && o.airline ? ` (${o.airline})` : ""}</span>
           <span className="block text-xs text-muted-foreground">{flightNumberText(o.flight_number_label)} · {shortDate(o.depart_at)}{o.return_at ? ` – ${shortDate(o.return_at)}` : ""} · {stops ? `${stops} parada${stops === 1 ? "" : "s"}` : "Direto"}</span></span>
-        {o.near_date && <NearBadge />}
+        {o.one_way_fallback && <OneWayBadge />}{o.near_date && <NearBadge />}
         <span className="flex items-center gap-2 ml-auto">
           <span className="text-xs text-primary flex items-center">Detalhes<ChevronDown className="h-3 w-3 ml-0.5 transition-transform group-open:rotate-180" aria-hidden /></span>
           <Button size="sm" asChild className="h-8"><a href={p.url} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} aria-label={`Abrir no ${p.label}`}>Abrir<ExternalLink className="w-3 h-3 ml-1" aria-hidden /></a></Button>
