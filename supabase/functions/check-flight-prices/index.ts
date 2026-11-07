@@ -496,7 +496,7 @@ async function search(supabase: any, a: any, tp: string, marker?: string, maxDes
   for (const o of ranked) { if (top.length >= 5) break; if (!top.includes(o)) top.push(o); }
   const topSorted = top.sort(compare);
   const summary = priceSummary(all, wantRet);
-  if (summary.best && !topSorted.includes(summary.best)) { topSorted[4] = summary.best; topSorted.sort(compare); }
+  if (summary.best && !topSorted.includes(summary.best)) { if (topSorted.length < 5) topSorted.push(summary.best); else topSorted[4] = summary.best; topSorted.sort(compare); }
 
   // Menor por companhia
   const byAir = new Map<string, Offer>();
