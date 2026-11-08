@@ -12,7 +12,7 @@
 - [x] Rodar testes, conferir tela e verificar tipos.
 
 # Reserva SerpApi
-- [ ] Criar controle persistente de cota e última tentativa por alerta.
-- [ ] Usar Google Voos somente após Travelpayouts sem preço compatível.
-- [ ] Mostrar fonte ao vivo e bloqueio mensal no painel.
+- [ ] Aplicar controle persistente: ferramenta de migração bloqueada por conexão sem senha armazenada.
+- [x] Usar Google Voos somente após Travelpayouts sem preço compatível; bloquear sem RPC disponível.
+- [x] Mostrar fonte ao vivo e bloqueio mensal no painel.
 - [ ] Testar limites, verificar tipos e publicar.
