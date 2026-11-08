@@ -14,6 +14,36 @@ export type Database = {
   }
   public: {
     Tables: {
+      api_usage: {
+        Row: {
+          account_checked_at: string | null
+          account_lease_until: string | null
+          block_reason: string | null
+          blocked_until: string | null
+          count: number
+          day: string
+          provider: string
+        }
+        Insert: {
+          account_checked_at?: string | null
+          account_lease_until?: string | null
+          block_reason?: string | null
+          blocked_until?: string | null
+          count?: number
+          day: string
+          provider: string
+        }
+        Update: {
+          account_checked_at?: string | null
+          account_lease_until?: string | null
+          block_reason?: string | null
+          blocked_until?: string | null
+          count?: number
+          day?: string
+          provider?: string
+        }
+        Relationships: []
+      }
       flight_alerts: {
         Row: {
           callmebot_apikey: string | null
@@ -30,12 +60,14 @@ export type Database = {
           last_notified_at: string | null
           last_offers: Json | null
           last_price: number | null
+          last_serpapi_at: string | null
           max_stops: string | null
           month_stats: Json | null
           notify_channel: string
           origin: string
           return_date: string | null
           search_mode: string
+          serpapi_status: string | null
           status: string
           target_price: number
           trip_days: number | null
@@ -61,12 +93,14 @@ export type Database = {
           last_notified_at?: string | null
           last_offers?: Json | null
           last_price?: number | null
+          last_serpapi_at?: string | null
           max_stops?: string | null
           month_stats?: Json | null
           notify_channel?: string
           origin: string
           return_date?: string | null
           search_mode?: string
+          serpapi_status?: string | null
           status?: string
           target_price: number
           trip_days?: number | null
@@ -92,12 +126,14 @@ export type Database = {
           last_notified_at?: string | null
           last_offers?: Json | null
           last_price?: number | null
+          last_serpapi_at?: string | null
           max_stops?: string | null
           month_stats?: Json | null
           notify_channel?: string
           origin?: string
           return_date?: string | null
           search_mode?: string
+          serpapi_status?: string | null
           status?: string
           target_price?: number
           trip_days?: number | null
@@ -231,7 +267,15 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      serpapi_reserve: {
+        Args: {
+          p_action: string
+          p_alert_id?: string
+          p_daily_alert?: boolean
+          p_reason?: string
+        }
+        Returns: Json
+      }
     }
     Enums: {
       [_ in never]: never
