@@ -79,6 +79,7 @@ function Leg({ label, depart, arrive, minutes, count, stops, from, to }: { label
 
 export const NearBadge = () => <Badge variant="outline" className="border-secondary/50 text-secondary"><CalendarClock className="h-3 w-3 mr-1" aria-hidden />Data próxima</Badge>;
 export const OneWayBadge = () => <Badge variant="outline">Só ida</Badge>;
+export const GoogleLiveBadge = () => <Badge variant="outline" className="text-accent">Google Voos (ao vivo)</Badge>;
 
 export default function OfferCard({ offer: o, origin }: { offer: FlightOffer; origin: string }) {
   const days = o.days ?? (o.depart_at && o.return_at ? Math.round((new Date(o.return_at).getTime() - new Date(o.depart_at).getTime()) / 864e5) : null);
@@ -87,7 +88,7 @@ export default function OfferCard({ offer: o, origin }: { offer: FlightOffer; or
     <div className="flex flex-wrap items-start justify-between gap-2">
       <div className="min-w-0"><p className="text-xl sm:text-2xl font-bold text-accent">{brl(o.price)}</p>
         <p className="font-semibold break-words">{airlineText(o.airline_name, o.airline, o.flight_number_label)}</p></div>
-      <div className="text-right space-y-1"><p className="text-sm text-muted-foreground">{o.city || o.destination}{o.city && ` (${o.destination})`}</p><div className="flex flex-wrap justify-end gap-1">{o.one_way_fallback && <OneWayBadge />}{o.near_date && <NearBadge />}</div></div>
+      <div className="text-right space-y-1"><p className="text-sm text-muted-foreground">{o.city || o.destination}{o.city && ` (${o.destination})`}</p><div className="flex flex-wrap justify-end gap-1">{o.source === "google_live" && <GoogleLiveBadge />}{o.one_way_fallback && <OneWayBadge />}{o.near_date && <NearBadge />}</div></div>
     </div>
     <Leg label="Ida" depart={o.out_depart || o.depart_at} arrive={o.out_arrive} minutes={o.out_duration_min} count={o.out_transfers ?? o.transfers ?? 0} stops={o.stops_out} from={o.origin || origin} to={o.destination} />
     {(o.back_depart || o.return_at) && <Leg label="Volta" depart={o.back_depart || o.return_at} arrive={o.back_arrive} minutes={o.back_duration_min} count={o.back_transfers ?? 0} stops={o.stops_back} from={o.destination} to={o.origin || origin} />}
@@ -127,7 +128,7 @@ export function OfferRow({ offer: o, origin }: { offer: FlightOffer; origin: str
         <span className="text-lg font-bold text-accent shrink-0">{brl(o.price)}</span>
         <span className="min-w-0 flex-1 text-sm"><span className="font-medium break-words">{o.airline_name || o.airline || "Companhia não informada"}{o.airline_name && o.airline ? ` (${o.airline})` : ""}</span>
           <span className="block text-xs text-muted-foreground">{flightNumberText(o.flight_number_label)} · {shortDate(o.depart_at)}{o.return_at ? ` – ${shortDate(o.return_at)}` : ""} · {stops ? `${stops} parada${stops === 1 ? "" : "s"}` : "Direto"}</span></span>
-        {o.one_way_fallback && <OneWayBadge />}{o.near_date && <NearBadge />}
+        {o.source === "google_live" && <GoogleLiveBadge />}{o.one_way_fallback && <OneWayBadge />}{o.near_date && <NearBadge />}
         <span className="flex items-center gap-2 ml-auto">
           <span className="text-xs text-primary flex items-center">Detalhes<ChevronDown className="h-3 w-3 ml-0.5 transition-transform group-open:rotate-180" aria-hidden /></span>
           <Button size="sm" asChild className="h-8"><a href={p.url} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} aria-label={`Abrir no ${p.label}`}>Abrir<ExternalLink className="w-3 h-3 ml-1" aria-hidden /></a></Button>

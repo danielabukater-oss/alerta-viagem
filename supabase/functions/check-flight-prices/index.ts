@@ -1,6 +1,7 @@
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { compatibleOffers, mergeOfferLevels, priceSummary } from "./offerSelection.ts";
+import { createSerpReserve } from "./serpReserve.ts";
 
 const FREQ_MS: Record<string, number> = { "6h": 6 * 3600e3, "12h": 12 * 3600e3, "24h": 24 * 3600e3 };
 const DAY = 24 * 3600e3;
@@ -232,34 +233,16 @@ function yearStats(supabase: any, tp: string, origin: string, dest: string, mont
 const cityOf = async (c: string) => (await places()).airports.get(c)?.city || c;
 
 // ---------- Google Voos ao vivo (opcional, SerpAPI) ----------
-const serpCache = new Map<string, { t: number; v: any[] }>();
-let serpDay = "", serpCount = 0;
-async function serpLive(orig: string, dest: string, dep: string, ret: string | null): Promise<any[]> {
+// Recreated only when configuration changes; persistent quota is never kept in memory.
+let serpRunner: ReturnType<typeof createSerpReserve> | undefined;
+let serpConfigured = false;
+function serpLive(db: any, a: any, scheduled: boolean) {
   const key = Deno.env.get("SERPAPI_KEY");
-  if (!key) return [];
-  const ck = `${orig}|${dest}|${dep}|${ret}`;
-  const c = serpCache.get(ck);
-  if (c && Date.now() - c.t < 6 * 3600e3) return c.v;
-  const today = ymd(new Date());
-  if (serpDay !== today) { serpDay = today; serpCount = 0; }
-  if (serpCount >= 8) return [];
-  serpCount++;
-  const p = new URLSearchParams({ engine: "google_flights", departure_id: orig, arrival_id: dest, outbound_date: dep, type: ret ? "1" : "2", currency: "BRL", hl: "pt-br", gl: "br", api_key: key });
-  if (ret) p.set("return_date", ret);
-  const body = await getJson(`https://serpapi.com/search.json?${p}`);
-  const list = [...(body?.best_flights ?? []), ...(body?.other_flights ?? [])];
-  const t = (s?: string) => (s ? String(s).replace(" ", "T").slice(0, 16) : null);
-  const v = list.filter((f: any) => f?.price && f.flights?.length).map((f: any) => {
-    const first = f.flights[0], last = f.flights[f.flights.length - 1];
-    const [code, ...num] = String(first.flight_number ?? "").split(" ");
-    return {
-      departure_at: t(first.departure_airport?.time), return_at: ret, price: f.price, airline: code || null, flight_number: num.join("") || null,
-      transfers: f.flights.length - 1, duration_to: f.total_duration, destination: dest,
-      _arrive: t(last.arrival_airport?.time), _layovers: (f.layovers ?? []).map((l: any) => ({ code: l.id, name: l.name || l.id })),
-    };
-  });
-  serpCache.set(ck, { t: Date.now(), v });
-  return v;
+  if (!serpRunner || serpConfigured !== !!key) {
+    serpConfigured = !!key;
+    serpRunner = createSerpReserve({ db, key });
+  }
+  return serpRunner(a, scheduled);
 }
 
 // ---------- Variações de aeroporto/cidade ----------
@@ -313,7 +296,7 @@ const ENDPOINTS: Record<string, (tp: string, q: Q) => Promise<any[]>> = {
   },
 };
 
-async function search(supabase: any, a: any, tp: string, marker?: string, maxDests = 20, live = false) {
+async function search(supabase: any, a: any, tp: string, marker?: string, maxDests = 20, scheduled = false) {
   const dests: string[] = (a.destination_type === "region" ? (REGIONS[a.destination] ?? []) : [a.destination]).slice(0, maxDests);
   const maxStops = a.max_stops && a.max_stops !== "any" ? Number(a.max_stops) : null;
   const stopsOk = (o: any) => maxStops == null || (Number(o.transfers ?? 0) <= maxStops && Number(o.return_transfers ?? 0) <= maxStops);
@@ -399,16 +382,9 @@ async function search(supabase: any, a: any, tp: string, marker?: string, maxDes
     return mergeOfferLevels(accepted, wantRet);
   };
 
-  // Google Voos ao vivo (opcional)
+  // Reserva somente depois de todos os passos da Travelpayouts.
   const liveOffers: Offer[] = [];
-  if (live && !flex && dep0 && a.destination_type !== "region") {
-    for (const o of await serpLive(a.origin, a.destination, dep0, ret0)) {
-      if (!stopsOk(o)) continue;
-      const off = toOffer(o, a.origin, a.destination, dep0, ret0);
-      off.source = "google_live"; off.out_arrive = o._arrive ?? off.out_arrive; off.stops_out = o._layovers; off.dd = 0;
-      liveOffers.push(off);
-    }
-  }
+  let serpStatus = "not_needed", serpActive = false;
   const take = () => [...liveOffers, ...pick()];
 
   if (windowMonths.length) {
@@ -432,6 +408,20 @@ async function search(supabase: any, a: any, tp: string, marker?: string, maxDes
     }
   }
   console.log("Linhas por endpoint:", JSON.stringify(counts), `candidatos=${cands.length} ofertas=${all.length}`);
+
+  if (!compatibleOffers(all, wantRet).filter((o) => o.source !== "month_stats").length && dests[0]) {
+    const reserve = await serpLive(supabase, { ...a, destination: dests[0] }, scheduled);
+    serpStatus = reserve.status;
+    for (const o of reserve.rows) {
+      if (!stopsOk(o)) continue;
+      const off = toOffer(o, a.origin, dests[0], flex ? null : dep0, ret0);
+      off.source = "google_live"; off.near_date = !!o._near;
+      off.out_arrive = o._arrive ?? off.out_arrive; off.stops_out = o._layovers; off.dd = 0;
+      liveOffers.push(off);
+    }
+    serpActive = liveOffers.length > 0;
+    all = take();
+  }
 
   // Estatísticas do período
   const statsFrom = (rows: Raw[]) => windowMonths.map((m) => {
@@ -524,14 +514,18 @@ async function search(supabase: any, a: any, tp: string, marker?: string, maxDes
     best_link: cheapest?.primary_link ?? null, best_google_flights_url: cheapest?.google_flights_url ?? null,
     best_skyscanner_url: cheapest?.skyscanner_url ?? null, best_momondo_url: cheapest?.momondo_url ?? null,
     best_kayak_url: cheapest?.kayak_url ?? null, best_decolar_url: cheapest?.decolar_url ?? null, best_source: cheapest?.source ?? null,
-    serpapi_active: live && !!Deno.env.get("SERPAPI_KEY"),
+    serpapi_active: serpActive, serpapi_status: serpStatus,
   };
 }
 
 async function processAlert(supabase: any, a: any, tp: string, opts: { notify: boolean; brevoKey?: string; sender?: string; marker?: string; live?: boolean }) {
-  const r = await search(supabase, a, tp, opts.marker, 20, !!opts.live);
+  const r = await search(supabase, a, tp, opts.marker, 20, !opts.live);
   const nowIso = new Date().toISOString();
   const update: Record<string, unknown> = { last_checked_at: nowIso, last_offers: r.offers, month_stats: r.month_stats, last_price: r.best_price };
+  // Optional schema may still be provisioning: do not let it break Travelpayouts updates.
+  if (r.serpapi_status !== "disabled" && r.serpapi_status !== "storage_unavailable") {
+    await supabase.from("flight_alerts").update({ serpapi_status: r.serpapi_status }).eq("id", a.id);
+  }
   const best = priceSummary(r.offers, a.search_mode === "flexible" ? !!a.trip_days : !!a.return_date).best;
   if (best) {
     update.last_price = best.price;
@@ -638,7 +632,7 @@ Deno.serve(async (req) => {
       depart_from: p.depart_from ?? null, depart_to: p.depart_to ?? null, trip_days: p.trip_days ?? null, trip_days_flex: Number(p.trip_days_flex ?? 1),
       max_stops: p.max_stops ?? "any",
     };
-    try { return json(await search(supabase, a, tp, marker, 10, true)); }
+    try { return json(await search(supabase, a, tp, marker, 10)); }
     catch (e) { console.error("preview:", e instanceof Error ? e.message : e); return json({ error: "Falha ao buscar" }, 500); }
   }
 
@@ -670,7 +664,7 @@ Deno.serve(async (req) => {
 
   // Cron diário: todos os ativos (grava route_price_stats em cada busca)
   const summary = { checked: 0, skipped: 0, errors: 0 };
-  const { data: alerts, error } = await supabase.from("flight_alerts").select("*").eq("status", "active");
+  const { data: alerts, error } = await supabase.from("flight_alerts").select("*").eq("status", "active").order("last_price", { ascending: true, nullsFirst: true }).order("last_checked_at", { ascending: true, nullsFirst: true });
   if (error) return json({ error: error.message }, 500);
   const now = Date.now();
   const today = ymd(new Date());
