@@ -1,4 +1,5 @@
 # Pendências desta rodada
+- [ ] Hotéis fase 1: estrutura privada por usuário, trava de liberação, escolha e salvamento por nome/mapa, testes e verificação em 360px; sem publicar.
 - [x] Conferir tipo de route_price_stats existente, sem alterar banco.
 - [x] Criar cartões de oferta e links de comparação no cliente.
 - [x] Integrar busca prévia, filtros de companhias e primeira busca no formulário.
