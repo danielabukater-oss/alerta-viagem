@@ -1,0 +1,620 @@
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { BedDouble, ChevronDown, Copy, ExternalLink, FolderInput, FolderOpen, FolderPlus, Loader2, Pause, Pencil, Play, Search, Trash2, Ungroup } from "lucide-react";
+import { LineChart, Line, ResponsiveContainer, Tooltip, YAxis, ReferenceLine } from "recharts";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { ToastAction } from "@/components/ui/toast";
+import { useToast } from "@/hooks/use-toast";
+import { useAuth } from "@/hooks/useAuth";
+import { supabase } from "@/integrations/supabase/client";
+
+// As tabelas de hotéis podem ainda não estar em types.ts.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const db = supabase as any;
+
+const LIMITE_ATIVOS = 15;
+const NONE = "__none";
+const NEW = "__new";
+
+type Oferta = { source: string; tipo: "oficial" | "ota_api" | "busca_externa"; price_total: number | null; price_night: number | null; url: string | null; promo_text: string | null; check_in: string; check_out: string };
+export type HotelAlert = {
+  id: string; hotel_id: string; trip_name: string | null; search_mode: "exact" | "flexible";
+  check_in: string | null; check_out: string | null; depart_from: string | null; depart_to: string | null; nights_min: number | null; nights_max: number | null;
+  adults: number; children_ages: number[]; rooms: number; target_type: "diaria" | "total"; target_price: number | null;
+  notify_channel: string | null; frequency: "6h" | "12h" | "24h"; status: string; fail_count: number; last_error: string | null;
+  last_checked_at: string | null; next_check_at: string | null; last_price: number | null; last_promo_text: string | null;
+  last_result: { ofertas?: Oferta[]; erros?: { fonte: string; erro: string }[] } | null;
+  hotels: { id: string; name: string; city: string | null; official_url: string | null; official_status: string } | null;
+};
+type Hist = { alert_id: string; price_total: number | null; checked_at: string };
+type Group = { key: string; name: string | null; alerts: HotelAlert[]; nextDate: string };
+
+const brl = (v: number | null | undefined) => v == null ? "—" : Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
+const fmtDate = (d: string | null) => (d ? new Date(d + "T00:00:00").toLocaleDateString("pt-BR") : "—");
+const fmtDT = (d: string | null) => (d ? new Date(d).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "—");
+const freqLabel: Record<string, string> = { "6h": "a cada 6h", "12h": "a cada 12h", "24h": "1x por dia" };
+const statusInfo: Record<string, { label: string; cls: string }> = {
+  active: { label: "Ativo", cls: "" },
+  paused: { label: "Pausado", cls: "bg-muted text-muted-foreground" },
+  triggered: { label: "Disparado", cls: "bg-gradient-success text-accent-foreground" },
+  error: { label: "Com erro", cls: "bg-destructive text-destructive-foreground" },
+  expired: { label: "Expirado", cls: "bg-muted text-muted-foreground" },
+};
+const SELO: Record<Oferta["tipo"], string> = { oficial: "Oficial", ota_api: "OTA", busca_externa: "Busca externa" };
+const checkInOf = (a: HotelAlert) => (a.search_mode === "flexible" ? a.depart_from : a.check_in);
+const datasTxt = (a: HotelAlert) => a.search_mode === "flexible"
+  ? `Check-in entre ${fmtDate(a.depart_from)} e ${fmtDate(a.depart_to)} · ${a.nights_min}–${a.nights_max} noites`
+  : `${fmtDate(a.check_in)} → ${fmtDate(a.check_out)}`;
+const hospTxt = (a: HotelAlert) => `${a.adults} adulto(s)${a.children_ages.length ? ` + ${a.children_ages.length} criança(s)` : ""} · ${a.rooms} quarto(s)`;
+
+function groupAlerts(alerts: HotelAlert[]): Group[] {
+  const today = new Date().toISOString().slice(0, 10);
+  const map = new Map<string, Group>();
+  for (const a of alerts) {
+    const key = a.trip_name ?? NONE;
+    if (!map.has(key)) map.set(key, { key, name: a.trip_name, alerts: [], nextDate: "" });
+    map.get(key)!.alerts.push(a);
+  }
+  for (const g of map.values()) {
+    const dates = g.alerts.map(checkInOf).filter(Boolean) as string[];
+    const future = dates.filter((d) => d >= today).sort();
+    g.nextDate = future[0] ?? (dates.sort()[0] ? `9${dates.sort()[0]}` : "99999");
+  }
+  return [...map.values()].sort((x, y) => (x.key === NONE ? 1 : 0) - (y.key === NONE ? 1 : 0) || x.nextDate.localeCompare(y.nextDate));
+}
+
+type DialogState = { mode: "rename"; group: Group } | { mode: "move"; alert: HotelAlert } | null;
+type EditState = { alert: HotelAlert; check_in: string; check_out: string; depart_from: string; depart_to: string; nights_min: number; nights_max: number; adults: number; ages: string; rooms: number; target_type: "diaria" | "total"; target_price: string; frequency: "6h" | "12h" | "24h"; site: string } | null;
+
+const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, url: string) => Promise<void> }) => {
+  const { user } = useAuth();
+  const { toast } = useToast();
+  const qc = useQueryClient();
+
+  const { data, isLoading } = useQuery({
+    queryKey: ["hotel-alerts", user?.id],
+    enabled: !!user,
+    queryFn: async () => {
+      const { data: alerts, error } = await db.from("hotel_alerts").select("*, hotels(id, name, city, official_url, official_status)").order("created_at", { ascending: true });
+      if (error) throw error;
+      const ids = (alerts ?? []).map((a: HotelAlert) => a.id);
+      let hist: Hist[] = [];
+      if (ids.length) {
+        const { data: h } = await db.from("hotel_price_history").select("alert_id, price_total, checked_at")
+          .in("alert_id", ids).not("price_total", "is", null).order("checked_at", { ascending: true }).limit(2000);
+        hist = (h ?? []) as Hist[];
+      }
+      return { alerts: (alerts ?? []) as HotelAlert[], hist };
+    },
+  });
+
+  const [busyGroup, setBusyGroup] = useState<string | null>(null);
+  const [openOffers, setOpenOffers] = useState<Record<string, boolean>>({});
+  const [closed, setClosed] = useState<Record<string, boolean>>({});
+  const [filter, setFilter] = useState<string>("all");
+  const [dialog, setDialog] = useState<DialogState>(null);
+  const [nameInput, setNameInput] = useState("");
+  const [moveSel, setMoveSel] = useState(NONE);
+  const [saving, setSaving] = useState(false);
+  const [confirmBox, setConfirmBox] = useState<{ title: string; desc: string; action: string; destructive?: boolean; run: () => Promise<void> } | null>(null);
+  const [newOpen, setNewOpen] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [newSel, setNewSel] = useState<Record<string, boolean>>({});
+  const [edit, setEdit] = useState<EditState>(null);
+
+  if (!user) return null;
+
+  const alerts = data?.alerts ?? [];
+  const activeCount = alerts.filter((a) => a.status === "active").length;
+  const groups = groupAlerts(alerts);
+  const tripNames = groups.filter((g) => g.name).map((g) => g.name as string).sort((a, b) => a.localeCompare(b, "pt-BR"));
+  const shown = filter === "all" ? groups : groups.filter((g) => g.key === filter);
+  const refresh = () => qc.invalidateQueries({ queryKey: ["hotel-alerts"] });
+  const validName = (s: string) => { const t = s.trim(); return t.length >= 1 && t.length <= 60 ? t : null; };
+  const nameTaken = (name: string, except?: string | null) => tripNames.some((n) => n.toLocaleLowerCase("pt-BR") === name.toLocaleLowerCase("pt-BR") && n !== except);
+  const limiteMsg = `Você já tem ${LIMITE_ATIVOS} alertas de hotel ativos.`;
+
+  const searchGroup = async (g: Group) => {
+    setBusyGroup(g.key);
+    const total = g.alerts.length;
+    const t = toast({ title: `Atualizando 1 de ${total}…` });
+    let best: { price: number; url: string | null; a: HotelAlert; src: string } | null = null;
+    let fails = 0;
+    for (let i = 0; i < total; i++) {
+      const a = g.alerts[i];
+      t.update({ id: t.id, title: `Atualizando ${i + 1} de ${total}…`, description: a.hotels?.name ?? "" });
+      const { data: r, error } = await supabase.functions.invoke("check-hotel-prices", { body: { alert_id: a.id } });
+      if (error || r?.error) { fails++; continue; }
+      const ofertas = (r?.ofertas ?? []) as Oferta[];
+      const m = ofertas.filter((o) => o.price_total != null).sort((x, y) => x.price_total! - y.price_total!)[0];
+      if (m && (!best || m.price_total! < best.price)) best = { price: m.price_total!, url: m.url, a, src: m.source };
+      setOpenOffers((o) => ({ ...o, [a.id]: true }));
+    }
+    setBusyGroup(null);
+    refresh();
+    const failTxt = fails ? ` · ${fails} sem resposta` : "";
+    if (best) {
+      const url = best.url;
+      t.update({ id: t.id, title: `Menor preço do grupo: ${brl(best.price)}`, description: `${best.a.hotels?.name ?? ""} · ${best.src} · ${total} alerta(s) atualizado(s)${failTxt}`,
+        action: url ? <ToastAction altText="Abrir oferta" onClick={() => window.open(url, "_blank", "noopener,noreferrer")}>Abrir</ToastAction> : undefined });
+    } else {
+      t.update({ id: t.id, title: fails === total ? "Não foi possível buscar agora" : "Sem preço numérico nas fontes",
+        description: fails === total ? "Tente novamente em instantes." : `${total} alerta(s) verificado(s)${failTxt}. Veja as promoções e links em cada alerta.`, variant: fails === total ? "destructive" : "default" });
+    }
+  };
+
+  const toggle = async (a: HotelAlert) => {
+    const next = a.status === "active" ? "paused" : "active";
+    const { error } = await db.from("hotel_alerts").update({ status: next, ...(next === "active" ? { fail_count: 0, next_check_at: new Date().toISOString() } : {}) }).eq("id", a.id);
+    if (error) toast({ title: "Não foi possível alterar", description: error.message.includes("Limite") ? limiteMsg : "Tente novamente.", variant: "destructive" });
+    refresh();
+  };
+
+  const pauseGroup = async (g: Group) => {
+    const ids = g.alerts.filter((a) => a.status === "active").map((a) => a.id);
+    if (!ids.length) return;
+    const { error } = await db.from("hotel_alerts").update({ status: "paused" }).in("id", ids);
+    toast(error ? { title: "Não foi possível pausar", variant: "destructive" } : { title: `${ids.length} alerta(s) pausado(s)` });
+    refresh();
+  };
+
+  const reactivateGroup = async (g: Group) => {
+    const targets = g.alerts.filter((a) => a.status !== "active" && a.status !== "expired");
+    if (!targets.length) return;
+    let slots = Math.max(0, LIMITE_ATIVOS - activeCount);
+    let ok = 0, failed = 0;
+    for (const a of targets) {
+      if (slots <= 0) { failed++; continue; }
+      const { error } = await db.from("hotel_alerts").update({ status: "active", fail_count: 0, next_check_at: new Date().toISOString() }).eq("id", a.id);
+      if (error) failed++; else { ok++; slots--; }
+    }
+    toast(failed
+      ? { title: ok ? `${ok} reativado(s), ${failed} não` : "Nenhum alerta reativado", description: `O limite é de ${LIMITE_ATIVOS} alertas de hotel ativos.`, variant: "destructive" }
+      : { title: `${ok} alerta(s) reativado(s)` });
+    refresh();
+  };
+
+  const ungroup = (g: Group) => setConfirmBox({
+    title: "Desagrupar viagem", desc: `Desagrupar "${g.name}"? Os alertas continuam salvos em "Sem viagem".`, action: "Desagrupar",
+    run: async () => {
+      const { error } = await db.from("hotel_alerts").update({ trip_name: null }).in("id", g.alerts.map((a) => a.id));
+      toast(error ? { title: "Erro ao desagrupar", variant: "destructive" } : { title: "Viagem desagrupada" });
+      if (filter === g.key) setFilter("all");
+      refresh();
+    },
+  });
+
+  const remove = (a: HotelAlert) => setConfirmBox({
+    title: "Excluir alerta", desc: `Excluir o alerta de ${a.hotels?.name ?? "hotel"} (${datasTxt(a)})?`, action: "Excluir", destructive: true,
+    run: async () => {
+      const { error } = await db.from("hotel_alerts").delete().eq("id", a.id);
+      toast(error ? { title: "Erro ao excluir", variant: "destructive" } : { title: "Alerta excluído" });
+      refresh();
+    },
+  });
+
+  const duplicate = async (a: HotelAlert) => {
+    const { id: _id, hotels: _h, last_result: _r, ...rest } = a;
+    void _id; void _h; void _r;
+    const copia = {
+      ...rest, user_id: user.id, status: activeCount >= LIMITE_ATIVOS ? "paused" : "active", fail_count: 0, last_error: null,
+      last_checked_at: null, next_check_at: new Date().toISOString(), last_price: null, last_promo_text: null, last_notified_at: null, last_notified_price: null,
+    } as Record<string, unknown>;
+    delete copia.created_at; delete copia.updated_at;
+    const { error } = await db.from("hotel_alerts").insert(copia);
+    toast(error ? { title: "Não foi possível duplicar", description: error.message, variant: "destructive" } : { title: copia.status === "paused" ? "Alerta duplicado (pausado: limite de ativos)" : "Alerta duplicado" });
+    refresh();
+  };
+
+  const deleteGroup = (g: Group) => setConfirmBox({
+    title: "Excluir viagem", desc: `Excluir a viagem "${g.name}" e os ${g.alerts.length} alertas dela? O histórico sai junto. Esta ação não pode ser desfeita.`, action: "Excluir", destructive: true,
+    run: async () => {
+      const { error } = await db.from("hotel_alerts").delete().in("id", g.alerts.map((a) => a.id));
+      toast(error ? { title: "Erro ao excluir a viagem", variant: "destructive" } : { title: `Viagem "${g.name}" excluída` });
+      if (!error && filter === g.key) setFilter("all");
+      refresh();
+    },
+  });
+
+  const openNew = () => { setNewName(""); setNewSel({}); setNewOpen(true); };
+  const saveNew = async () => {
+    const name = validName(newName);
+    if (!name) return toast({ title: "Nome inválido", description: "Use de 1 a 60 caracteres.", variant: "destructive" });
+    if (nameTaken(name)) return toast({ title: "Nome já usado", description: "Já existe uma viagem com esse nome.", variant: "destructive" });
+    const ids = Object.keys(newSel).filter((k) => newSel[k]);
+    if (!ids.length) return toast({ title: "Selecione ao menos 1 alerta", variant: "destructive" });
+    setSaving(true);
+    const { error } = await db.from("hotel_alerts").update({ trip_name: name }).in("id", ids);
+    setSaving(false);
+    if (error) return toast({ title: "Não foi possível criar a viagem", variant: "destructive" });
+    toast({ title: `Viagem "${name}" criada` });
+    setNewOpen(false);
+    refresh();
+  };
+
+  const openRename = (g: Group) => { setNameInput(g.name ?? ""); setDialog({ mode: "rename", group: g }); };
+  const openMove = (a: HotelAlert) => { setMoveSel(a.trip_name ?? NONE); setNameInput(""); setDialog({ mode: "move", alert: a }); };
+
+  const saveDialog = async () => {
+    if (!dialog) return;
+    let name: string | null;
+    if (dialog.mode === "rename" || moveSel === NEW) {
+      name = validName(nameInput);
+      if (!name) return toast({ title: "Nome inválido", description: "Use de 1 a 60 caracteres.", variant: "destructive" });
+    } else name = moveSel === NONE ? null : moveSel;
+    if (dialog.mode === "rename" && name && nameTaken(name, dialog.group.name)) {
+      const existing = tripNames.find((n) => n.toLocaleLowerCase("pt-BR") === name!.toLocaleLowerCase("pt-BR"))!;
+      const d = dialog;
+      setConfirmBox({
+        title: "Juntar viagens?", desc: `Já existe a viagem "${existing}". Deseja juntar "${d.group.name}" com ela?`, action: "Juntar",
+        run: async () => {
+          const { error } = await db.from("hotel_alerts").update({ trip_name: existing }).in("id", d.group.alerts.map((a) => a.id));
+          toast(error ? { title: "Não foi possível juntar", variant: "destructive" } : { title: `Viagens juntadas em "${existing}"` });
+          if (!error) { setDialog(null); if (filter === d.group.key) setFilter(existing); }
+          refresh();
+        },
+      });
+      return;
+    }
+    setSaving(true);
+    const ids = dialog.mode === "rename" ? dialog.group.alerts.map((a) => a.id) : [dialog.alert.id];
+    const { error } = await db.from("hotel_alerts").update({ trip_name: name }).in("id", ids);
+    setSaving(false);
+    if (error) return toast({ title: "Não foi possível salvar", variant: "destructive" });
+    toast({ title: dialog.mode === "rename" ? "Viagem renomeada" : name ? `Movido para "${name}"` : "Movido para Sem viagem" });
+    if (dialog.mode === "rename" && filter === dialog.group.key && name) setFilter(name);
+    setDialog(null);
+    refresh();
+  };
+
+  const openEdit = (a: HotelAlert) => setEdit({
+    alert: a, check_in: a.check_in ?? "", check_out: a.check_out ?? "", depart_from: a.depart_from ?? "", depart_to: a.depart_to ?? "",
+    nights_min: a.nights_min ?? 2, nights_max: a.nights_max ?? 4, adults: a.adults, ages: a.children_ages.join(", "), rooms: a.rooms,
+    target_type: a.target_type, target_price: a.target_price ? String(a.target_price) : "", frequency: a.frequency, site: a.hotels?.official_url ?? "",
+  });
+
+  const saveEdit = async () => {
+    if (!edit) return;
+    const a = edit.alert;
+    const ages = edit.ages.split(/[,;\s]+/).filter(Boolean).map(Number);
+    if (ages.some((x) => !(x >= 0 && x <= 17))) return toast({ title: "Idade de criança deve ser de 0 a 17", variant: "destructive" });
+    const exact = a.search_mode === "exact";
+    if (exact && !(edit.check_in && edit.check_out > edit.check_in)) return toast({ title: "Confira as datas", variant: "destructive" });
+    if (!exact && !(edit.depart_from && edit.depart_to >= edit.depart_from && edit.nights_max >= edit.nights_min)) return toast({ title: "Confira o intervalo", variant: "destructive" });
+    setSaving(true);
+    const { error } = await db.from("hotel_alerts").update({
+      check_in: exact ? edit.check_in : null, check_out: exact ? edit.check_out : null,
+      depart_from: exact ? null : edit.depart_from, depart_to: exact ? null : edit.depart_to,
+      nights_min: exact ? null : edit.nights_min, nights_max: exact ? null : edit.nights_max,
+      adults: edit.adults, children_ages: ages, rooms: edit.rooms, target_type: edit.target_type,
+      target_price: edit.target_price ? Number(edit.target_price) : null, frequency: edit.frequency,
+      next_check_at: new Date().toISOString(), last_price: null,
+    }).eq("id", a.id);
+    const siteMudou = (edit.site.trim() || null) !== (a.hotels?.official_url ?? null);
+    if (!error && siteMudou && a.hotels && onEditarSite) await onEditarSite(a.hotels.id, edit.site.trim());
+    setSaving(false);
+    if (error) return toast({ title: "Não foi possível salvar", description: error.message, variant: "destructive" });
+    toast({ title: siteMudou ? "Alerta salvo e site oficial revalidado" : "Alerta salvo" });
+    setEdit(null);
+    refresh();
+    qc.invalidateQueries({ queryKey: ["hotels"] });
+  };
+
+  const renderAlert = (a: HotelAlert) => {
+    const series = (data?.hist ?? []).filter((h) => h.alert_id === a.id && h.price_total != null).map((h) => ({ price: Number(h.price_total), t: h.checked_at }));
+    const st = statusInfo[a.status] ?? statusInfo.active;
+    const ofertas = (a.last_result?.ofertas ?? []) as Oferta[];
+    const comPreco = ofertas.filter((o) => o.price_total != null).sort((x, y) => x.price_total! - y.price_total!);
+    const outras = ofertas.filter((o) => o.price_total == null);
+    const isOpen = !!openOffers[a.id];
+    const precos = series.map((s) => s.price);
+    const min = precos.length ? Math.min(...precos) : null;
+    const max = precos.length ? Math.max(...precos) : null;
+    const media = precos.length ? precos.reduce((s, x) => s + x, 0) / precos.length : null;
+    const variacao = precos.length > 1 ? Math.round(((precos[precos.length - 1] - precos[0]) / precos[0]) * 100) : null;
+    const alvoTotal = a.target_price && a.target_type === "total" ? Number(a.target_price) : null;
+    return (
+      <Card key={a.id} className="shadow-soft border-border/50 min-w-0">
+        <CardHeader className="p-3 pb-2 sm:p-5 sm:pb-2">
+          <div className="flex items-start justify-between gap-2">
+            <div className="space-y-1 min-w-0">
+              <CardTitle className="text-base sm:text-lg flex items-center gap-2 min-w-0">
+                <BedDouble className="w-4 h-4 text-primary shrink-0" aria-hidden /><span className="truncate">{a.hotels?.name ?? "Hotel"}</span>
+              </CardTitle>
+              <CardDescription className="text-xs sm:text-sm">{datasTxt(a)} · {hospTxt(a)} · {freqLabel[a.frequency]}</CardDescription>
+            </div>
+            <Badge variant={a.status === "active" ? "default" : "secondary"} className={`shrink-0 ${st.cls}`}>{st.label}</Badge>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-3 p-3 pt-0 sm:p-5 sm:pt-0">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs sm:text-sm">
+            <div><p className="text-muted-foreground">Alvo</p><p className="font-bold text-accent">{a.target_price ? `${brl(a.target_price)} ${a.target_type === "total" ? "total" : "/noite"}` : "—"}</p></div>
+            <div><p className="text-muted-foreground">Menor total</p><p className="font-bold">{brl(a.last_price)}</p></div>
+            <div><p className="text-muted-foreground">Última verificação</p><p>{a.last_checked_at ? fmtDT(a.last_checked_at) : "Aguardando"}</p></div>
+            <div><p className="text-muted-foreground">Próxima verificação</p><p>{a.status === "active" ? fmtDT(a.next_check_at) : "—"}</p></div>
+          </div>
+          {a.last_error && <p className="text-xs text-destructive">Motivo: {a.last_error}</p>}
+          {a.last_promo_text && <p className="text-xs rounded bg-amber-100 text-amber-900 p-2 dark:bg-amber-900/30 dark:text-amber-100">Promoção no site oficial: {a.last_promo_text}</p>}
+
+          <div className="rounded-lg bg-muted/40 p-1">
+            <div className="h-16" aria-label="Histórico de preços">
+              {series.length > 1 ? (
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={series}>
+                    <YAxis hide domain={["auto", "auto"]} />
+                    {alvoTotal && <ReferenceLine y={alvoTotal} stroke="hsl(var(--accent))" strokeDasharray="4 4" />}
+                    <Tooltip formatter={(v: number) => brl(v)} labelFormatter={(_, p) => p?.[0] ? new Date(p[0].payload.t).toLocaleString("pt-BR") : ""}
+                      contentStyle={{ background: "hsl(var(--popover))", border: "1px solid hsl(var(--border))", borderRadius: 8 }} />
+                    <Line type="monotone" dataKey="price" stroke="hsl(var(--primary))" strokeWidth={2} dot={false} />
+                  </LineChart>
+                </ResponsiveContainer>
+              ) : (
+                <p className="h-full flex items-center justify-center text-xs text-muted-foreground">Histórico em formação</p>
+              )}
+            </div>
+            {series.length > 1 && (
+              <p className="px-1 text-[11px] text-muted-foreground">
+                Menor {brl(min)} · maior {brl(max)} · média {brl(media)}{variacao !== null ? ` · ${variacao > 0 ? "+" : ""}${variacao}% desde o início` : ""}
+              </p>
+            )}
+          </div>
+
+          {ofertas.length > 0 && (
+            <div className="rounded-lg border border-border/50">
+              <Button type="button" variant="ghost" className="w-full flex items-center justify-between px-3 py-2 text-sm font-semibold"
+                aria-expanded={isOpen} onClick={() => setOpenOffers((o) => ({ ...o, [a.id]: !isOpen }))}>
+                Ofertas da última verificação
+                <ChevronDown className={`w-4 h-4 transition-transform ${isOpen ? "rotate-180" : ""}`} aria-hidden />
+              </Button>
+              {isOpen && (
+                <ul className="px-3 pb-3 space-y-1">
+                  {[...comPreco, ...outras].slice(0, 10).map((o, i) => (
+                    <li key={i} className="flex items-center gap-2 rounded border p-2 text-xs">
+                      <span className="rounded border px-1.5 py-0.5 shrink-0">{SELO[o.tipo]}</span>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-medium">{o.price_total != null ? `${brl(o.price_total)} total · ${brl(o.price_night)}/noite` : o.tipo === "busca_externa" ? "preço não confirmado" : "sem leitura de preço"}</p>
+                        <p className="truncate text-muted-foreground">{o.source} · {fmtDate(o.check_in)} → {fmtDate(o.check_out)}</p>
+                      </div>
+                      {o.url && <a href={o.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded bg-primary px-2 py-1 text-primary-foreground shrink-0">Abrir <ExternalLink className="h-3 w-3" aria-hidden /></a>}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+
+          <div className="flex flex-wrap gap-2 pt-2 border-t">
+            <Button size="sm" variant="outline" className="flex-1 min-w-[130px]" onClick={() => openMove(a)}><FolderInput className="w-4 h-4 mr-1" aria-hidden />Mover para viagem…</Button>
+            <Button size="sm" variant="outline" className="flex-1" onClick={() => openEdit(a)}><Pencil className="w-4 h-4 mr-1" aria-hidden />Editar</Button>
+            {a.status !== "expired" && (
+              <Button size="sm" variant="outline" className="flex-1" onClick={() => toggle(a)}>
+                {a.status === "active" ? <><Pause className="w-4 h-4 mr-1" aria-hidden />Pausar</> : <><Play className="w-4 h-4 mr-1" aria-hidden />Reativar</>}
+              </Button>
+            )}
+            <Button size="sm" variant="outline" onClick={() => duplicate(a)} aria-label="Duplicar alerta"><Copy className="w-4 h-4" aria-hidden /></Button>
+            <Button size="sm" variant="outline" className="text-destructive hover:text-destructive" onClick={() => remove(a)} aria-label="Excluir alerta"><Trash2 className="w-4 h-4" aria-hidden /></Button>
+          </div>
+        </CardContent>
+      </Card>
+    );
+  };
+
+  const renderGroup = (g: Group) => {
+    const isClosed = !!closed[g.key];
+    const low = g.alerts.filter((a) => a.last_price != null).sort((x, y) => Number(x.last_price) - Number(y.last_price))[0];
+    const lowSrc = low ? ((low.last_result?.ofertas ?? []) as Oferta[]).filter((o) => o.price_total != null).sort((x, y) => x.price_total! - y.price_total!)[0]?.source : undefined;
+    const cnt = (s: string) => g.alerts.filter((a) => a.status === s).length;
+    const statusTxt = [cnt("active") && `${cnt("active")} ativo(s)`, cnt("paused") && `${cnt("paused")} pausado(s)`, cnt("triggered") && `${cnt("triggered")} disparado(s)`, cnt("error") && `${cnt("error")} com erro`, cnt("expired") && `${cnt("expired")} expirado(s)`].filter(Boolean).join(" · ");
+    const running = busyGroup === g.key;
+    const headingId = `hgrupo-${g.key.replace(/[^a-z0-9]/gi, "-")}`;
+    return (
+      <section key={g.key} className="rounded-xl border border-border/60 bg-card/40 min-w-0" aria-labelledby={headingId}>
+        <div className="p-3 sm:p-4 space-y-3">
+          <button type="button" className="w-full flex items-start justify-between gap-3 text-left rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            aria-expanded={!isClosed} onClick={() => setClosed((c) => ({ ...c, [g.key]: !isClosed }))}>
+            <div className="min-w-0 space-y-1">
+              <h3 id={headingId} className="text-base sm:text-lg font-semibold flex flex-wrap items-center gap-2">
+                <FolderOpen className="w-5 h-5 text-primary shrink-0" aria-hidden /><span className="break-words">{g.name ?? "Sem viagem"}</span>
+                <Badge variant="secondary">{g.alerts.length} alerta(s)</Badge>
+              </h3>
+              <p className="text-sm text-muted-foreground">
+                {low ? <>Menor preço: <strong className="text-foreground">{brl(low.last_price)}</strong> · {low.hotels?.name}{lowSrc ? ` · ${lowSrc}` : ""}</> : "Ainda sem preço"}
+              </p>
+              {statusTxt && <p className="text-xs text-muted-foreground">{statusTxt}</p>}
+            </div>
+            <ChevronDown className={`w-5 h-5 mt-1 shrink-0 transition-transform ${isClosed ? "" : "rotate-180"}`} aria-hidden />
+          </button>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" className="flex-1 min-w-[140px] sm:flex-none" onClick={() => searchGroup(g)} disabled={busyGroup !== null}>
+              {running ? <Loader2 className="w-4 h-4 mr-1 animate-spin" aria-hidden /> : <Search className="w-4 h-4 mr-1" aria-hidden />}Buscar agora
+            </Button>
+            <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => pauseGroup(g)} disabled={!g.alerts.some((a) => a.status === "active")}><Pause className="w-4 h-4 mr-1" aria-hidden />Pausar todos</Button>
+            <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => reactivateGroup(g)} disabled={!g.alerts.some((a) => a.status !== "active" && a.status !== "expired")}><Play className="w-4 h-4 mr-1" aria-hidden />Reativar todos</Button>
+            {g.name && <>
+              <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => openRename(g)}><Pencil className="w-4 h-4 mr-1" aria-hidden />Renomear</Button>
+              <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => ungroup(g)}><Ungroup className="w-4 h-4 mr-1" aria-hidden />Desagrupar</Button>
+              <Button size="sm" variant="destructive" className="flex-1 sm:flex-none" onClick={() => deleteGroup(g)}><Trash2 className="w-4 h-4 mr-1" aria-hidden />Excluir grupo</Button>
+            </>}
+          </div>
+        </div>
+        {!isClosed && <div className="grid gap-3 p-2 sm:p-4 pt-0 sm:pt-0">{g.alerts.map(renderAlert)}</div>}
+      </section>
+    );
+  };
+
+  return (
+    <section className="space-y-4 min-w-0" aria-labelledby="meus-alertas-hotel">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 id="meus-alertas-hotel" className="text-xl sm:text-2xl font-bold flex items-center gap-2"><BedDouble className="w-6 h-6 text-primary" aria-hidden /> Meus alertas de hotel</h2>
+          <p className="text-sm text-muted-foreground">Verificados automaticamente na frequência escolhida.</p>
+        </div>
+        <div className="flex items-center gap-2">
+          {alerts.length > 0 && <Button size="sm" onClick={openNew}><FolderPlus className="w-4 h-4 mr-1" aria-hidden />Nova viagem</Button>}
+          <Badge variant="secondary" className="px-3 py-1">{activeCount}/{LIMITE_ATIVOS} ativos</Badge>
+        </div>
+      </div>
+
+      {groups.length > 1 && (
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Filtrar por viagem">
+          {[{ k: "all", l: "Todas" }, ...tripNames.map((n) => ({ k: n, l: n })), ...(groups.some((g) => g.key === NONE) ? [{ k: NONE, l: "Sem viagem" }] : [])].map((o) => (
+            <Button key={o.k} size="sm" variant={filter === o.k ? "default" : "outline"} aria-pressed={filter === o.k} onClick={() => setFilter(o.k)} className="max-w-full truncate">{o.l}</Button>
+          ))}
+        </div>
+      )}
+
+      {isLoading ? (
+        <p className="text-muted-foreground">Carregando...</p>
+      ) : alerts.length === 0 ? (
+        <Card className="border-dashed"><CardContent className="py-8 text-center text-sm text-muted-foreground">Nenhum alerta de hotel ainda. Escolha um hotel, busque o preço e toque em “Salvar alerta”.</CardContent></Card>
+      ) : (
+        <div className="space-y-4">{(shown.length ? shown : groups).map(renderGroup)}</div>
+      )}
+
+      <Dialog open={!!dialog} onOpenChange={(o: boolean) => !o && setDialog(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{dialog?.mode === "rename" ? "Renomear viagem" : "Mover para viagem"}</DialogTitle>
+            <DialogDescription>{dialog?.mode === "rename" ? "O novo nome vale para todos os alertas desta viagem." : dialog?.mode === "move" ? dialog.alert.hotels?.name : ""}</DialogDescription>
+          </DialogHeader>
+          <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void saveDialog(); }}>
+            {dialog?.mode === "move" && (
+              <div className="space-y-1">
+                <Label htmlFor="hmove-trip">Viagem</Label>
+                <Select value={moveSel} onValueChange={setMoveSel}>
+                  <SelectTrigger id="hmove-trip"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NONE}>Nenhuma (Sem viagem)</SelectItem>
+                    {tripNames.map((n) => <SelectItem key={n} value={n}>{n}</SelectItem>)}
+                    <SelectItem value={NEW}>Nova viagem…</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+            {(dialog?.mode === "rename" || moveSel === NEW) && (
+              <div className="space-y-1">
+                <Label htmlFor="htrip-name">Nome da viagem</Label>
+                <Input id="htrip-name" value={nameInput} maxLength={60} onChange={(e) => setNameInput(e.target.value)} placeholder="Ex.: Réveillon Rio" autoFocus />
+              </div>
+            )}
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setDialog(null)}>Cancelar</Button>
+              <Button type="submit" disabled={saving}>{saving && <Loader2 className="w-4 h-4 mr-1 animate-spin" aria-hidden />}Salvar</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={newOpen} onOpenChange={setNewOpen}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Nova viagem</DialogTitle>
+            <DialogDescription>Dê um nome e escolha os alertas de hotel que entram nela.</DialogDescription>
+          </DialogHeader>
+          <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void saveNew(); }}>
+            <div className="space-y-1">
+              <Label htmlFor="hnew-trip-name">Nome da viagem</Label>
+              <Input id="hnew-trip-name" value={newName} maxLength={60} onChange={(e) => setNewName(e.target.value)} placeholder="Ex.: Réveillon Rio" autoFocus />
+              {newName.trim() && nameTaken(newName.trim()) && <p className="text-xs text-destructive">Já existe uma viagem com esse nome.</p>}
+            </div>
+            <fieldset className="space-y-2">
+              <legend className="text-sm font-medium mb-1">Alertas</legend>
+              {alerts.map((a) => (
+                <label key={a.id} className="flex items-start gap-2 rounded-md border border-border/60 p-2 text-sm cursor-pointer">
+                  <Checkbox checked={!!newSel[a.id]} onCheckedChange={(v: boolean | "indeterminate") => setNewSel((s) => ({ ...s, [a.id]: !!v }))} className="mt-0.5" />
+                  <span className="min-w-0">
+                    <span className="font-medium block break-words">{a.hotels?.name}</span>
+                    <span className="text-xs text-muted-foreground block">{datasTxt(a)} · {a.trip_name ? `Viagem: ${a.trip_name}` : "Sem viagem"}</span>
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+            <DialogFooter className="gap-2">
+              <Button type="button" variant="outline" onClick={() => setNewOpen(false)}>Cancelar</Button>
+              <Button type="submit" disabled={saving || !Object.values(newSel).some(Boolean)}>{saving && <Loader2 className="w-4 h-4 mr-1 animate-spin" aria-hidden />}Criar viagem</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!edit} onOpenChange={(o: boolean) => !o && setEdit(null)}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Editar alerta</DialogTitle>
+            <DialogDescription>{edit?.alert.hotels?.name}</DialogDescription>
+          </DialogHeader>
+          {edit && (
+            <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void saveEdit(); }}>
+              {edit.alert.search_mode === "exact" ? (
+                <div className="grid grid-cols-2 gap-2">
+                  <div><Label className="text-xs">Check-in</Label><Input type="date" value={edit.check_in} onChange={(e) => setEdit({ ...edit, check_in: e.target.value })} /></div>
+                  <div><Label className="text-xs">Check-out</Label><Input type="date" value={edit.check_out} onChange={(e) => setEdit({ ...edit, check_out: e.target.value })} /></div>
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-2">
+                  <div><Label className="text-xs">Check-in a partir de</Label><Input type="date" value={edit.depart_from} onChange={(e) => setEdit({ ...edit, depart_from: e.target.value })} /></div>
+                  <div><Label className="text-xs">Check-in até</Label><Input type="date" value={edit.depart_to} onChange={(e) => setEdit({ ...edit, depart_to: e.target.value })} /></div>
+                  <div><Label className="text-xs">Noites mín.</Label><Input type="number" min={1} max={60} value={edit.nights_min} onChange={(e) => setEdit({ ...edit, nights_min: Number(e.target.value) || 1 })} /></div>
+                  <div><Label className="text-xs">Noites máx.</Label><Input type="number" min={1} max={60} value={edit.nights_max} onChange={(e) => setEdit({ ...edit, nights_max: Number(e.target.value) || 1 })} /></div>
+                </div>
+              )}
+              <div className="grid grid-cols-3 gap-2">
+                <div><Label className="text-xs">Adultos</Label><Input type="number" min={1} max={16} value={edit.adults} onChange={(e) => setEdit({ ...edit, adults: Math.max(1, Number(e.target.value) || 1) })} /></div>
+                <div><Label className="text-xs">Quartos</Label><Input type="number" min={1} max={8} value={edit.rooms} onChange={(e) => setEdit({ ...edit, rooms: Math.max(1, Number(e.target.value) || 1) })} /></div>
+                <div><Label className="text-xs">Idades (ex.: 5, 9)</Label><Input value={edit.ages} onChange={(e) => setEdit({ ...edit, ages: e.target.value })} /></div>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <Label className="text-xs">Alvo por</Label>
+                  <Select value={edit.target_type} onValueChange={(v: string) => setEdit({ ...edit, target_type: v as "diaria" | "total" })}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent><SelectItem value="diaria">Diária</SelectItem><SelectItem value="total">Total</SelectItem></SelectContent>
+                  </Select>
+                </div>
+                <div><Label className="text-xs">Valor (R$)</Label><Input type="number" min={1} value={edit.target_price} onChange={(e) => setEdit({ ...edit, target_price: e.target.value })} /></div>
+                <div>
+                  <Label className="text-xs">Frequência</Label>
+                  <Select value={edit.frequency} onValueChange={(v: string) => setEdit({ ...edit, frequency: v as "6h" | "12h" | "24h" })}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent><SelectItem value="6h">6h</SelectItem><SelectItem value="12h">12h</SelectItem><SelectItem value="24h">24h</SelectItem></SelectContent>
+                  </Select>
+                </div>
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Site oficial do hotel (ao trocar, é revalidado)</Label>
+                <Input value={edit.site} onChange={(e) => setEdit({ ...edit, site: e.target.value })} placeholder="https://www.hotel.com.br" />
+              </div>
+              <DialogFooter className="gap-2">
+                <Button type="button" variant="outline" onClick={() => setEdit(null)}>Cancelar</Button>
+                <Button type="submit" disabled={saving}>{saving && <Loader2 className="w-4 h-4 mr-1 animate-spin" aria-hidden />}Salvar</Button>
+              </DialogFooter>
+            </form>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      <AlertDialog open={!!confirmBox} onOpenChange={(o: boolean) => !o && setConfirmBox(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{confirmBox?.title}</AlertDialogTitle>
+            <AlertDialogDescription>{confirmBox?.desc}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction className={confirmBox?.destructive ? "bg-destructive text-destructive-foreground hover:bg-destructive/90" : ""} onClick={() => { const c = confirmBox; setConfirmBox(null); void c?.run(); }}>{confirmBox?.action}</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </section>
+  );
+};
+
+export default HotelAlertsPanel;
