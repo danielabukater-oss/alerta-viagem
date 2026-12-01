@@ -1,6 +1,7 @@
 # Pendências desta rodada
 - [ ] Hotéis fase 1: estrutura privada por usuário, trava de liberação, escolha e salvamento por nome/mapa, testes e verificação em 360px; sem publicar.
 - [x] Hotéis passo 1 de 2: cinco arquivos-base criados, sem integrar App.tsx/Index.tsx e sem publicar.
+- [x] Hotéis parte 2 de 2: página /hoteis, cabeçalho e ajustes exatos no painel integrados; sem publicar.
 - [x] Conferir tipo de route_price_stats existente, sem alterar banco.
 - [x] Criar cartões de oferta e links de comparação no cliente.
 - [x] Integrar busca prévia, filtros de companhias e primeira busca no formulário.

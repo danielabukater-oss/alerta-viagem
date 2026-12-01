@@ -1,0 +1,860 @@
+// Página /hoteis — escolha do hotel pelo nome (Nominatim) ou no mapa Leaflet/OpenStreetMap com raio de 1–3 quadras.
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { BedDouble, BookmarkPlus, ChevronDown, ExternalLink, LocateFixed, MapPin, Search, Trash2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { supabase } from "@/integrations/supabase/client";
+import { hoteisVisiveis } from "@/lib/features";
+import HotelMap from "@/components/HotelMap";
+import HotelAlertsPanel from "@/components/HotelAlertsPanel";
+import SiteHeader from "@/components/SiteHeader";
+import AuthDialog from "@/components/AuthDialog";
+import ProfileDialog from "@/components/ProfileDialog";
+import { useAuth } from "@/hooks/useAuth";
+import {
+  RAIOS,
+  buscarHoteisNoRaio,
+  buscarHotelPorNome,
+  extrairTripadvisorKey,
+  formatarDistancia,
+  linkGoogleMaps,
+  type OsmHotel,
+} from "@/lib/hotelSearch";
+
+// As tabelas de hotéis podem ainda não estar em src/integrations/supabase/types.ts.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const db = supabase as any;
+
+type StatusOficial = "confirmado" | "provavel" | "nao_confirmado" | "nao_verificado" | "nao_encontrado";
+
+interface HotelRow {
+  id: string;
+  name: string;
+  address: string | null;
+  city: string | null;
+  country: string | null;
+  lat: number | null;
+  lon: number | null;
+  osm_id: number | null;
+  osm_type: string | null;
+  tripadvisor_key: string | null;
+  official_url: string | null;
+  official_status: StatusOficial;
+  official_reason: string | null;
+  official_source: string | null;
+  booking_engine: string | null;
+}
+
+interface Oferta {
+  source: string;
+  tipo: "oficial" | "ota_api" | "busca_externa";
+  price_total: number | null;
+  price_night: number | null;
+  currency: string;
+  url: string | null;
+  promo_text: string | null;
+  checked_at: string;
+  check_in: string;
+  check_out: string;
+}
+
+interface RespostaBusca {
+  combinacoes?: { check_in: string; check_out: string }[];
+  ofertas: Oferta[];
+  fontes: string[];
+  erros: { fonte: string; erro: string }[];
+  checked_at: string;
+}
+
+const SELO: Record<StatusOficial, { texto: string; cls: string }> = {
+  confirmado: { texto: "Oficial confirmado", cls: "bg-green-100 text-green-800 border-green-300" },
+  provavel: { texto: "Provável oficial", cls: "bg-amber-100 text-amber-800 border-amber-300" },
+  nao_confirmado: { texto: "Não confirmado", cls: "bg-red-100 text-red-800 border-red-300" },
+  nao_encontrado: { texto: "Não encontrado", cls: "bg-slate-100 text-slate-700 border-slate-300" },
+  nao_verificado: { texto: "Não verificado", cls: "bg-slate-100 text-slate-700 border-slate-300" },
+};
+
+const SELO_TIPO: Record<Oferta["tipo"], string> = {
+  oficial: "Oficial",
+  ota_api: "OTA",
+  busca_externa: "Busca externa",
+};
+
+const brl = (v: number | null) =>
+  v === null || v === undefined ? "—" : v.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
+
+const fmtData = (d: string | null) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString("pt-BR") : "—");
+const NENHUMA = "__nenhuma";
+const NOVA = "__nova";
+
+const chaveOsm = (h: { osm_type: string | null; osm_id: number | null }) => `${h.osm_type}/${h.osm_id}`;
+
+function Secao({ titulo, aberta = true, children }: { titulo: string; aberta?: boolean; children: React.ReactNode }) {
+  const [open, setOpen] = useState(aberta);
+  return (
+    <section className="rounded-lg border bg-card">
+      <button type="button" className="flex w-full items-center justify-between px-3 py-2 text-left font-semibold" onClick={() => setOpen(!open)}>
+        <span>{titulo}</span>
+        <ChevronDown className={`h-4 w-4 transition-transform ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && <div className="space-y-3 px-3 pb-3">{children}</div>}
+    </section>
+  );
+}
+
+// ---------------- Escolha do hotel ----------------
+
+function EscolherHotel({ onSalvar }: { onSalvar: (h: OsmHotel) => Promise<unknown> }) {
+  const [modo, setModo] = useState<"nome" | "mapa">("nome");
+  const [termo, setTermo] = useState("");
+  const [sugestoes, setSugestoes] = useState<OsmHotel[]>([]);
+  const [buscandoNome, setBuscandoNome] = useState(false);
+  const [centro, setCentro] = useState<[number, number]>([-22.9711, -43.1822]);
+  const [ponto, setPonto] = useState<[number, number] | null>(null);
+  const [raio, setRaio] = useState<number>(200);
+  const [noRaio, setNoRaio] = useState<OsmHotel[]>([]);
+  const [fonteRaio, setFonteRaio] = useState("");
+  const [buscandoRaio, setBuscandoRaio] = useState(false);
+  const [selecionados, setSelecionados] = useState<Set<string>>(new Set());
+  const abortRef = useRef<AbortController | null>(null);
+
+  // Autocomplete com debounce de 600 ms.
+  useEffect(() => {
+    if (modo !== "nome") return;
+    const t = setTimeout(async () => {
+      abortRef.current?.abort();
+      if (termo.trim().length < 3) return setSugestoes([]);
+      const ctrl = new AbortController();
+      abortRef.current = ctrl;
+      setBuscandoNome(true);
+      try {
+        setSugestoes(await buscarHotelPorNome(termo, ctrl.signal));
+      } catch (e) {
+        if ((e as Error).name !== "AbortError") toast.error("Não foi possível buscar agora. Tente de novo em instantes.");
+      } finally {
+        setBuscandoNome(false);
+      }
+    }, 600);
+    return () => clearTimeout(t);
+  }, [termo, modo]);
+
+  const consultarRaio = useCallback(async (lat: number, lon: number, r: number) => {
+    setBuscandoRaio(true);
+    setNoRaio([]);
+    try {
+      const res = await buscarHoteisNoRaio(lat, lon, r);
+      setNoRaio(res.hoteis);
+      setFonteRaio(res.fonte);
+      if (!res.hoteis.length) toast.info("Nenhuma hospedagem cadastrada no OpenStreetMap dentro desse raio.");
+    } catch {
+      toast.error("Serviço de mapa indisponível agora. Tente pelo nome.");
+    } finally {
+      setBuscandoRaio(false);
+    }
+  }, []);
+
+  const escolherPonto = (lat: number, lon: number) => {
+    setPonto([lat, lon]);
+    consultarRaio(lat, lon, raio);
+  };
+
+  const minhaLocalizacao = () => {
+    if (!navigator.geolocation) return toast.error("Seu navegador não informa a localização.");
+    navigator.geolocation.getCurrentPosition(
+      (p) => {
+        const c: [number, number] = [p.coords.latitude, p.coords.longitude];
+        setCentro(c);
+        escolherPonto(c[0], c[1]);
+      },
+      () => toast.error("Não foi possível obter sua localização."),
+      { enableHighAccuracy: true, timeout: 10000 },
+    );
+  };
+
+  const alternar = async (h: OsmHotel) => {
+    const k = chaveOsm(h);
+    const novo = new Set(selecionados);
+    if (novo.has(k)) {
+      novo.delete(k);
+      setSelecionados(novo);
+      return;
+    }
+    novo.add(k);
+    setSelecionados(novo);
+    await onSalvar(h);
+  };
+
+  const ItemHotel = ({ h }: { h: OsmHotel }) => {
+    const sel = selecionados.has(chaveOsm(h));
+    return (
+      <li className="flex items-start gap-2 rounded border p-2 text-sm">
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-medium">{h.name}</p>
+          <p className="truncate text-xs text-muted-foreground">
+            {[h.distance !== undefined ? formatarDistancia(h.distance) : null, h.address, h.country].filter(Boolean).join(" · ")}
+          </p>
+          {h.website && <p className="truncate text-xs text-blue-700">{h.website}</p>}
+        </div>
+        <Button size="sm" variant={sel ? "secondary" : "default"} onClick={() => alternar(h)}>
+          {sel ? "Selecionado" : "Selecionar"}
+        </Button>
+      </li>
+    );
+  };
+
+  return (
+    <Secao titulo="Escolher o hotel">
+      <div className="grid grid-cols-2 gap-1 rounded-md bg-muted p-1 text-sm">
+        {(["nome", "mapa"] as const).map((m) => (
+          <button key={m} type="button" onClick={() => setModo(m)} className={`rounded px-2 py-1 ${modo === m ? "bg-background font-semibold shadow" : ""}`}>
+            {m === "nome" ? "Pelo nome" : "No mapa"}
+          </button>
+        ))}
+      </div>
+
+      {modo === "nome" ? (
+        <div className="space-y-2">
+          <Label htmlFor="busca-hotel">Nome do hotel e cidade</Label>
+          <Input id="busca-hotel" placeholder="Ex.: Fasano Rio de Janeiro" value={termo} onChange={(e) => setTermo(e.target.value)} />
+          {buscandoNome && <p className="text-xs text-muted-foreground">Buscando…</p>}
+          <ul className="space-y-1">{sugestoes.map((h) => <ItemHotel key={chaveOsm(h)} h={h} />)}</ul>
+          <p className="text-[11px] text-muted-foreground">Dados © OpenStreetMap (Nominatim).</p>
+        </div>
+      ) : (
+        <div className="space-y-2">
+          <p className="text-xs text-muted-foreground">Toque no mapa para cravar o ponto e escolha o raio de busca.</p>
+          <div className="flex flex-wrap gap-1">
+            {RAIOS.map((r) => (
+              <Button
+                key={r.metros}
+                size="sm"
+                variant={raio === r.metros ? "default" : "outline"}
+                onClick={() => {
+                  setRaio(r.metros);
+                  if (ponto) consultarRaio(ponto[0], ponto[1], r.metros);
+                }}
+              >
+                {r.rotulo}
+              </Button>
+            ))}
+            <Button size="sm" variant="outline" onClick={minhaLocalizacao}>
+              <LocateFixed className="mr-1 h-4 w-4" /> Minha localização
+            </Button>
+          </div>
+          <HotelMap
+            centro={centro}
+            ponto={ponto}
+            raio={raio}
+            hoteis={noRaio}
+            selecionados={selecionados}
+            onEscolherPonto={escolherPonto}
+            onAlternarHotel={alternar}
+          />
+          {buscandoRaio && <p className="text-xs text-muted-foreground">Procurando hospedagens no raio…</p>}
+          {!!noRaio.length && (
+            <>
+              <p className="text-xs text-muted-foreground">
+                {noRaio.length} hospedagem(ns) no raio de {raio} m · fonte: {fonteRaio}
+              </p>
+              <ul className="max-h-72 space-y-1 overflow-y-auto">{noRaio.map((h) => <ItemHotel key={chaveOsm(h)} h={h} />)}</ul>
+            </>
+          )}
+        </div>
+      )}
+    </Secao>
+  );
+}
+
+// ---------------- Card do hotel (site oficial) ----------------
+
+function CardHotel({ hotel, ativo, onAtivar, onAtualizar, onRemover }: {
+  hotel: HotelRow;
+  ativo: boolean;
+  onAtivar: () => void;
+  onAtualizar: () => Promise<unknown>;
+  onRemover: () => Promise<unknown>;
+}) {
+  const [editando, setEditando] = useState(false);
+  const [site, setSite] = useState(hotel.official_url || "");
+  const [ta, setTa] = useState(hotel.tripadvisor_key || "");
+  const [verificando, setVerificando] = useState(false);
+  const [verMotivo, setVerMotivo] = useState(false);
+  const selo = SELO[hotel.official_status] || SELO.nao_verificado;
+
+  const verificar = async (url?: string) => {
+    setVerificando(true);
+    try {
+      const { data, error } = await supabase.functions.invoke("verify-hotel-site", { body: { hotel_id: hotel.id, url: url ?? "" } });
+      if (error) throw error;
+      if (data?.error) throw new Error(data.error);
+      toast.success(SELO[data.official_status as StatusOficial]?.texto || "Verificado");
+    } catch (e) {
+      toast.error(`Verificação indisponível: ${(e as Error).message}`);
+    } finally {
+      setVerificando(false);
+      await onAtualizar();
+    }
+  };
+
+  const salvarEdicao = async () => {
+    const url = site.trim();
+    const key = ta.trim() ? extrairTripadvisorKey(ta) : null;
+    if (ta.trim() && !key) return toast.error("Link do TripAdvisor sem o código gNNN-dNNN.");
+    const { error } = await db
+      .from("hotels")
+      .update({ official_url: url || null, official_source: url ? "usuario" : null, tripadvisor_key: key, official_status: "nao_verificado", official_reason: null })
+      .eq("id", hotel.id);
+    if (error) return toast.error(error.message);
+    setEditando(false);
+    await onAtualizar();
+    if (url) await verificar(url); // revalida automaticamente
+  };
+
+  return (
+    <li className={`rounded-lg border p-3 text-sm ${ativo ? "ring-2 ring-primary" : ""}`}>
+      <div className="flex items-start gap-2">
+        <button type="button" className="min-w-0 flex-1 text-left" onClick={onAtivar}>
+          <p className="truncate font-semibold">{hotel.name}</p>
+          <p className="truncate text-xs text-muted-foreground">{[hotel.address, hotel.country].filter(Boolean).join(" · ")}</p>
+        </button>
+        <Button size="icon" variant="ghost" aria-label="Remover hotel" onClick={onRemover}>
+          <Trash2 className="h-4 w-4" />
+        </Button>
+      </div>
+
+      <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+        {hotel.lat !== null && hotel.lon !== null && (
+          <a className="inline-flex items-center gap-1 text-blue-700 underline" href={linkGoogleMaps(hotel.lat, hotel.lon)} target="_blank" rel="noreferrer">
+            <MapPin className="h-3 w-3" /> Abrir no Google Maps
+          </a>
+        )}
+        <span className={`rounded border px-2 py-0.5 ${selo.cls}`}>{selo.texto}</span>
+        {hotel.booking_engine && <span className="rounded border px-2 py-0.5">Motor: {hotel.booking_engine}</span>}
+      </div>
+
+      <p className="mt-1 truncate text-xs">
+        Site oficial:{" "}
+        {hotel.official_url ? (
+          <a className="text-blue-700 underline" href={hotel.official_url} target="_blank" rel="noreferrer">{hotel.official_url}</a>
+        ) : (
+          <span className="text-muted-foreground">vazio — o robô vai procurar</span>
+        )}
+      </p>
+      {hotel.official_reason && (
+        <button type="button" className="mt-1 text-xs text-muted-foreground underline" onClick={() => setVerMotivo(!verMotivo)}>
+          {verMotivo ? "Ocultar motivo" : "Ver motivo"}
+        </button>
+      )}
+      {verMotivo && hotel.official_reason && <p className="mt-1 whitespace-pre-line rounded bg-muted p-2 text-xs">{hotel.official_reason}</p>}
+
+      {editando ? (
+        <div className="mt-2 space-y-2">
+          <Label className="text-xs">Site oficial</Label>
+          <Input value={site} onChange={(e) => setSite(e.target.value)} placeholder="https://www.hotel.com.br" />
+          <Label className="text-xs">Link do hotel no TripAdvisor (opcional, só para o backup de preços)</Label>
+          <Input value={ta} onChange={(e) => setTa(e.target.value)} placeholder="https://www.tripadvisor.com.br/Hotel_Review-g303506-d299108-…" />
+          {hotel.official_status === "nao_confirmado" && (
+            <p className="text-[11px] text-amber-700">Aviso: você pode manter um site não confirmado, mas confira se é mesmo o oficial.</p>
+          )}
+          <div className="flex gap-2">
+            <Button size="sm" onClick={salvarEdicao}>Salvar</Button>
+            <Button size="sm" variant="outline" onClick={() => setEditando(false)}>Cancelar</Button>
+          </div>
+        </div>
+      ) : (
+        <div className="mt-2 flex flex-wrap gap-1">
+          {!hotel.official_url && (
+            <Button size="sm" variant="outline" disabled={verificando} onClick={() => verificar("")}>Procurar site oficial</Button>
+          )}
+          <Button size="sm" variant="outline" onClick={() => setEditando(true)}>Editar site</Button>
+          {hotel.official_url && (
+            <Button size="sm" variant="outline" disabled={verificando} onClick={() => verificar(hotel.official_url || "")}>
+              {verificando ? "Validando…" : "Validar de novo"}
+            </Button>
+          )}
+        </div>
+      )}
+    </li>
+  );
+}
+
+// ---------------- Busca de preços + salvar alerta + ofertas ----------------
+
+type Filtro = "todas" | Oferta["tipo"];
+type Ordem = "total" | "diaria";
+
+function BuscarPrecos({ hotel, userId, viagens, onSalvou }: { hotel: HotelRow; userId: string; viagens: string[]; onSalvou: () => void }) {
+  const hoje = new Date().toISOString().slice(0, 10);
+  const [modo, setModo] = useState<"exact" | "flexible">("exact");
+  const [checkIn, setCheckIn] = useState("");
+  const [checkOut, setCheckOut] = useState("");
+  const [de, setDe] = useState("");
+  const [ate, setAte] = useState("");
+  const [nMin, setNMin] = useState(2);
+  const [nMax, setNMax] = useState(4);
+  const [fds, setFds] = useState(false);
+  const [adultos, setAdultos] = useState(2);
+  const [idades, setIdades] = useState<number[]>([]);
+  const [quartos, setQuartos] = useState(1);
+  const [alvoTipo, setAlvoTipo] = useState<"diaria" | "total">("diaria");
+  const [alvo, setAlvo] = useState("");
+  const [viagemSel, setViagemSel] = useState<string>(NENHUMA);
+  const [novaViagem, setNovaViagem] = useState("");
+  const [canal, setCanal] = useState("");
+  const [freq, setFreq] = useState<"6h" | "12h" | "24h">("12h");
+  const [buscando, setBuscando] = useState(false);
+  const [res, setRes] = useState<RespostaBusca | null>(null);
+  const [verMais, setVerMais] = useState(false);
+  const [filtro, setFiltro] = useState<Filtro>("todas");
+  const [ordem, setOrdem] = useState<Ordem>("total");
+  const [soAbaixo, setSoAbaixo] = useState(false);
+
+  const valido = modo === "exact"
+    ? !!checkIn && !!checkOut && checkOut > checkIn
+    : !!de && !!ate && ate >= de && nMin >= 1 && nMax >= nMin;
+
+  const buscar = async () => {
+    if (!valido) return toast.error("Confira as datas.");
+    setBuscando(true);
+    setRes(null);
+    try {
+      const preview = modo === "exact"
+        ? { hotel_id: hotel.id, search_mode: "exact", check_in: checkIn, check_out: checkOut, adults: adultos, children_ages: idades, rooms: quartos }
+        : { hotel_id: hotel.id, search_mode: "flexible", depart_from: de, depart_to: ate, nights_min: nMin, nights_max: nMax, weekends: fds, adults: adultos, children_ages: idades, rooms: quartos };
+      const { data, error } = await supabase.functions.invoke("check-hotel-prices", { body: { preview } });
+      if (error) throw error;
+      if (data?.error) throw new Error(data.error);
+      setRes(data as RespostaBusca);
+    } catch (e) {
+      toast.error(`Busca indisponível: ${(e as Error).message}`);
+    } finally {
+      setBuscando(false);
+    }
+  };
+
+  const salvarAlerta = async () => {
+    if (!valido) return toast.error("Confira as datas.");
+    const trip = viagemSel === NOVA ? novaViagem.trim() || null : viagemSel === NENHUMA ? null : viagemSel;
+    const linha = {
+      user_id: userId, hotel_id: hotel.id, trip_name: trip, search_mode: modo,
+      check_in: modo === "exact" ? checkIn : null, check_out: modo === "exact" ? checkOut : null,
+      depart_from: modo === "flexible" ? de : null, depart_to: modo === "flexible" ? ate : null,
+      nights_min: modo === "flexible" ? nMin : null, nights_max: modo === "flexible" ? nMax : null,
+      adults: adultos, children_ages: idades, rooms: quartos, target_type: alvoTipo,
+      target_price: alvo ? Number(alvo) : null, notify_channel: canal || null, frequency: freq,
+    };
+    const { error } = await db.from("hotel_alerts").insert(linha);
+    if (error) return toast.error(error.message.includes("Limite") ? "Você já tem 15 alertas de hotel ativos." : error.message);
+    toast.success("Alerta de hotel salvo.");
+    onSalvou();
+  };
+
+  const salvarOferta = async (o: Oferta) => {
+    const { error } = await db.from("hotel_saved_offers").insert({
+      user_id: userId, hotel_id: hotel.id, source: o.source, source_type: o.tipo, check_in: o.check_in, check_out: o.check_out,
+      price: o.price_total, url: o.url, note: o.promo_text ? o.promo_text.slice(0, 300) : null,
+    });
+    if (error) return toast.error(error.message);
+    toast.success("Oferta salva.");
+    onSalvou();
+  };
+
+  const alvoNum = alvo ? Number(alvo) : null;
+  const abaixoDoAlvo = (o: Oferta) => {
+    if (!alvoNum) return false;
+    const v = alvoTipo === "total" ? o.price_total : o.price_night;
+    return v !== null && v <= alvoNum;
+  };
+  const ofertas = (res?.ofertas || [])
+    .filter((o) => filtro === "todas" || o.tipo === filtro)
+    .filter((o) => !soAbaixo || abaixoDoAlvo(o));
+  const chave = (o: Oferta) => (ordem === "total" ? o.price_total : o.price_night) ?? Infinity;
+  const ordenadas = [...ofertas].sort((a, b) => chave(a) - chave(b) || (a.tipo === "oficial" ? -1 : 0));
+  const top = ordenadas.slice(0, 3);
+  const resto = ordenadas.slice(3);
+
+  const LinhaOferta = ({ o }: { o: Oferta }) => (
+    <li className="flex items-center gap-2 rounded border p-2 text-xs">
+      <span className={`rounded border px-1.5 py-0.5 shrink-0 ${abaixoDoAlvo(o) ? "border-green-600 text-green-700" : ""}`}>{SELO_TIPO[o.tipo]}</span>
+      <div className="min-w-0 flex-1">
+        <p className="truncate font-medium">
+          {o.price_total !== null ? `${brl(o.price_total)} total` : o.tipo === "busca_externa" ? "preço não confirmado" : "sem leitura de preço"}
+          {o.price_night !== null && ` · ${brl(o.price_night)}/noite`}
+        </p>
+        <p className="truncate text-muted-foreground">{o.source} · {fmtData(o.check_in)} → {fmtData(o.check_out)}{o.promo_text ? ` · ${o.promo_text}` : ""}</p>
+      </div>
+      {o.tipo !== "busca_externa" && (
+        <Button size="icon" variant="ghost" className="h-7 w-7 shrink-0" aria-label="Salvar oferta" title="Salvar oferta" onClick={() => salvarOferta(o)}>
+          <BookmarkPlus className="h-4 w-4" />
+        </Button>
+      )}
+      {o.url && (
+        <a href={o.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded bg-primary px-2 py-1 text-primary-foreground shrink-0">
+          Abrir <ExternalLink className="h-3 w-3" />
+        </a>
+      )}
+    </li>
+  );
+
+  const sel = "h-10 w-full rounded-md border bg-background px-2 text-sm";
+
+  return (
+    <Secao titulo={`Preços — ${hotel.name}`}>
+      <div className="grid grid-cols-2 gap-1 rounded-md bg-muted p-1 text-sm">
+        {(["exact", "flexible"] as const).map((m) => (
+          <button key={m} type="button" onClick={() => setModo(m)} className={`rounded px-2 py-1 ${modo === m ? "bg-background font-semibold shadow" : ""}`}>
+            {m === "exact" ? "Datas fixas" : "Datas flexíveis"}
+          </button>
+        ))}
+      </div>
+      {modo === "exact" ? (
+        <div className="grid grid-cols-2 gap-2">
+          <div><Label className="text-xs">Check-in</Label><Input type="date" min={hoje} value={checkIn} onChange={(e) => setCheckIn(e.target.value)} /></div>
+          <div><Label className="text-xs">Check-out</Label><Input type="date" min={checkIn || hoje} value={checkOut} onChange={(e) => setCheckOut(e.target.value)} /></div>
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 gap-2">
+          <div><Label className="text-xs">Check-in a partir de</Label><Input type="date" min={hoje} value={de} onChange={(e) => setDe(e.target.value)} /></div>
+          <div><Label className="text-xs">Check-in até</Label><Input type="date" min={de || hoje} value={ate} onChange={(e) => setAte(e.target.value)} /></div>
+          <div><Label className="text-xs">Noites mín.</Label><Input type="number" min={1} max={60} value={nMin} onChange={(e) => setNMin(Number(e.target.value) || 1)} /></div>
+          <div><Label className="text-xs">Noites máx.</Label><Input type="number" min={1} max={60} value={nMax} onChange={(e) => setNMax(Number(e.target.value) || 1)} /></div>
+          <label className="col-span-2 flex items-center gap-2 text-xs">
+            <input type="checkbox" checked={fds} onChange={(e) => setFds(e.target.checked)} /> Priorizar check-in na sexta/sábado
+          </label>
+          <p className="col-span-2 text-[11px] text-muted-foreground">São testadas até 6 combinações de datas; cada oferta mostra as datas exatas.</p>
+        </div>
+      )}
+      <div className="grid grid-cols-3 gap-2">
+        <div><Label className="text-xs">Adultos</Label><Input type="number" min={1} max={16} value={adultos} onChange={(e) => setAdultos(Math.max(1, Number(e.target.value) || 1))} /></div>
+        <div><Label className="text-xs">Crianças</Label><Input type="number" min={0} max={8} value={idades.length} onChange={(e) => {
+          const n = Math.min(8, Math.max(0, Number(e.target.value) || 0));
+          setIdades((v) => Array.from({ length: n }, (_, i) => v[i] ?? 8));
+        }} /></div>
+        <div><Label className="text-xs">Quartos</Label><Input type="number" min={1} max={8} value={quartos} onChange={(e) => setQuartos(Math.max(1, Number(e.target.value) || 1))} /></div>
+      </div>
+      {!!idades.length && (
+        <div className="flex flex-wrap gap-2">
+          {idades.map((v, i) => (
+            <div key={i} className="w-20">
+              <Label className="text-xs">Idade {i + 1}</Label>
+              <Input type="number" min={0} max={17} value={v} onChange={(e) => setIdades((a) => a.map((x, j) => (j === i ? Math.min(17, Math.max(0, Number(e.target.value) || 0)) : x)))} />
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="grid grid-cols-2 gap-2">
+        <div>
+          <Label className="text-xs">Alvo por</Label>
+          <select className={sel} value={alvoTipo} onChange={(e) => setAlvoTipo(e.target.value as "diaria" | "total")}>
+            <option value="diaria">Diária</option>
+            <option value="total">Total</option>
+          </select>
+        </div>
+        <div><Label className="text-xs">Valor-alvo (R$)</Label><Input type="number" min={1} value={alvo} onChange={(e) => setAlvo(e.target.value)} /></div>
+      </div>
+
+      <Button className="w-full text-base font-bold" size="lg" disabled={buscando || !valido} onClick={buscar}>
+        <Search className="mr-2 h-5 w-5" /> {buscando ? "Buscando…" : "BUSCAR AGORA"}
+      </Button>
+
+      {res && (
+        <div className="space-y-2">
+          <p className="text-[11px] text-muted-foreground">
+            Consultado às {new Date(res.checked_at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })} · fontes: {res.fontes.join(", ") || "—"}
+            {res.combinacoes && res.combinacoes.length > 1 ? ` · ${res.combinacoes.length} combinações de datas` : ""}
+          </p>
+          <div className="flex flex-wrap items-center gap-1 text-xs">
+            {(["todas", "oficial", "ota_api", "busca_externa"] as const).map((f) => (
+              <button key={f} type="button" onClick={() => setFiltro(f)} className={`rounded-full border px-2 py-0.5 ${filtro === f ? "bg-primary text-primary-foreground" : ""}`}>
+                {f === "todas" ? "Todas" : SELO_TIPO[f]}
+              </button>
+            ))}
+            <select className="ml-auto h-7 rounded border bg-background px-1" value={ordem} onChange={(e) => setOrdem(e.target.value as Ordem)} aria-label="Ordenar">
+              <option value="total">Menor total</option>
+              <option value="diaria">Menor diária</option>
+            </select>
+            {alvoNum && (
+              <label className="flex items-center gap-1"><input type="checkbox" checked={soAbaixo} onChange={(e) => setSoAbaixo(e.target.checked)} /> Abaixo do alvo</label>
+            )}
+          </div>
+          {!ordenadas.length && <p className="text-xs text-muted-foreground">Nenhuma oferta com esses filtros.</p>}
+          <ul className="space-y-1">{top.map((o, i) => <LinhaOferta key={i} o={o} />)}</ul>
+          {!!resto.length && (
+            <>
+              <button type="button" className="text-xs underline" onClick={() => setVerMais(!verMais)}>
+                {verMais ? "Ocultar" : `Ver mais opções (${resto.length})`}
+              </button>
+              {verMais && <ul className="space-y-1">{resto.map((o, i) => <LinhaOferta key={i} o={o} />)}</ul>}
+            </>
+          )}
+          {!!res.erros.length && (
+            <details className="text-[11px] text-muted-foreground">
+              <summary>Fontes com erro ({res.erros.length})</summary>
+              <ul>{res.erros.map((e, i) => <li key={i}>{e.fonte}: {e.erro}</li>)}</ul>
+            </details>
+          )}
+        </div>
+      )}
+
+      <Secao titulo="Salvar alerta" aberta={false}>
+        <div className="grid grid-cols-2 gap-2">
+          <div className="col-span-2">
+            <Label className="text-xs">Viagem (opcional)</Label>
+            <select className={sel} value={viagemSel} onChange={(e) => setViagemSel(e.target.value)}>
+              <option value={NENHUMA}>Nenhuma</option>
+              {viagens.map((v) => <option key={v} value={v}>{v}</option>)}
+              <option value={NOVA}>+ Nova viagem</option>
+            </select>
+            {viagemSel === NOVA && <Input className="mt-1" maxLength={60} value={novaViagem} onChange={(e) => setNovaViagem(e.target.value)} placeholder="Nome da viagem (ex.: Réveillon Rio)" />}
+          </div>
+          <div>
+            <Label className="text-xs">Canal</Label>
+            <select className={sel} value={canal} onChange={(e) => setCanal(e.target.value)}>
+              <option value="">Padrão do perfil</option>
+              <option value="email">E-mail</option>
+              <option value="whatsapp">WhatsApp</option>
+              <option value="both">Ambos</option>
+            </select>
+          </div>
+          <div>
+            <Label className="text-xs">Frequência</Label>
+            <select className={sel} value={freq} onChange={(e) => setFreq(e.target.value as "6h" | "12h" | "24h")}>
+              <option value="6h">A cada 6h</option>
+              <option value="12h">A cada 12h</option>
+              <option value="24h">A cada 24h</option>
+            </select>
+          </div>
+        </div>
+        <p className="text-[11px] text-muted-foreground">O alerta usa as datas, hóspedes e o valor-alvo informados acima.</p>
+        <Button className="w-full" variant="secondary" disabled={!valido} onClick={salvarAlerta}>Salvar alerta</Button>
+      </Secao>
+    </Secao>
+  );
+}
+
+// ---------------- Ofertas salvas ----------------
+
+interface OfertaSalva { id: string; source: string | null; source_type: Oferta["tipo"] | null; check_in: string | null; check_out: string | null; price: number | null; url: string | null; note: string | null; hotels: { name: string } | null }
+
+function OfertasSalvas({ itens, onRemover }: { itens: OfertaSalva[]; onRemover: (id: string) => void }) {
+  return (
+    <Secao titulo={`Ofertas salvas (${itens.length})`} aberta={false}>
+      {!itens.length ? (
+        <p className="text-sm text-muted-foreground">Toque no ícone de marcador numa oferta para guardá-la aqui.</p>
+      ) : (
+        <ul className="space-y-1">
+          {itens.map((o) => (
+            <li key={o.id} className="flex items-center gap-2 rounded border p-2 text-xs">
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-medium">{o.hotels?.name ?? "Hotel"} · {o.price != null ? `${brl(o.price)} total` : "sem preço"}</p>
+                <p className="truncate text-muted-foreground">
+                  {o.source_type ? `${SELO_TIPO[o.source_type]} · ` : ""}{o.source} · {o.check_in ? `${fmtData(o.check_in)} → ${fmtData(o.check_out)}` : ""}
+                </p>
+              </div>
+              {o.url && <a href={o.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded bg-primary px-2 py-1 text-primary-foreground shrink-0">Abrir <ExternalLink className="h-3 w-3" /></a>}
+              <Button size="icon" variant="ghost" className="h-7 w-7 shrink-0" aria-label="Remover oferta salva" onClick={() => onRemover(o.id)}><Trash2 className="h-4 w-4" /></Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Secao>
+  );
+}
+
+function ComoFunciona() {
+  const itens: [string, string][] = [
+    ["Escolha o hotel", "Pelo nome ou tocando no mapa (raio de 1 a 3 quadras). Os dados vêm do OpenStreetMap."],
+    ["Site oficial verificado", "O robô procura o site do próprio hotel e confere sinais (nome no site, domínio do OpenStreetMap, motor de reservas, Registro.br). Você pode corrigir o site a qualquer momento."],
+    ["Fontes de preço", "1º o site oficial (link de reserva com suas datas e promoções publicadas); 2º preços por noite de agências via Xotelo, se você informar o link do hotel no TripAdvisor; 3º links de busca no Google Hotels, Booking, Decolar e Trivago (preço não confirmado)."],
+    ["Avisos", "Quando o preço atinge o alvo, cai 10% ou surge promoção nova, você recebe e-mail ou WhatsApp (no máximo 1 aviso por dia por alerta)."],
+    ["Limites", "O robô lê no máximo 4 páginas por hotel por dia e respeita o robots.txt. Sites que bloqueiam leitura ficam só com o link. Pensão, estacionamento e cancelamento aparecem como “não informado pela fonte” — confira no site."],
+  ];
+  return (
+    <Secao titulo="Como funciona — Hotéis" aberta={false}>
+      {itens.map(([t, d], i) => (
+        <div key={t} className="flex gap-3">
+          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-bold text-primary-foreground">{i + 1}</div>
+          <div><p className="text-sm font-semibold">{t}</p><p className="text-xs text-muted-foreground">{d}</p></div>
+        </div>
+      ))}
+    </Secao>
+  );
+}
+
+// ---------------- Página ----------------
+
+export default function Hoteis() {
+  const visivel = hoteisVisiveis();
+  const { user, loading } = useAuth();
+  const qc = useQueryClient();
+  const [authOpen, setAuthOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [ativoId, setAtivoId] = useState<string | null>(null);
+
+  const { data: hoteis = [] } = useQuery({
+    queryKey: ["hotels", user?.id],
+    enabled: !!user && visivel,
+    queryFn: async (): Promise<HotelRow[]> => {
+      const { data, error } = await db.from("hotels").select("*").order("created_at", { ascending: false });
+      if (error) throw error;
+      return data || [];
+    },
+  });
+
+  const { data: viagens = [] } = useQuery({
+    queryKey: ["trip-names", user?.id],
+    enabled: !!user && visivel,
+    queryFn: async (): Promise<string[]> => {
+      const [h, f] = await Promise.all([
+        db.from("hotel_alerts").select("trip_name").not("trip_name", "is", null),
+        supabase.from("flight_alerts").select("trip_name").not("trip_name", "is", null),
+      ]);
+      const nomes = [...(h.data || []), ...(f.data || [])].map((r: { trip_name: string | null }) => r.trip_name).filter(Boolean) as string[];
+      return [...new Set(nomes)].sort((a, b) => a.localeCompare(b, "pt-BR"));
+    },
+  });
+
+  const { data: salvas = [] } = useQuery({
+    queryKey: ["hotel-saved-offers", user?.id],
+    enabled: !!user && visivel,
+    queryFn: async (): Promise<OfertaSalva[]> => {
+      const { data, error } = await db.from("hotel_saved_offers").select("*, hotels(name)").order("created_at", { ascending: false });
+      if (error) throw error;
+      return data || [];
+    },
+  });
+
+  const recarregarHoteis = useCallback(async () => {
+    await qc.invalidateQueries({ queryKey: ["hotels"] });
+  }, [qc]);
+
+  const aposSalvar = () => {
+    qc.invalidateQueries({ queryKey: ["hotel-alerts"] });
+    qc.invalidateQueries({ queryKey: ["trip-names"] });
+    qc.invalidateQueries({ queryKey: ["hotel-saved-offers"] });
+  };
+
+  const salvarHotel = async (h: OsmHotel) => {
+    if (!user) return setAuthOpen(true);
+    // Índice único é parcial (osm_id not null), então o upsert é feito "na mão".
+    const { data: existente } = await db.from("hotels").select("id").eq("osm_type", h.osm_type).eq("osm_id", h.osm_id).maybeSingle();
+    if (existente) {
+      setAtivoId(existente.id);
+      toast.info("Esse hotel já está em Meus hotéis.");
+      return;
+    }
+    const { data, error } = await db.from("hotels").insert({
+      user_id: user.id, name: h.name, address: h.address, city: h.city, country: h.country, lat: h.lat, lon: h.lon,
+      osm_id: h.osm_id, osm_type: h.osm_type, official_url: h.website, official_source: h.website ? "osm" : null,
+    }).select("id").single();
+    if (error) return toast.error(error.message);
+    setAtivoId(data.id);
+    toast.success(`${h.name} adicionado.`);
+    await recarregarHoteis();
+  };
+
+  const removerHotel = async (id: string) => {
+    if (!confirm("Remover este hotel e os alertas dele?")) return;
+    const { error } = await db.from("hotels").delete().eq("id", id);
+    if (error) return toast.error(error.message);
+    if (ativoId === id) setAtivoId(null);
+    await recarregarHoteis();
+    aposSalvar();
+  };
+
+  const removerOferta = async (id: string) => {
+    const { error } = await db.from("hotel_saved_offers").delete().eq("id", id);
+    if (error) return toast.error(error.message);
+    qc.invalidateQueries({ queryKey: ["hotel-saved-offers"] });
+  };
+
+  // Usado pelo "Editar" do painel: troca o site oficial e revalida.
+  const editarSite = async (hotelId: string, url: string) => {
+    await db.from("hotels").update({ official_url: url || null, official_source: url ? "usuario" : null, official_status: "nao_verificado", official_reason: null }).eq("id", hotelId);
+    if (url) await supabase.functions.invoke("verify-hotel-site", { body: { hotel_id: hotelId, url } });
+    await recarregarHoteis();
+  };
+
+  const ativo = hoteis.find((h) => h.id === ativoId) || null;
+  const dialogs = (
+    <>
+      <AuthDialog open={authOpen} onOpenChange={setAuthOpen} />
+      <ProfileDialog open={profileOpen} onOpenChange={setProfileOpen} />
+    </>
+  );
+
+  if (!visivel) {
+    return (
+      <div className="min-h-screen bg-background">
+        <SiteHeader onLogin={() => setAuthOpen(true)} onProfile={() => setProfileOpen(true)} />
+        <main className="mx-auto max-w-3xl px-3 py-10 text-center">
+          <BedDouble className="mx-auto mb-2 h-8 w-8 text-muted-foreground" />
+          <h1 className="text-xl font-bold">Alerta de Hotéis</h1>
+          <p className="text-muted-foreground">Em breve.</p>
+        </main>
+        {dialogs}
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen overflow-x-hidden bg-background flex flex-col">
+      <SiteHeader onLogin={() => setAuthOpen(true)} onProfile={() => setProfileOpen(true)} />
+      <main className="mx-auto w-full max-w-3xl flex-1 min-w-0 space-y-3 px-3 sm:px-4 pb-8">
+        <div className="pt-1">
+          <h1 className="text-xl sm:text-2xl font-bold flex items-center gap-2"><BedDouble className="h-6 w-6 text-primary" aria-hidden /> Alerta de Hotéis</h1>
+          <p className="text-sm text-muted-foreground">Escolha o hotel pelo nome ou no mapa, confira o site oficial e acompanhe o preço.</p>
+        </div>
+
+        {loading ? (
+          <p className="text-sm text-muted-foreground">Carregando…</p>
+        ) : !user ? (
+          <div className="rounded-lg border p-4 text-sm space-y-2">
+            <p>Entre na sua conta para usar os alertas de hotel.</p>
+            <Button size="sm" onClick={() => setAuthOpen(true)}>Entrar</Button>
+          </div>
+        ) : (
+          <>
+            <EscolherHotel onSalvar={salvarHotel} />
+
+            <Secao titulo={`Meus hotéis (${hoteis.length})`}>
+              {!hoteis.length ? (
+                <p className="text-sm text-muted-foreground">Nenhum hotel selecionado ainda.</p>
+              ) : (
+                <ul className="space-y-2">
+                  {hoteis.map((h) => (
+                    <CardHotel
+                      key={h.id + (h.official_status || "") + (h.official_url || "")}
+                      hotel={h}
+                      ativo={h.id === ativoId}
+                      onAtivar={() => setAtivoId(h.id)}
+                      onAtualizar={recarregarHoteis}
+                      onRemover={() => removerHotel(h.id)}
+                    />
+                  ))}
+                </ul>
+              )}
+            </Secao>
+
+            {ativo ? (
+              <BuscarPrecos key={ativo.id} hotel={ativo} userId={user.id} viagens={viagens} onSalvou={aposSalvar} />
+            ) : (
+              !!hoteis.length && <p className="text-center text-xs text-muted-foreground">Toque num hotel acima para buscar preços.</p>
+            )}
+
+            <OfertasSalvas itens={salvas} onRemover={removerOferta} />
+            <HotelAlertsPanel onEditarSite={editarSite} />
+          </>
+        )}
+        <ComoFunciona />
+      </main>
+      <footer className="border-t border-border/50 py-6 px-4 text-center text-xs text-muted-foreground">
+        Mapa e dados de hotéis © OpenStreetMap. Preços de referência; confirme o valor final no site do hotel.
+      </footer>
+      {dialogs}
+    </div>
+  );
+}

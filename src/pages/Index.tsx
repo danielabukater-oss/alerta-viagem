@@ -1,36 +1,23 @@
 import { useState } from "react";
-import { Plane, LogIn, LogOut, Lightbulb, CalendarX, Briefcase, BellRing, User, ChevronDown } from "lucide-react";
+import { Plane, Lightbulb, CalendarX, Briefcase, BellRing, ChevronDown } from "lucide-react";
 import Hero from "@/components/Hero";
 import AlertForm from "@/components/AlertForm";
 import AlertsPanel from "@/components/AlertsPanel";
 import AuthDialog from "@/components/AuthDialog";
 import ProfileDialog from "@/components/ProfileDialog";
 import WhatsAppGuide from "@/components/WhatsAppGuide";
-import { Button } from "@/components/ui/button";
+import SiteHeader from "@/components/SiteHeader";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { useAuth } from "@/hooks/useAuth";
 
 const Index = () => {
-  const { user, signOut } = useAuth();
+  const { user } = useAuth();
   const [authOpen, setAuthOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
 
   return (
     <div className="min-h-screen bg-background flex flex-col">
-      <header className="mx-auto w-full px-3 sm:px-4 py-3 sm:py-4 max-w-3xl flex items-center justify-between gap-3">
-        <a href="/" className="flex items-center gap-2 font-bold text-lg">
-          <Plane className="w-5 h-5 text-primary" aria-hidden /> Alerta de Viagem
-        </a>
-        {user ? (
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="hidden sm:inline text-sm text-muted-foreground truncate max-w-[220px]">{user.email}</span>
-            <Button variant="outline" size="sm" onClick={() => setProfileOpen(true)} aria-label="Meu perfil"><User className="w-4 h-4 sm:mr-1" aria-hidden /><span className="hidden sm:inline">Meu perfil</span></Button>
-            <Button variant="outline" size="sm" onClick={signOut}><LogOut className="w-4 h-4 mr-1" aria-hidden />Sair</Button>
-          </div>
-        ) : (
-          <Button size="sm" onClick={() => setAuthOpen(true)}><LogIn className="w-4 h-4 mr-1" aria-hidden />Entrar</Button>
-        )}
-      </header>
+      <SiteHeader onLogin={() => setAuthOpen(true)} onProfile={() => setProfileOpen(true)} />
 
       <main className="mx-auto w-full px-3 sm:px-4 pb-8 max-w-3xl flex-1 min-w-0">
         <Hero />

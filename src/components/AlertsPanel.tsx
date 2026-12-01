@@ -124,7 +124,6 @@ const AlertsPanel = () => {
       const { data: r, error } = await supabase.functions.invoke("check-flight-prices", { body: { alert_id: a.id } });
       if (error || r?.error) { fails++; continue; }
       if (r?.best_price != null && (!best || r.best_price < best.price)) best = { price: Number(r.best_price), r, a };
-      setOpenOffers((o) => ({ ...o, [a.id]: true }));
     }
     setBusyGroup(null);
     refresh();
@@ -328,7 +327,7 @@ const AlertsPanel = () => {
 
           {(offers.length > 0 || stats.length > 0) && (
             <div className="rounded-lg border border-border/50">
-              <Button type="button" variant="ghost" className="w-full flex items-center justify-between px-3 py-2 text-sm font-semibold"
+              <Button type="button" variant="ghost" className={`w-full flex items-center justify-between px-3 py-2 text-sm font-semibold ${isOpen ? "bg-green-700 text-white hover:bg-green-800 hover:text-white" : "bg-green-100 text-green-900 hover:bg-green-200 hover:text-green-900"}`}
                 aria-expanded={isOpen} onClick={() => setOpenOffers((o) => ({ ...o, [a.id]: !isOpen }))}>
                 Melhores opções encontradas
                 <ChevronDown className={`w-4 h-4 transition-transform ${isOpen ? "rotate-180" : ""}`} aria-hidden />
