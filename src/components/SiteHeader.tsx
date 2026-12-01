@@ -6,8 +6,8 @@ import { hoteisVisiveis } from "@/lib/features";
 
 type Props = { onLogin: () => void; onProfile: () => void };
 
-/** Cabeçalho compartilhado (Passagens | Hotéis). A aba Hotéis só aparece se hoteisVisiveis(). */
-// Sem a aba Hotéis, o visual é idêntico ao cabeçalho original das passagens.
+/** Cabeçalho compartilhado. Abaixo dele, botões grandes para trocar entre Passagens e Hotéis
+ *  (só aparecem se hoteisVisiveis(); sem eles, o visual é o cabeçalho original das passagens). */
 const SiteHeader = ({ onLogin, onProfile }: Props) => {
   const { user, signOut } = useAuth();
   const { pathname } = useLocation();
@@ -17,39 +17,40 @@ const SiteHeader = ({ onLogin, onProfile }: Props) => {
     return (
       <Link
         to={to}
-        aria-label={label}
         aria-current={active ? "page" : undefined}
-        className={`flex items-center gap-1 rounded-md px-2 py-1 text-sm ${active ? "bg-muted font-semibold" : "text-muted-foreground hover:bg-muted"}`}
+        className={`flex flex-1 items-center justify-center gap-2 rounded-md px-3 py-2 text-sm transition-colors ${active ? "bg-background font-semibold text-foreground shadow" : "text-muted-foreground hover:text-foreground"}`}
       >
         <Icon className="w-4 h-4" aria-hidden />
-        <span className="hidden sm:inline">{label}</span>
+        <span>{label}</span>
       </Link>
     );
   };
 
   return (
-    <header className="mx-auto w-full px-3 sm:px-4 py-3 sm:py-4 max-w-3xl flex items-center justify-between gap-2">
-      <div className="flex items-center gap-2 min-w-0">
-        <Link to="/" className="flex items-center gap-2 font-bold text-lg shrink-0">
-          <Plane className="w-5 h-5 text-primary" aria-hidden /> <span className={hoteis ? "hidden sm:inline" : ""}>Alerta de Viagem</span>
+    <>
+      <header className="mx-auto w-full px-3 sm:px-4 py-3 sm:py-4 max-w-3xl flex items-center justify-between gap-2">
+        <Link to="/" className="flex items-center gap-2 font-bold text-lg min-w-0">
+          <Plane className="w-5 h-5 text-primary shrink-0" aria-hidden /> <span className="truncate">Alerta de Viagem</span>
         </Link>
-        {hoteis && (
-          <nav className="flex items-center gap-1" aria-label="Seções">
+        {user ? (
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="hidden sm:inline text-sm text-muted-foreground truncate max-w-[220px]">{user.email}</span>
+            <Button variant="outline" size="sm" onClick={onProfile} aria-label="Meu perfil"><User className="w-4 h-4 sm:mr-1" aria-hidden /><span className="hidden sm:inline">Meu perfil</span></Button>
+            <Button variant="outline" size="sm" onClick={signOut} aria-label="Sair"><LogOut className="w-4 h-4 sm:mr-1" aria-hidden /><span className="hidden sm:inline">Sair</span></Button>
+          </div>
+        ) : (
+          <Button size="sm" onClick={onLogin}><LogIn className="w-4 h-4 mr-1" aria-hidden />Entrar</Button>
+        )}
+      </header>
+      {hoteis && (
+        <nav className="mx-auto w-full max-w-3xl px-3 sm:px-4 pb-3" aria-label="Trocar de seção">
+          <div className="flex gap-1 rounded-lg bg-muted p-1">
             {tab("/", "Passagens", Plane)}
             {tab("/hoteis", "Hotéis", BedDouble)}
-          </nav>
-        )}
-      </div>
-      {user ? (
-        <div className="flex items-center gap-2 min-w-0">
-          <span className={`hidden ${hoteis ? "md:inline" : "sm:inline"} text-sm text-muted-foreground truncate max-w-[220px]`}>{user.email}</span>
-          <Button variant="outline" size="sm" onClick={onProfile} aria-label="Meu perfil"><User className="w-4 h-4 sm:mr-1" aria-hidden /><span className="hidden sm:inline">Meu perfil</span></Button>
-          <Button variant="outline" size="sm" onClick={signOut} aria-label="Sair"><LogOut className={hoteis ? "w-4 h-4 sm:mr-1" : "w-4 h-4 mr-1"} aria-hidden /><span className={hoteis ? "hidden sm:inline" : ""}>Sair</span></Button>
-        </div>
-      ) : (
-        <Button size="sm" onClick={onLogin}><LogIn className="w-4 h-4 mr-1" aria-hidden />Entrar</Button>
+          </div>
+        </nav>
       )}
-    </header>
+    </>
   );
 };
 
