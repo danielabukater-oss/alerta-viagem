@@ -15,9 +15,9 @@
 - [x] Rodar testes, conferir tela e verificar tipos.
 
 # Reserva SerpApi
-- [ ] Aplicar controle persistente: ferramenta de migração bloqueada por conexão sem senha armazenada.
+- [x] Aplicar controle persistente: tabela api_usage, colunas em flight_alerts e RPC serpapi_reserve conferidas no banco (RLS ativo, sem execução para anon).
 - [x] Usar Google Voos somente após Travelpayouts sem preço compatível; bloquear sem RPC disponível.
 - [x] Mostrar fonte ao vivo e bloqueio mensal no painel.
 - [x] Testar regras (16 testes), conferir função com deno check e republicar; build OK.
-- [ ] Validar concorrência/cotas no banco real após aplicação da estrutura persistente.
+- [ ] Validar concorrência/cotas no banco real após ativar a SERPAPI_KEY (estrutura já aplicada).
 - [ ] Ativar com SERPAPI_KEY; secret ausente e ferramenta de formulário seguro indisponível nesta sessão.
