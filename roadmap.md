@@ -12,7 +12,7 @@
 
 # Gerência (/gerencia)
 - [x] Página só para daniel.abukater@gmail.com: usuários, último acesso, alertas, acessos recentes, excluir, bloquear, enviar nova senha, bloquear e-mail/telefone.
-- [ ] Aplicar docs/sql/gerencia_admin.sql no banco (precisa aprovação do Daniel).
+- [x] docs/sql/gerencia_admin.sql aplicado no banco em 01/12/2026 (aprovado pelo Daniel); testado com login simulado.
 
 # Ajustes atuais
 - [x] Separar tarifas só de ida de preços válidos para ida e volta; testar e publicar a função.
