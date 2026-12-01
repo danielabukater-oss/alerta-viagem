@@ -44,6 +44,24 @@ export type Database = {
         }
         Relationships: []
       }
+      app_settings: {
+        Row: {
+          key: string
+          updated_at: string
+          value: Json
+        }
+        Insert: {
+          key: string
+          updated_at?: string
+          value: Json
+        }
+        Update: {
+          key?: string
+          updated_at?: string
+          value?: Json
+        }
+        Relationships: []
+      }
       flight_alerts: {
         Row: {
           callmebot_apikey: string | null
@@ -198,6 +216,333 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      hotel_alerts: {
+        Row: {
+          adults: number
+          check_in: string | null
+          check_out: string | null
+          children_ages: number[]
+          created_at: string
+          currency: string
+          depart_from: string | null
+          depart_to: string | null
+          fail_count: number
+          frequency: string
+          hotel_id: string
+          id: string
+          last_checked_at: string | null
+          last_error: string | null
+          last_notified_at: string | null
+          last_notified_price: number | null
+          last_price: number | null
+          last_promo_text: string | null
+          last_result: Json | null
+          next_check_at: string | null
+          nights_max: number | null
+          nights_min: number | null
+          notify_channel: string | null
+          rooms: number
+          search_mode: string
+          status: string
+          target_price: number | null
+          target_type: string
+          trip_name: string | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          adults?: number
+          check_in?: string | null
+          check_out?: string | null
+          children_ages?: number[]
+          created_at?: string
+          currency?: string
+          depart_from?: string | null
+          depart_to?: string | null
+          fail_count?: number
+          frequency?: string
+          hotel_id: string
+          id?: string
+          last_checked_at?: string | null
+          last_error?: string | null
+          last_notified_at?: string | null
+          last_notified_price?: number | null
+          last_price?: number | null
+          last_promo_text?: string | null
+          last_result?: Json | null
+          next_check_at?: string | null
+          nights_max?: number | null
+          nights_min?: number | null
+          notify_channel?: string | null
+          rooms?: number
+          search_mode?: string
+          status?: string
+          target_price?: number | null
+          target_type?: string
+          trip_name?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          adults?: number
+          check_in?: string | null
+          check_out?: string | null
+          children_ages?: number[]
+          created_at?: string
+          currency?: string
+          depart_from?: string | null
+          depart_to?: string | null
+          fail_count?: number
+          frequency?: string
+          hotel_id?: string
+          id?: string
+          last_checked_at?: string | null
+          last_error?: string | null
+          last_notified_at?: string | null
+          last_notified_price?: number | null
+          last_price?: number | null
+          last_promo_text?: string | null
+          last_result?: Json | null
+          next_check_at?: string | null
+          nights_max?: number | null
+          nights_min?: number | null
+          notify_channel?: string | null
+          rooms?: number
+          search_mode?: string
+          status?: string
+          target_price?: number | null
+          target_type?: string
+          trip_name?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "hotel_alerts_hotel_id_fkey"
+            columns: ["hotel_id"]
+            isOneToOne: false
+            referencedRelation: "hotels"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      hotel_fetch_log: {
+        Row: {
+          block_reason: string | null
+          blocked_until: string | null
+          count: number
+          day: string
+          hotel_id: string
+        }
+        Insert: {
+          block_reason?: string | null
+          blocked_until?: string | null
+          count?: number
+          day?: string
+          hotel_id: string
+        }
+        Update: {
+          block_reason?: string | null
+          blocked_until?: string | null
+          count?: number
+          day?: string
+          hotel_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "hotel_fetch_log_hotel_id_fkey"
+            columns: ["hotel_id"]
+            isOneToOne: false
+            referencedRelation: "hotels"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      hotel_price_history: {
+        Row: {
+          alert_id: string
+          check_in: string | null
+          check_out: string | null
+          checked_at: string
+          currency: string | null
+          id: string
+          price_night: number | null
+          price_total: number | null
+          promo_text: string | null
+          raw: Json | null
+          source: string
+          source_type: string | null
+          url: string | null
+        }
+        Insert: {
+          alert_id: string
+          check_in?: string | null
+          check_out?: string | null
+          checked_at?: string
+          currency?: string | null
+          id?: string
+          price_night?: number | null
+          price_total?: number | null
+          promo_text?: string | null
+          raw?: Json | null
+          source: string
+          source_type?: string | null
+          url?: string | null
+        }
+        Update: {
+          alert_id?: string
+          check_in?: string | null
+          check_out?: string | null
+          checked_at?: string
+          currency?: string | null
+          id?: string
+          price_night?: number | null
+          price_total?: number | null
+          promo_text?: string | null
+          raw?: Json | null
+          source?: string
+          source_type?: string | null
+          url?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "hotel_price_history_alert_id_fkey"
+            columns: ["alert_id"]
+            isOneToOne: false
+            referencedRelation: "hotel_alerts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      hotel_saved_offers: {
+        Row: {
+          alert_id: string | null
+          check_in: string | null
+          check_out: string | null
+          created_at: string
+          hotel_id: string | null
+          id: string
+          note: string | null
+          price: number | null
+          source: string | null
+          source_type: string | null
+          url: string | null
+          user_id: string
+        }
+        Insert: {
+          alert_id?: string | null
+          check_in?: string | null
+          check_out?: string | null
+          created_at?: string
+          hotel_id?: string | null
+          id?: string
+          note?: string | null
+          price?: number | null
+          source?: string | null
+          source_type?: string | null
+          url?: string | null
+          user_id: string
+        }
+        Update: {
+          alert_id?: string | null
+          check_in?: string | null
+          check_out?: string | null
+          created_at?: string
+          hotel_id?: string | null
+          id?: string
+          note?: string | null
+          price?: number | null
+          source?: string | null
+          source_type?: string | null
+          url?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "hotel_saved_offers_alert_id_fkey"
+            columns: ["alert_id"]
+            isOneToOne: false
+            referencedRelation: "hotel_alerts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "hotel_saved_offers_hotel_id_fkey"
+            columns: ["hotel_id"]
+            isOneToOne: false
+            referencedRelation: "hotels"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      hotels: {
+        Row: {
+          address: string | null
+          booking_engine: string | null
+          booking_engine_id: string | null
+          city: string | null
+          country: string | null
+          created_at: string
+          id: string
+          lat: number | null
+          lon: number | null
+          name: string
+          official_checked_at: string | null
+          official_reason: string | null
+          official_source: string | null
+          official_status: string
+          official_url: string | null
+          osm_id: number | null
+          osm_type: string | null
+          tripadvisor_key: string | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          address?: string | null
+          booking_engine?: string | null
+          booking_engine_id?: string | null
+          city?: string | null
+          country?: string | null
+          created_at?: string
+          id?: string
+          lat?: number | null
+          lon?: number | null
+          name: string
+          official_checked_at?: string | null
+          official_reason?: string | null
+          official_source?: string | null
+          official_status?: string
+          official_url?: string | null
+          osm_id?: number | null
+          osm_type?: string | null
+          tripadvisor_key?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          address?: string | null
+          booking_engine?: string | null
+          booking_engine_id?: string | null
+          city?: string | null
+          country?: string | null
+          created_at?: string
+          id?: string
+          lat?: number | null
+          lon?: number | null
+          name?: string
+          official_checked_at?: string | null
+          official_reason?: string | null
+          official_source?: string | null
+          official_status?: string
+          official_url?: string | null
+          osm_id?: number | null
+          osm_type?: string | null
+          tripadvisor_key?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
       }
       profiles: {
         Row: {
