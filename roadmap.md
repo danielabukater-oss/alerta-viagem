@@ -1,5 +1,6 @@
 # Pendências desta rodada
-- [ ] Hotéis fase 1: estrutura privada por usuário, trava de liberação, escolha e salvamento por nome/mapa, testes e verificação em 360px; sem publicar.
+- [x] Hotéis fase 1: estrutura privada por usuário (RLS conferido), trava de liberação, escolha e salvamento por nome/mapa, testes (tests/hotelSearch.test.ts) e verificação em 360px sem rolagem lateral; sem publicar.
+- [ ] Hotéis fase 2: criar as funções verify-hotel-site e check-hotel-prices (a tela já chama, mas elas ainda não existem).
 - [x] Hotéis passo 1 de 2: cinco arquivos-base criados, sem integrar App.tsx/Index.tsx e sem publicar.
 - [x] Hotéis parte 2 de 2: página /hoteis, cabeçalho e ajustes exatos no painel integrados; sem publicar.
 - [x] Conferir tipo de route_price_stats existente, sem alterar banco.

@@ -49,7 +49,7 @@ export function distanciaMetros(lat1: number, lon1: number, lat2: number, lon2: 
 
 export function formatarDistancia(m?: number): string {
   if (m === undefined) return "";
-  return m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(1)} km`;
+  return m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(1).replace(".", ",")} km`;
 }
 
 /** Extrai o hotel_key do TripAdvisor (gNNN-dNNN) de uma URL ou texto. */
