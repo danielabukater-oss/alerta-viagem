@@ -480,7 +480,7 @@ function BuscarPrecos({ hotel, userId, viagens, onSalvou }: { hotel: HotelRow; u
     <li className="flex items-center gap-2 rounded border p-2 text-xs">
       <span className={`rounded border px-1.5 py-0.5 shrink-0 ${abaixoDoAlvo(o) ? "border-green-600 text-green-700" : ""}`}>{SELO_TIPO[o.tipo]}</span>
       <div className="min-w-0 flex-1">
-        <p className="truncate font-medium">
+        <p className="font-medium leading-tight">
           {o.price_total !== null ? `${brl(o.price_total)} total` : o.tipo === "busca_externa" ? "preço não confirmado" : "sem leitura de preço"}
           {o.price_night !== null && ` · ${brl(o.price_night)}/noite`}
         </p>
