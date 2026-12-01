@@ -668,7 +668,7 @@ function ComoFunciona() {
   const itens: [string, string][] = [
     ["Escolha o hotel", "Pelo nome ou tocando no mapa (raio de 1 a 3 quadras). Os dados vêm do OpenStreetMap."],
     ["Site oficial verificado", "O robô procura o site do próprio hotel e confere sinais (nome no site, domínio do OpenStreetMap, motor de reservas, Registro.br). Você pode corrigir o site a qualquer momento."],
-    ["Fontes de preço", "1º o site oficial (link de reserva com suas datas e promoções publicadas); 2º preços por noite de agências via Xotelo, se você informar o link do hotel no TripAdvisor; 3º links de busca no Google Hotels, Booking, Decolar e Trivago (preço não confirmado)."],
+    ["Fontes de preço", "1º o site oficial (link de reserva com suas datas e promoções publicadas); 2º preços por noite de agências via Xotelo, se você informar o link do hotel no TripAdvisor; 3º links de busca no Google Hotels e no Booking com as suas datas (preço não confirmado)."],
     ["Avisos", "Quando o preço atinge o alvo, cai 10% ou surge promoção nova, você recebe e-mail ou WhatsApp (no máximo 1 aviso por dia por alerta)."],
     ["Limites", "O robô lê no máximo 4 páginas por hotel por dia e respeita o robots.txt. Sites que bloqueiam leitura ficam só com o link. Pensão, estacionamento e cancelamento aparecem como “não informado pela fonte” — confira no site."],
   ];
