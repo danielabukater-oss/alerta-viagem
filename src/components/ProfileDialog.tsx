@@ -65,7 +65,7 @@ const ProfileDialog = ({ open, onOpenChange }: { open: boolean; onOpenChange: (o
       { onConflict: "user_id" },
     );
     setSaving(false);
-    if (error) return setError("Não foi possível salvar. Tente novamente.");
+    if (error) return setError(error.message?.includes("telefone bloqueado") ? "Este telefone não pode ser usado." : "Não foi possível salvar. Tente novamente.");
     toast({ title: "Perfil salvo" });
     qc.invalidateQueries({ queryKey: ["profile"] });
     onOpenChange(false);

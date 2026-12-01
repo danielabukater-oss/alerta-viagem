@@ -16,6 +16,8 @@ const friendly = (msg: string) => {
   if (m.includes("already registered") || m.includes("already been registered")) return "Este e-mail já tem conta. Use a aba Entrar.";
   if (m.includes("password")) return "A senha deve ter pelo menos 6 caracteres.";
   if (m.includes("rate")) return "Muitas tentativas. Aguarde um pouco e tente de novo.";
+  if (m.includes("banned")) return "Este acesso está bloqueado.";
+  if (m.includes("database error saving new user") || m.includes("cadastro bloqueado")) return "Cadastro não permitido para este e-mail.";
   return "Não foi possível concluir. Tente novamente em instantes.";
 };
 

@@ -10,6 +10,10 @@
 - [x] Integrar links, cartões e preços por companhia no painel.
 - [x] Atualizar textos e conferir layout e compilação.
 
+# Gerência (/gerencia)
+- [x] Página só para daniel.abukater@gmail.com: usuários, último acesso, alertas, acessos recentes, excluir, bloquear, enviar nova senha, bloquear e-mail/telefone.
+- [ ] Aplicar docs/sql/gerencia_admin.sql no banco (precisa aprovação do Daniel).
+
 # Ajustes atuais
 - [x] Separar tarifas só de ida de preços válidos para ida e volta; testar e publicar a função.
 - [x] Recolher Como funciona e identificar Só ida nas ofertas.

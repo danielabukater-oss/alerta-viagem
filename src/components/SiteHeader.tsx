@@ -1,8 +1,9 @@
 import { Link, useLocation } from "react-router-dom";
-import { BedDouble, LogIn, LogOut, Plane, User } from "lucide-react";
+import { BedDouble, LogIn, LogOut, Plane, ShieldCheck, User } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/useAuth";
 import { hoteisVisiveis } from "@/lib/features";
+import { isAdminEmail } from "@/lib/admin";
 
 type Props = { onLogin: () => void; onProfile: () => void };
 
@@ -35,6 +36,11 @@ const SiteHeader = ({ onLogin, onProfile }: Props) => {
         {user ? (
           <div className="flex items-center gap-2 min-w-0">
             <span className="hidden sm:inline text-sm text-muted-foreground truncate max-w-[220px]">{user.email}</span>
+            {isAdminEmail(user.email) && (
+              <Button asChild variant="outline" size="sm" aria-label="Gerência">
+                <Link to="/gerencia"><ShieldCheck className="w-4 h-4 sm:mr-1" aria-hidden /><span className="hidden sm:inline">Gerência</span></Link>
+              </Button>
+            )}
             <Button variant="outline" size="sm" onClick={onProfile} aria-label="Meu perfil"><User className="w-4 h-4 sm:mr-1" aria-hidden /><span className="hidden sm:inline">Meu perfil</span></Button>
             <Button variant="outline" size="sm" onClick={signOut} aria-label="Sair"><LogOut className="w-4 h-4 sm:mr-1" aria-hidden /><span className="hidden sm:inline">Sair</span></Button>
           </div>
