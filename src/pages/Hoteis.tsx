@@ -17,7 +17,8 @@ import { useAuth } from "@/hooks/useAuth";
 import {
   RAIOS,
   buscarHoteisNoRaio,
-  buscarHotelPorNome,
+  buscarHotelInteligente,
+  coordenadasDoLugar,
   extrairTripadvisorKey,
   formatarDistancia,
   linkGoogleMaps,
@@ -92,6 +93,50 @@ const NOVA = "__nova";
 
 const chaveOsm = (h: { osm_type: string | null; osm_id: number | null }) => `${h.osm_type}/${h.osm_id}`;
 
+/** Hotel que não está no OpenStreetMap: a pessoa informa nome, lugar e (se quiser) o site. */
+export interface HotelManual {
+  name: string;
+  city: string | null;
+  lat: number | null;
+  lon: number | null;
+  website: string | null;
+}
+
+function AdicionarManual({ nomeInicial, ponto, onSalvar, onFechar }: {
+  nomeInicial: string;
+  ponto: [number, number] | null;
+  onSalvar: (h: HotelManual) => Promise<unknown>;
+  onFechar: () => void;
+}) {
+  const [nome, setNome] = useState(nomeInicial);
+  const [lugar, setLugar] = useState("");
+  const [site, setSite] = useState("");
+  const [salvando, setSalvando] = useState(false);
+  const salvar = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (nome.trim().length < 2) return toast.error("Informe o nome do hotel.");
+    if (!ponto && lugar.trim().length < 3) return toast.error("Informe a cidade ou praia do hotel.");
+    setSalvando(true);
+    const c = ponto ? { lat: ponto[0], lon: ponto[1] } : await coordenadasDoLugar(lugar);
+    const url = site.trim() ? (/^https?:\/\//i.test(site.trim()) ? site.trim() : `https://${site.trim()}`) : null;
+    await onSalvar({ name: nome.trim(), city: lugar.trim() || null, lat: c?.lat ?? null, lon: c?.lon ?? null, website: url });
+    setSalvando(false);
+    onFechar();
+  };
+  return (
+    <form onSubmit={salvar} className="space-y-2 rounded-md border border-dashed p-3">
+      <p className="text-sm font-medium">{ponto ? "Adicionar hotel neste ponto do mapa" : "Adicionar hotel manualmente"}</p>
+      <Input aria-label="Nome do hotel" placeholder="Nome do hotel" value={nome} onChange={(e) => setNome(e.target.value)} />
+      <Input aria-label="Cidade ou praia" placeholder={ponto ? "Cidade ou praia (opcional)" : "Cidade ou praia, ex.: Barequeçaba, São Sebastião"} value={lugar} onChange={(e) => setLugar(e.target.value)} />
+      <Input aria-label="Site oficial" placeholder="Site oficial (opcional)" value={site} onChange={(e) => setSite(e.target.value)} />
+      <div className="flex gap-2">
+        <Button type="submit" size="sm" disabled={salvando}>{salvando ? "Salvando…" : "Adicionar"}</Button>
+        <Button type="button" size="sm" variant="ghost" onClick={onFechar}>Cancelar</Button>
+      </div>
+    </form>
+  );
+}
+
 function Secao({ titulo, aberta = true, children }: { titulo: string; aberta?: boolean; children: React.ReactNode }) {
   const [open, setOpen] = useState(aberta);
   return (
@@ -107,11 +152,15 @@ function Secao({ titulo, aberta = true, children }: { titulo: string; aberta?: b
 
 // ---------------- Escolha do hotel ----------------
 
-function EscolherHotel({ onSalvar }: { onSalvar: (h: OsmHotel) => Promise<unknown> }) {
+function EscolherHotel({ onSalvar, onSalvarManual }: { onSalvar: (h: OsmHotel) => Promise<unknown>; onSalvarManual: (h: HotelManual) => Promise<unknown> }) {
   const [modo, setModo] = useState<"nome" | "mapa">("nome");
   const [termo, setTermo] = useState("");
   const [sugestoes, setSugestoes] = useState<OsmHotel[]>([]);
   const [buscandoNome, setBuscandoNome] = useState(false);
+  const [regiao, setRegiao] = useState<string | null>(null);
+  const [achou, setAchou] = useState(true);
+  const [buscou, setBuscou] = useState(false);
+  const [manual, setManual] = useState<"nome" | "ponto" | null>(null);
   const [centro, setCentro] = useState<[number, number]>([-22.9711, -43.1822]);
   const [ponto, setPonto] = useState<[number, number] | null>(null);
   const [raio, setRaio] = useState<number>(200);
@@ -126,16 +175,24 @@ function EscolherHotel({ onSalvar }: { onSalvar: (h: OsmHotel) => Promise<unknow
     if (modo !== "nome") return;
     const t = setTimeout(async () => {
       abortRef.current?.abort();
-      if (termo.trim().length < 3) return setSugestoes([]);
+      if (termo.trim().length < 3) {
+        setBuscou(false);
+        return setSugestoes([]);
+      }
       const ctrl = new AbortController();
       abortRef.current = ctrl;
       setBuscandoNome(true);
       try {
-        setSugestoes(await buscarHotelPorNome(termo, ctrl.signal));
+        const r = await buscarHotelInteligente(termo, ctrl.signal);
+        if (ctrl.signal.aborted) return;
+        setSugestoes(r.hoteis);
+        setRegiao(r.regiao);
+        setAchou(r.achou);
+        setBuscou(true);
       } catch (e) {
         if ((e as Error).name !== "AbortError") toast.error("Não foi possível buscar agora. Tente de novo em instantes.");
       } finally {
-        setBuscandoNome(false);
+        if (!ctrl.signal.aborted) setBuscandoNome(false);
       }
     }, 600);
     return () => clearTimeout(t);
@@ -218,10 +275,27 @@ function EscolherHotel({ onSalvar }: { onSalvar: (h: OsmHotel) => Promise<unknow
       {modo === "nome" ? (
         <div className="space-y-2">
           <Label htmlFor="busca-hotel">Nome do hotel e cidade</Label>
-          <Input id="busca-hotel" placeholder="Ex.: Fasano Rio de Janeiro" value={termo} onChange={(e) => setTermo(e.target.value)} />
-          {buscandoNome && <p className="text-xs text-muted-foreground">Buscando…</p>}
-          <ul className="space-y-1">{sugestoes.map((h) => <ItemHotel key={chaveOsm(h)} h={h} />)}</ul>
-          <p className="text-[11px] text-muted-foreground">Dados © OpenStreetMap (Nominatim).</p>
+          <Input id="busca-hotel" placeholder="Ex.: Valentina Barequeçaba ou Fasano Rio" value={termo} onChange={(e) => setTermo(e.target.value)} />
+          {buscandoNome && <p className="text-xs text-muted-foreground">Buscando (nome e região)…</p>}
+          {!buscandoNome && buscou && regiao && (
+            <p className="rounded bg-muted px-2 py-1 text-xs">
+              {achou ? `Encontrado perto de ${regiao}:` : `Não achei esse nome no mapa. Hospedagens perto de ${regiao}:`}
+            </p>
+          )}
+          <ul className="max-h-80 space-y-1 overflow-y-auto">{sugestoes.map((h) => <ItemHotel key={chaveOsm(h)} h={h} />)}</ul>
+          {!buscandoNome && buscou && !achou && !sugestoes.length && (
+            <p className="text-xs text-muted-foreground">Nenhum resultado no mapa gratuito para esse nome.</p>
+          )}
+          {manual === "nome" ? (
+            <AdicionarManual nomeInicial={termo} ponto={null} onSalvar={onSalvarManual} onFechar={() => setManual(null)} />
+          ) : (
+            buscou && (
+              <Button type="button" size="sm" variant={achou ? "ghost" : "outline"} onClick={() => setManual("nome")}>
+                Não achou? Adicionar manualmente
+              </Button>
+            )
+          )}
+          <p className="text-[11px] text-muted-foreground">Dados © OpenStreetMap (Photon, Nominatim, Overpass). Pequenas pousadas podem não estar no mapa.</p>
         </div>
       ) : (
         <div className="space-y-2">
@@ -254,6 +328,13 @@ function EscolherHotel({ onSalvar }: { onSalvar: (h: OsmHotel) => Promise<unknow
             onAlternarHotel={alternar}
           />
           {buscandoRaio && <p className="text-xs text-muted-foreground">Procurando hospedagens no raio…</p>}
+          {ponto && !buscandoRaio && (manual === "ponto" ? (
+            <AdicionarManual nomeInicial="" ponto={ponto} onSalvar={onSalvarManual} onFechar={() => setManual(null)} />
+          ) : (
+            <Button type="button" size="sm" variant="outline" onClick={() => setManual("ponto")}>
+              O hotel não aparece? Adicionar neste ponto
+            </Button>
+          ))}
           {!!noRaio.length && (
             <>
               <p className="text-xs text-muted-foreground">
@@ -756,6 +837,24 @@ export default function Hoteis() {
     await recarregarHoteis();
   };
 
+  const salvarManual = async (h: HotelManual) => {
+    if (!user) return setAuthOpen(true);
+    const { data: existente } = await db.from("hotels").select("id").is("osm_id", null).ilike("name", h.name).maybeSingle();
+    if (existente) {
+      setAtivoId(existente.id);
+      toast.info("Esse hotel já está em Meus hotéis.");
+      return;
+    }
+    const { data, error } = await db.from("hotels").insert({
+      user_id: user.id, name: h.name, address: null, city: h.city, country: "Brasil", lat: h.lat, lon: h.lon,
+      osm_id: null, osm_type: null, official_url: h.website, official_source: h.website ? "usuario" : null,
+    }).select("id").single();
+    if (error) return toast.error("Não foi possível adicionar. Tente novamente.");
+    setAtivoId(data.id);
+    toast.success(`${h.name} adicionado.`);
+    await recarregarHoteis();
+  };
+
   const removerHotel = async (id: string) => {
     if (!confirm("Remover este hotel e os alertas dele?")) return;
     const { error } = await db.from("hotels").delete().eq("id", id);
@@ -818,7 +917,7 @@ export default function Hoteis() {
           </div>
         ) : (
           <>
-            <EscolherHotel onSalvar={salvarHotel} />
+            <EscolherHotel onSalvar={salvarHotel} onSalvarManual={salvarManual} />
 
             <Secao titulo={`Meus hotéis (${hoteis.length})`}>
               {!hoteis.length ? (

@@ -1,5 +1,6 @@
 // Busca de hotéis 100% gratuita, executada no NAVEGADOR:
-// - Nominatim (OpenStreetMap) para autocomplete pelo nome (máx. 1 req/s).
+// - Photon (komoot, OpenStreetMap, tolerante a erros) + Nominatim para o nome (Nominatim máx. 1 req/s).
+// - Se o nome não aparece, procura o lugar (praia/bairro) e lista hospedagens com nome parecido ao redor.
 // - Overpass para hotéis dentro de um raio (o servidor Supabase é bloqueado pelo Overpass,
 //   por isso esta chamada fica no navegador), com fallback de endpoints e, por último, Nominatim.
 
@@ -126,10 +127,7 @@ function nominatimParaHotel(it: NominatimItem): OsmHotel | null {
   };
 }
 
-/** Autocomplete pelo nome (use com debounce de 600 ms no componente). */
-export async function buscarHotelPorNome(q: string, signal?: AbortSignal): Promise<OsmHotel[]> {
-  const termo = q.trim();
-  if (termo.length < 3) return [];
+async function nominatimBuscar(termo: string, signal?: AbortSignal): Promise<OsmHotel[]> {
   await esperarVezNominatim();
   if (signal?.aborted) return [];
   const url =
@@ -139,6 +137,191 @@ export async function buscarHotelPorNome(q: string, signal?: AbortSignal): Promi
   if (!r.ok) throw new Error(`Nominatim respondeu ${r.status}`);
   const dados = (await r.json()) as NominatimItem[];
   return dados.map(nominatimParaHotel).filter((h): h is OsmHotel => !!h);
+}
+
+/** Autocomplete simples pelo nome (só Nominatim). Prefira buscarHotelInteligente na tela. */
+export async function buscarHotelPorNome(q: string, signal?: AbortSignal): Promise<OsmHotel[]> {
+  const termo = q.trim();
+  if (termo.length < 3) return [];
+  return nominatimBuscar(termo, signal);
+}
+
+// ---------- Busca inteligente (Photon + Nominatim + região via Overpass) ----------
+
+const PHOTON = "https://photon.komoot.io/api/";
+
+// Palavras que atrapalham a busca exata (o OSM costuma ter só "Valentina", sem "Hotel"/"Praia").
+const PALAVRAS_GENERICAS = new Set([
+  "hotel", "hoteis", "pousada", "pousadas", "hostel", "albergue", "resort", "flat", "motel", "inn", "suites", "suite",
+  "praia", "beach", "de", "da", "do", "das", "dos", "na", "no", "em", "e", "the", "sp", "rj", "litoral", "norte", "sul",
+]);
+
+/** Minúsculas, sem acento, sem pontuação. */
+export function semAcento(s: string): string {
+  return s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+}
+
+/** Palavras que realmente identificam o hotel/lugar (sem genéricas, mínimo 3 letras). */
+export function palavrasChave(q: string): string[] {
+  return semAcento(q).split(" ").filter((p) => p.length >= 3 && !PALAVRAS_GENERICAS.has(p));
+}
+
+const ACENTOS: Record<string, string> = { a: "[aáàâã]", e: "[eéê]", i: "[ií]", o: "[oóôõ]", u: "[uúü]", c: "[cç]" };
+/** Regex do Overpass que ignora acentos, ex.: "barequecaba" -> "bareq[uúü][eéê][cç]aba". */
+export function regexSemAcento(palavra: string): string {
+  return semAcento(palavra).split("").map((ch) => ACENTOS[ch] ?? ch).join("");
+}
+
+const TIPOS_HOSPEDAGEM = new Set([...HOTEL_TYPES, "chalet", "camp_site", "hospedagem"]);
+const ehHospedagem = (h: OsmHotel) => !!h.kind && TIPOS_HOSPEDAGEM.has(h.kind);
+
+interface PhotonFeature {
+  geometry: { coordinates: [number, number] };
+  properties: Record<string, string | number | undefined>;
+}
+
+async function photonBuscar(termo: string, signal?: AbortSignal, soHospedagem = false): Promise<OsmHotel[]> {
+  const filtro = soHospedagem ? "&osm_tag=tourism" : "";
+  const r = await fetch(`${PHOTON}?q=${encodeURIComponent(termo)}&limit=10${filtro}`, { signal });
+  if (!r.ok) throw new Error(`Photon respondeu ${r.status}`);
+  const j = (await r.json()) as { features?: PhotonFeature[] };
+  return (j.features || [])
+    .map((f): OsmHotel | null => {
+      const p = f.properties;
+      const tipo = String(p.osm_type || "").toUpperCase();
+      const osm_type: OsmType | null = tipo === "N" ? "node" : tipo === "W" ? "way" : tipo === "R" ? "relation" : null;
+      if (!osm_type || !p.osm_id || !p.name) return null;
+      const cidade = (p.city || p.town || p.village || p.county || null) as string | null;
+      const rua = [p.street, p.housenumber].filter(Boolean).join(", ");
+      return {
+        osm_type,
+        osm_id: Number(p.osm_id),
+        name: String(p.name),
+        lat: f.geometry.coordinates[1],
+        lon: f.geometry.coordinates[0],
+        address: [rua, p.district || p.locality, cidade].filter(Boolean).join(" – ") || null,
+        city: cidade,
+        country: (p.country as string) || null,
+        website: null,
+        kind: p.osm_key === "tourism" ? String(p.osm_value) : String(p.osm_value || p.osm_key || ""),
+      };
+    })
+    .filter((h): h is OsmHotel => !!h);
+}
+
+/** Acha o centro de um lugar (praia, bairro, cidade) pelo Photon. */
+async function localizarLugar(termo: string, signal?: AbortSignal): Promise<{ lat: number; lon: number; nome: string } | null> {
+  const r = await fetch(`${PHOTON}?q=${encodeURIComponent(termo)}&limit=1`, { signal });
+  if (!r.ok) return null;
+  const j = (await r.json()) as { features?: PhotonFeature[] };
+  const f = j.features?.[0];
+  if (!f) return null;
+  return { lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], nome: String(f.properties.name || termo) };
+}
+
+/** Hospedagens num raio (até 5 km) cujo nome contém alguma das palavras (sem acento). */
+async function overpassPorNome(lat: number, lon: number, raio: number, palavras: string[], signal?: AbortSignal): Promise<OsmHotel[]> {
+  const filtroNome = palavras.length ? `[name~"${palavras.map(regexSemAcento).join("|")}",i]` : "";
+  const query =
+    `[out:json][timeout:25];` +
+    `nwr(around:${raio},${lat.toFixed(6)},${lon.toFixed(6)})[tourism~"^(${HOTEL_TYPES.join("|")})$"]${filtroNome};` +
+    `out center tags 60;`;
+  for (const ep of OVERPASS_ENDPOINTS) {
+    if (signal?.aborted) return [];
+    try {
+      const els = await overpassPost(ep, query);
+      return els
+        .map((e): OsmHotel | null => {
+          const p = e.center || (e.lat !== undefined && e.lon !== undefined ? { lat: e.lat, lon: e.lon } : null);
+          const tags = e.tags || {};
+          if (!p || !tags.name) return null;
+          return {
+            osm_type: e.type, osm_id: e.id, name: tags.name, lat: p.lat, lon: p.lon,
+            address: enderecoDasTags(tags), city: tags["addr:city"] || null, country: tags["addr:country"] || null,
+            website: siteDasTags(tags), kind: tags.tourism || null, distance: distanciaMetros(lat, lon, p.lat, p.lon),
+          };
+        })
+        .filter((h): h is OsmHotel => !!h)
+        .sort((a, b) => (a.distance ?? 0) - (b.distance ?? 0));
+    } catch {
+      /* tenta o próximo servidor */
+    }
+  }
+  return [];
+}
+
+/** Pontua o quanto o nome do resultado bate com o que a pessoa digitou (0 a 1). */
+export function semelhanca(digitado: string, nome: string): number {
+  const alvo = palavrasChave(digitado);
+  if (!alvo.length) return 0;
+  const n = semAcento(nome);
+  const acertos = alvo.filter((p) => n.includes(p) || n.split(" ").some((w) => w.length >= 4 && (w.startsWith(p) || p.startsWith(w)))).length;
+  return acertos / alvo.length;
+}
+
+const chave = (h: OsmHotel) => `${h.osm_type}/${h.osm_id}`;
+
+export interface ResultadoBusca {
+  hoteis: OsmHotel[];
+  /** Quando o nome não foi achado direto: lugar usado na busca por região (ex.: "Barequeçaba"). */
+  regiao: string | null;
+  /** true se algum resultado é hospedagem com nome parecido com o digitado. */
+  achou: boolean;
+}
+
+/**
+ * Busca tolerante, toda gratuita e no navegador:
+ * 1) Photon (só hospedagens) + Photon geral + Nominatim, com e sem palavras genéricas;
+ * 2) se não achar hospedagem com nome parecido: localiza o lugar (as últimas palavras, ex. "Barequeçaba")
+ *    e procura no Overpass hospedagens em até 5 km cujo nome contém as primeiras palavras (ex. "Valentina");
+ * 3) se ainda assim nada: lista as hospedagens do lugar (até 3 km) para a pessoa escolher.
+ */
+export async function buscarHotelInteligente(q: string, signal?: AbortSignal): Promise<ResultadoBusca> {
+  const termo = q.trim();
+  const chaves = palavrasChave(termo);
+  if (termo.length < 3) return { hoteis: [], regiao: null, achou: false };
+  const enxuto = chaves.join(" ");
+
+  const tentativas = await Promise.allSettled([
+    photonBuscar(termo, signal, true),
+    photonBuscar(termo, signal),
+    enxuto && enxuto !== semAcento(termo) ? photonBuscar(enxuto, signal, true) : Promise.resolve([]),
+    nominatimBuscar(termo, signal),
+  ]);
+  if (signal?.aborted) return { hoteis: [], regiao: null, achou: false };
+
+  const mapa = new Map<string, OsmHotel>();
+  for (const t of tentativas) if (t.status === "fulfilled") for (const h of t.value) if (!mapa.has(chave(h))) mapa.set(chave(h), h);
+  const ordenar = (lista: OsmHotel[]) =>
+    lista.sort((a, b) => Number(ehHospedagem(b)) - Number(ehHospedagem(a)) || semelhanca(termo, b.name) - semelhanca(termo, a.name));
+  const diretos = ordenar([...mapa.values()]).slice(0, 10);
+  const bons = diretos.filter((h) => ehHospedagem(h) && semelhanca(termo, h.name) >= 0.5);
+  if (bons.length || chaves.length < 2) return { hoteis: diretos, regiao: null, achou: bons.length > 0 };
+
+  // Região: tenta "nome = primeiras palavras" + "lugar = resto", do lugar mais específico ao mais amplo.
+  for (let k = 1; k < chaves.length; k++) {
+    if (signal?.aborted) break;
+    const nome = chaves.slice(0, k);
+    const lugarTxt = chaves.slice(k).join(" ");
+    const lugar = await localizarLugar(lugarTxt, signal).catch(() => null);
+    if (!lugar) continue;
+    const porNome = await overpassPorNome(lugar.lat, lugar.lon, 5000, nome, signal);
+    if (porNome.length) return { hoteis: porNome.slice(0, 15), regiao: lugar.nome, achou: true };
+    const todos = await overpassPorNome(lugar.lat, lugar.lon, 3000, [], signal);
+    if (todos.length) return { hoteis: todos.slice(0, 30), regiao: lugar.nome, achou: false };
+  }
+  return { hoteis: diretos, regiao: null, achou: false };
+}
+
+/** Coordenadas aproximadas de um lugar digitado (para hotel adicionado manualmente). */
+export async function coordenadasDoLugar(termo: string): Promise<{ lat: number; lon: number } | null> {
+  if (termo.trim().length < 3) return null;
+  try {
+    const l = await localizarLugar(termo.trim());
+    return l ? { lat: l.lat, lon: l.lon } : null;
+  } catch {
+    return null;
+  }
 }
 
 // ---------- Overpass (raio) ----------

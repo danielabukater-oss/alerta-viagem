@@ -3,8 +3,12 @@ import assert from "node:assert/strict";
 import {
   RAIO_MAXIMO,
   buscarHoteisNoRaio,
+  buscarHotelInteligente,
   buscarHotelPorNome,
   distanciaMetros,
+  palavrasChave,
+  regexSemAcento,
+  semelhanca,
   extrairTripadvisorKey,
   formatarDistancia,
   linkGoogleMaps,
@@ -87,14 +91,33 @@ test("busca no raio limita a 300 m, ordena por distância e usa o próximo servi
   assert.deepEqual(r.hoteis.map((h) => h.name), ["Hospedagem sem nome", "Longe"]);
 });
 
-test("trava: hotéis ficam ocultos no site publicado e visíveis na prévia", () => {
-  const comHost = (hostname: string, search = "") => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (globalThis as any).window = { location: { hostname, search } };
-    return hoteisVisiveis();
-  };
-  assert.equal(comHost("alerta-viagem.lovable.app"), false);
-  assert.equal(comHost("id-preview--abc.lovable.app"), true);
-  assert.equal(comHost("localhost"), true);
-  assert.equal(comHost("alerta-viagem.lovable.app", "?preview=hoteis"), true);
+test("trava: com HOTEIS_LIBERADO = true os hotéis aparecem também no site publicado", () => {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (globalThis as any).window = { location: { hostname: "alerta-viagem.lovable.app", search: "" } };
+  assert.equal(hoteisVisiveis(), true);
+});
+
+test("palavras-chave ignoram acentos e termos genéricos", () => {
+  assert.deepEqual(palavrasChave("Valentina Hotel na Praia de Barequeçaba"), ["valentina", "barequecaba"]);
+  assert.equal(regexSemAcento("bare"), "b[aáàâã]r[eéê]");
+  assert.ok(semelhanca("Pris Hotel Barequeçaba", "Pris Hotel") >= 0.5);
+  assert.equal(semelhanca("Valentina", "Pousada Estrela"), 0);
+});
+
+test("busca inteligente: sem o nome direto, acha pela região (Barequeçaba) no Overpass", async () => {
+  const overpass: string[] = [];
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    const u = String(url);
+    if (u.includes("photon") && u.includes("q=barequecaba")) {
+      return new Response(JSON.stringify({ features: [{ geometry: { coordinates: [-45.436, -23.822] }, properties: { name: "Barequeçaba", osm_type: "N", osm_id: 9, osm_key: "place", osm_value: "suburb" } }] }));
+    }
+    if (u.includes("photon") || u.includes("nominatim")) return new Response(u.includes("photon") ? JSON.stringify({ features: [] }) : "[]");
+    overpass.push(decodeURIComponent(String(init?.body)));
+    return new Response(JSON.stringify({ elements: [{ type: "node", id: 77, lat: -23.823, lon: -45.435, tags: { tourism: "hotel", name: "Valentina Hotel" } }] }));
+  }) as typeof fetch;
+  const r = await buscarHotelInteligente("Valentina Hotel Barequeçaba");
+  assert.equal(r.achou, true);
+  assert.equal(r.regiao, "Barequeçaba");
+  assert.deepEqual(r.hoteis.map((h) => h.name), ["Valentina Hotel"]);
+  assert.ok(overpass[0].includes("around:5000") && overpass[0].includes("v[aáàâã]l[eéê]nt[ií]n[aáàâã]"));
 });
