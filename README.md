@@ -1,73 +1,139 @@
-# Welcome to your Lovable project
+# alerta-viagem
 
-## Project info
+Prompt para Lovable AI — “Monitor Inteligente de Preços de Passagens com Alertas por E-mail”
 
-**URL**: https://lovable.dev/projects/ec694bf1-2dc1-432f-b322-32584ca27182
+Objetivo
+Criar uma página web moderna, fácil e intuitiva, onde o usuário define rota (De/Para), período (datas ou intervalo flexível) e preço-alvo.
+O sistema deve monitorar automaticamente os preços de passagens em fontes confiáveis e enviar e-mails quando a tarifa atingir o valor definido.
 
-## How can I edit this code?
+✈️ Funcionalidades Principais
 
-There are several ways of editing your application.
+Formulário Simples e Intuitivo
 
-**Use Lovable**
+Campos:
 
-Simply visit the [Lovable Project](https://lovable.dev/projects/ec694bf1-2dc1-432f-b322-32584ca27182) and start prompting.
+Origem (IATA) e Destino (autocomplete com nomes de cidades/aeroportos);
 
-Changes made via Lovable will be committed automatically to this repo.
+Período: data única ou intervalo (com opção de flexibilidade ±3 ou ±7 dias);
 
-**Use your preferred IDE**
+Preço-alvo (em reais);
 
-If you want to work locally using your own IDE, you can clone this repo and push changes. Pushed changes will also be reflected in Lovable.
+Preferências opcionais:
 
-The only requirement is having Node.js & npm installed - [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating)
+Máximo de escalas;
 
-Follow these steps:
+Bagagem despachada incluída;
+
+Duração máxima (em minutos);
+
+Companhia aérea específica;
+
+Campo para E-mail (para envio dos alertas);
+
+Frequência de monitoramento (30 min, 1h, 2h, 6h).
+
+Design intuitivo: campos claros, textos de ajuda, ícones explicativos e feedback visual imediato (ex: “alerta criado com sucesso!”).
+
+Painel de Alertas (fácil de usar)
+
+Mostrar todos os alertas ativos, com:
+
+Rota, preço-alvo, status (ativo/pausado);
+
+Último preço encontrado;
+
+Data e hora da próxima verificação.
+
+Ações simples e rápidas:
+
+Ativar/Pausar com um clique;
+
+Editar ou excluir alertas diretamente na lista;
+
+Exibir mini histórico de preços (gráfico pequeno com variação).
+
+Monitoramento Automático
+
+Verifica os preços em múltiplas APIs confiáveis, como:
+
+Amadeus, Kiwi Tequila, Skyscanner Flights API (ou similares);
+
+LATAM, Azul e GOL (quando houver API oficial);
+
+Google Flights apenas via deeplink de busca, sem scraping.
+
+Cache com Redis (TTL 2–5 minutos) para evitar excesso de requisições.
+
+Envio de Alertas por E-mail
+
+Enviar e-mail sempre que o menor preço encontrado ≤ preço-alvo.
+
+Assunto do e-mail:
+“💸 Alerta: GRU → MIA por R$ 3.199 (atingiu seu preço-alvo)”
+
+Corpo do e-mail:
+
+Informações do voo (companhia, datas, bagagem, escalas, duração);
+
+Botão “Ver oferta” com deeplink direto para compra;
+
+Mensagem explicativa (“preço caiu abaixo do seu limite definido”);
+
+Aviso: “Preços sujeitos a alteração”.
+
+Lógica de Monitoramento
+
+Verifica alertas ativos conforme a frequência definida;
+
+Se o preço encontrado for igual ou menor que o alvo → envia e-mail;
+
+Cooldown automático (mínimo 6h) para evitar e-mails duplicados;
+
+Armazena o último preço notificado e timestamp.
+
+🧩 Arquitetura Técnica
+
+Front-end:
+
+Next.js (App Router) + Tailwind CSS;
+
+Interface fácil, responsiva e intuitiva, com design limpo e botões claros;
+
+Suporte a dark mode e acessibilidade (WCAG AA).
+
+Back-end:
+
+Node.js (NestJS ou Fastify);
+
+Banco de dados PostgreSQL (Prisma ORM);
+
+Redis para cache e filas;
+
+BullMQ para agendamento dos alertas;
+
+E-mail provider (SendGrid, SES, Resend, etc.).
+
+📊 Exemplo de Estrutura de Dados
+
+This project was built with [Lovable](https://lovable.dev).
+
+**Live app**: https://alerta-viagem.lovable.app
+
+## Build with Lovable
+
+Continue developing this project in the [Lovable editor](https://lovable.dev/projects/ec694bf1-2dc1-432f-b322-32584ca27182).
+
+- **Ship faster**: describe what you want to build and Lovable handles the code.
+- **Stay in sync**: every change made in Lovable is committed straight to this repository.
+- **Full ownership**: this code is yours. Push to `main` on GitHub and your changes sync back into Lovable, ready for your next prompt.
+
+## Development
+
+Prefer working locally? You need Node.js and npm — [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating).
 
 ```sh
-# Step 1: Clone the repository using the project's Git URL.
-git clone <YOUR_GIT_URL>
-
-# Step 2: Navigate to the project directory.
-cd <YOUR_PROJECT_NAME>
-
-# Step 3: Install the necessary dependencies.
+git clone <this-repository-url>
+cd <repository-name>
 npm i
-
-# Step 4: Start the development server with auto-reloading and an instant preview.
 npm run dev
 ```
-
-**Edit a file directly in GitHub**
-
-- Navigate to the desired file(s).
-- Click the "Edit" button (pencil icon) at the top right of the file view.
-- Make your changes and commit the changes.
-
-**Use GitHub Codespaces**
-
-- Navigate to the main page of your repository.
-- Click on the "Code" button (green button) near the top right.
-- Select the "Codespaces" tab.
-- Click on "New codespace" to launch a new Codespace environment.
-- Edit files directly within the Codespace and commit and push your changes once you're done.
-
-## What technologies are used for this project?
-
-This project is built with:
-
-- Vite
-- TypeScript
-- React
-- shadcn-ui
-- Tailwind CSS
-
-## How can I deploy this project?
-
-Simply open [Lovable](https://lovable.dev/projects/ec694bf1-2dc1-432f-b322-32584ca27182) and click on Share -> Publish.
-
-## Can I connect a custom domain to my Lovable project?
-
-Yes, you can!
-
-To connect a domain, navigate to Project > Settings > Domains and click Connect Domain.
-
-Read more here: [Setting up a custom domain](https://docs.lovable.dev/features/custom-domain#custom-domain)
