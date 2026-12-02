@@ -1,5 +1,5 @@
 import { Link, useLocation } from "react-router-dom";
-import { BedDouble, LogIn, LogOut, Plane, ShieldCheck, User } from "lucide-react";
+import { BedDouble, LogIn, LogOut, Plane, ShieldCheck, Ship, User } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/useAuth";
 import { hoteisVisiveis } from "@/lib/features";
@@ -7,8 +7,8 @@ import { isAdminEmail } from "@/lib/admin";
 
 type Props = { onLogin: () => void; onProfile: () => void };
 
-/** Cabeçalho compartilhado. Abaixo dele, botões grandes para trocar entre Passagens e Hotéis
- *  (só aparecem se hoteisVisiveis(); sem eles, o visual é o cabeçalho original das passagens). */
+/** Cabeçalho compartilhado. Abaixo dele, botões grandes para trocar entre Passagens, Hotéis
+ *  (só se hoteisVisiveis()) e Cruzeiros. */
 const SiteHeader = ({ onLogin, onProfile }: Props) => {
   const { user, signOut } = useAuth();
   const { pathname } = useLocation();
@@ -48,14 +48,13 @@ const SiteHeader = ({ onLogin, onProfile }: Props) => {
           <Button size="sm" onClick={onLogin}><LogIn className="w-4 h-4 mr-1" aria-hidden />Entrar</Button>
         )}
       </header>
-      {hoteis && (
-        <nav className="mx-auto w-full max-w-3xl px-3 sm:px-4 pb-3" aria-label="Trocar de seção">
-          <div className="flex gap-1 rounded-lg bg-muted p-1">
-            {tab("/", "Passagens", Plane)}
-            {tab("/hoteis", "Hotéis", BedDouble)}
-          </div>
-        </nav>
-      )}
+      <nav className="mx-auto w-full max-w-3xl px-3 sm:px-4 pb-3" aria-label="Trocar de seção">
+        <div className="flex gap-1 rounded-lg bg-muted p-1">
+          {tab("/", "Passagens", Plane)}
+          {hoteis && tab("/hoteis", "Hotéis", BedDouble)}
+          {tab("/cruzeiros", "Cruzeiros", Ship)}
+        </div>
+      </nav>
     </>
   );
 };

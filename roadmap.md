@@ -10,6 +10,12 @@
 - [x] Integrar links, cartões e preços por companhia no painel.
 - [x] Atualizar textos e conferir layout e compilação.
 
+# Cruzeiros (/cruzeiros)
+- [x] Tabelas (navios, saídas, preços, monitorados) com RLS; carga inicial: 8 navios, 269 saídas/escalas, 195 preços com fonte.
+- [x] Página: temporada (chega/vai embora), busca Brasil+mundo, filtros rápidos, passageiros/cabines, BUSCAR AGORA, links verificados, monitorar, agrupar/lista.
+- [x] Testes (tests/cruzeiros.test.ts) e verificação no celular (390 px) sem rolagem lateral.
+- [ ] Robô semanal: atualizar calendário/preços e marcar alvos atingidos.
+
 # Gerência (/gerencia)
 - [x] Página só para daniel.abukater@gmail.com: usuários, último acesso, alertas, acessos recentes, excluir, bloquear, enviar nova senha, bloquear e-mail/telefone.
 - [x] docs/sql/gerencia_admin.sql aplicado no banco em 01/12/2026 (aprovado pelo Daniel); testado com login simulado.

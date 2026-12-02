@@ -1,0 +1,370 @@
+// Cruzeiros: tipos, filtros, rótulos e links de busca (100% gratuitos).
+// Regras: nunca inventar preço/itinerário; preço sempre com fonte, moeda, data e base de cálculo.
+// Links: só usamos parâmetros de URL vistos nos sites (docs/cruzeiros/cruzeiros_links.json);
+// quando não verificados, vai a página base da companhia + busca no Google, marcados como "busca".
+
+export interface Navio {
+  id: string;
+  line: string;
+  ship: string;
+  season_start: string | null;
+  season_end: string | null;
+  first_brazil_port: string | null;
+  home_ports: string[];
+  price_from: number | null;
+  price_currency: string | null;
+  price_note: string | null;
+  price_source_url: string | null;
+  notes: string | null;
+  source_url: string | null;
+  updated_at: string;
+}
+
+export type Tipo = "temporada" | "reposicionamento" | "internacional" | "escala";
+export type PapelBrasil = "embarque_desembarque" | "embarque" | "desembarque" | "escala" | null;
+
+export interface Preco {
+  id: string;
+  sailing_id: string | null;
+  price: number;
+  currency: string;
+  basis: string;
+  source: string;
+  source_url: string | null;
+  observed_at: string;
+}
+
+export interface Saida {
+  id: string;
+  sailing_key: string;
+  line: string;
+  ship: string;
+  embark_port: string;
+  embark_country: string | null;
+  embark_date: string;
+  disembark_port: string | null;
+  disembark_country: string | null;
+  disembark_date: string | null;
+  nights: number | null;
+  itinerary: string[];
+  kind: Tipo;
+  brazil_role: PapelBrasil;
+  region: string;
+  official_url: string | null;
+  source_url: string;
+  notes: string | null;
+  updated_at: string;
+}
+
+export const REGIOES = [
+  { id: "brasil", nome: "Brasil" },
+  { id: "america_do_sul", nome: "América do Sul" },
+  { id: "caribe", nome: "Caribe e Bahamas" },
+  { id: "eua_canada", nome: "EUA, Canadá e Alasca" },
+  { id: "mediterraneo", nome: "Europa e Mediterrâneo" },
+  { id: "norte_europa", nome: "Norte da Europa, Báltico e fiordes" },
+  { id: "asia", nome: "Ásia" },
+  { id: "oriente_medio", nome: "Oriente Médio" },
+  { id: "oceania", nome: "Oceania" },
+  { id: "africa", nome: "África" },
+  { id: "mundo", nome: "Mundo todo" },
+] as const;
+export type RegiaoId = (typeof REGIOES)[number]["id"];
+
+export const PORTOS_BRASIL = ["Santos", "Rio de Janeiro", "Itajaí", "Balneário Camboriú", "Salvador", "Maceió", "Recife", "Fortaleza", "Ilhabela", "Búzios", "Ilha Grande", "Porto Belo", "Ilhéus", "Cabo Frio", "Angra dos Reis", "Paranaguá"];
+
+export const ROTULO_PAPEL: Record<Exclude<PapelBrasil, null>, string> = {
+  embarque_desembarque: "Embarque e desembarque no Brasil",
+  embarque: "Embarca no Brasil, termina no exterior",
+  desembarque: "Chegando ao Brasil (embarca no exterior)",
+  escala: "Escala no Brasil",
+};
+
+export const ROTULO_TIPO: Record<Tipo, string> = {
+  temporada: "Temporada",
+  reposicionamento: "Reposicionamento",
+  internacional: "Internacional",
+  escala: "Escala",
+};
+
+export type FiltroRapido = "todos" | "saidas_brasil" | "chegadas_brasil" | "internacionais" | "reposicionamento" | "ida_volta" | "portos_diferentes";
+export const FILTROS_RAPIDOS: { id: FiltroRapido; nome: string }[] = [
+  { id: "todos", nome: "Todos" },
+  { id: "saidas_brasil", nome: "Saídas do Brasil" },
+  { id: "chegadas_brasil", nome: "Chegando ao Brasil" },
+  { id: "internacionais", nome: "Internacionais" },
+  { id: "reposicionamento", nome: "Reposicionamento" },
+  { id: "ida_volta", nome: "Ida e volta" },
+  { id: "portos_diferentes", nome: "Portos diferentes" },
+];
+
+export interface FiltrosBusca {
+  regiao: RegiaoId;
+  porto: string;          // embarque (texto livre, qualquer porto do mundo)
+  destino: string;        // escala/destino desejado (texto livre)
+  excluir: string;        // escala a evitar
+  de: string;             // AAAA-MM-DD
+  ate: string;
+  noitesMin: number | null;
+  noitesMax: number | null;
+  companhia: string;
+  navio: string;
+  rapido: FiltroRapido;
+}
+
+export const FILTROS_PADRAO: FiltrosBusca = {
+  regiao: "brasil", porto: "", destino: "", excluir: "", de: "", ate: "", noitesMin: null, noitesMax: null, companhia: "", navio: "", rapido: "todos",
+};
+
+/** Minúsculas sem acento, para comparar nomes de portos/navios. */
+export function norm(s: string | null | undefined): string {
+  return (s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
+}
+const contem = (a: string | null | undefined, b: string) => !b || norm(a).includes(norm(b));
+
+export const ehBrasil = (pais: string | null | undefined) => norm(pais) === "brasil";
+
+/** Aplica os filtros às saídas cadastradas (calendário). Escalas só aparecem quando pedidas. */
+export function filtrarSaidas(saidas: Saida[], f: FiltrosBusca, hoje: string): Saida[] {
+  return saidas
+    .filter((s) => s.embark_date >= hoje) // só embarques/escalas futuros (dá para reservar ou ver o navio)
+    .filter((s) => {
+      if (f.regiao !== "mundo") {
+        if (f.regiao === "brasil" && !s.brazil_role) return false;
+        if (f.regiao === "america_do_sul" && !(s.region === "brasil" || s.region === "america_do_sul")) return false;
+        if (!["brasil", "america_do_sul"].includes(f.regiao) && s.region !== f.regiao) return false;
+      }
+      if (f.porto && !contem(s.embark_port, f.porto)) return false;
+      if (f.destino && !(contem(s.disembark_port, f.destino) || s.itinerary.some((p) => contem(p, f.destino)))) return false;
+      if (f.excluir && s.itinerary.some((p) => norm(p).includes(norm(f.excluir)))) return false;
+      if (f.de && s.embark_date < f.de) return false;
+      if (f.ate && s.embark_date > f.ate) return false;
+      if (f.noitesMin && (s.nights ?? 0) < f.noitesMin) return false;
+      if (f.noitesMax && (s.nights ?? 999) > f.noitesMax) return false;
+      if (f.companhia && !contem(s.line, f.companhia)) return false;
+      if (f.navio && !contem(s.ship, f.navio)) return false;
+      switch (f.rapido) {
+        case "saidas_brasil": return ehBrasil(s.embark_country) && s.kind !== "escala";
+        case "chegadas_brasil": return s.brazil_role === "desembarque" || (s.kind === "reposicionamento" && ehBrasil(s.disembark_country));
+        case "internacionais": return s.kind === "internacional" || s.kind === "reposicionamento" || (!!s.disembark_country && !ehBrasil(s.disembark_country)) || (!!s.embark_country && !ehBrasil(s.embark_country));
+        case "reposicionamento": return s.kind === "reposicionamento";
+        case "ida_volta": return s.kind !== "escala" && !!s.disembark_port && norm(s.disembark_port) === norm(s.embark_port);
+        case "portos_diferentes": return s.kind !== "escala" && !!s.disembark_port && norm(s.disembark_port) !== norm(s.embark_port);
+        default: return true;
+      }
+    })
+    .sort((a, b) => a.embark_date.localeCompare(b.embark_date) || a.ship.localeCompare(b.ship));
+}
+
+/** Agrupa por mês de embarque ("2027-01") mantendo a ordem. */
+export function agruparPorMes<T extends { embark_date: string }>(itens: T[]): { mes: string; itens: T[] }[] {
+  const mapa = new Map<string, T[]>();
+  for (const i of itens) {
+    const k = i.embark_date.slice(0, 7);
+    if (!mapa.has(k)) mapa.set(k, []);
+    mapa.get(k)!.push(i);
+  }
+  return [...mapa.entries()].map(([mes, lista]) => ({ mes, itens: lista }));
+}
+
+const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+export const nomeMes = (aaaamm: string) => `${MESES[Number(aaaamm.slice(5, 7)) - 1]} de ${aaaamm.slice(0, 4)}`;
+export const nomeMesTitulo = (aaaamm: string) => { const t = nomeMes(aaaamm); return t.charAt(0).toUpperCase() + t.slice(1); };
+export const fmtData = (d: string | null | undefined) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : "—");
+
+export function fmtPreco(v: number, moeda: string): string {
+  try {
+    return new Intl.NumberFormat("pt-BR", { style: "currency", currency: moeda, maximumFractionDigits: 0 }).format(v);
+  } catch {
+    return `${moeda} ${Math.round(v)}`;
+  }
+}
+
+/** Último preço observado por saída (mais recente). */
+export function ultimoPreco(precos: Preco[], sailingId: string): Preco | null {
+  return precos.filter((p) => p.sailing_id === sailingId).sort((a, b) => b.observed_at.localeCompare(a.observed_at))[0] ?? null;
+}
+
+/** Resumo do histórico (mesma moeda do último preço). */
+export function resumoHistorico(precos: Preco[], sailingId: string) {
+  const ult = ultimoPreco(precos, sailingId);
+  if (!ult) return null;
+  const lista = precos.filter((p) => p.sailing_id === sailingId && p.currency === ult.currency).sort((a, b) => a.observed_at.localeCompare(b.observed_at));
+  const vals = lista.map((p) => p.price);
+  return {
+    atual: ult,
+    n: vals.length,
+    min: Math.min(...vals),
+    max: Math.max(...vals),
+    media: vals.reduce((s, v) => s + v, 0) / vals.length,
+    variacao: vals.length > 1 ? ((vals[vals.length - 1] - vals[0]) / vals[0]) * 100 : null,
+    serie: lista,
+  };
+}
+
+/**
+ * Compara o preço observado com o alvo. O preço das fontes é "a partir de, por pessoa em cabine dupla":
+ * só comparamos com alvo por pessoa; para alvo por cabine/total, estimamos multiplicando e avisamos.
+ */
+export function compararAlvo(preco: Preco | null, alvo: number | null, base: "pessoa" | "cabine" | "total", moedaAlvo: string, pax: number, cabines: number) {
+  if (!preco || !alvo) return null;
+  if (preco.currency !== moedaAlvo) return { comparavel: false as const, motivo: `preço em ${preco.currency}, alvo em ${moedaAlvo}` };
+  const valor = base === "pessoa" ? preco.price : base === "cabine" ? preco.price * Math.min(2, Math.max(1, Math.round(pax / cabines))) : preco.price * pax;
+  const dif = valor - alvo;
+  return { comparavel: true as const, valor, estimado: base !== "pessoa", atingido: dif <= 0, diferenca: dif, pct: (dif / alvo) * 100 };
+}
+
+// ---------------- Links de busca ----------------
+
+export interface LinkBusca {
+  fonte: string;
+  url: string;
+  /** "filtrado" = parâmetros de URL vistos no site; "pagina" = só a página de busca; "google" = busca na web. */
+  tipo: "filtrado" | "pagina" | "google";
+}
+
+const ddmmyyyy = (d: string, sep: string) => `${d.slice(8, 10)}${sep}${d.slice(5, 7)}${sep}${d.slice(0, 4)}`;
+const q = encodeURIComponent;
+
+const NCL_REGIAO: Partial<Record<RegiaoId, string>> = { america_do_sul: "SOUTH_AMERICA", brasil: "SOUTH_AMERICA", caribe: "CARIBBEAN", eua_canada: "ALASKA", mediterraneo: "MEDITERRANEAN", norte_europa: "NORTHERN_EUROPE" };
+const CELEBRITY_REGIAO: Partial<Record<RegiaoId, string>> = { caribe: "BAHAM,CARIB", mediterraneo: "EUROP", norte_europa: "EUROP", eua_canada: "ALCAN" };
+const HAL_REGIAO: Partial<Record<RegiaoId, string>> = { eua_canada: "A", mediterraneo: "E", norte_europa: "E" };
+const PAGINAS: { fonte: string; url: string; site: string }[] = [
+  { fonte: "Costa Cruzeiros", url: "https://www.costacruzeiros.com/", site: "costacruzeiros.com" },
+  { fonte: "CVC Cruzeiros", url: "https://www.cvc.com.br/cruzeiros", site: "cvc.com.br" },
+  { fonte: "Princess", url: "https://www.princess.com/cruise-search/", site: "princess.com" },
+  { fonte: "CruiseMapper (agenda de portos)", url: "https://www.cruisemapper.com/cruise-search", site: "cruisemapper.com" },
+  { fonte: "Vacations To Go", url: "https://www.vacationstogo.com/index.cfm", site: "vacationstogo.com" },
+];
+
+/** Monta os links de busca para os filtros (qualquer porto/região do mundo). */
+export function linksDeBusca(f: FiltrosBusca, pax: { adultos: number; criancas: number }): LinkBusca[] {
+  const out: LinkBusca[] = [];
+  const de = f.de || "";
+  const ate = f.ate || (de ? de.slice(0, 8) + "28" : "");
+  const temDatas = !!de && !!ate;
+  const nomeRegiao = REGIOES.find((r) => r.id === f.regiao)?.nome ?? "";
+  const mesTexto = de ? nomeMes(de.slice(0, 7)) : "";
+  const termos = ["cruzeiro", f.companhia, f.navio, f.porto ? `saindo de ${f.porto}` : "", f.destino, f.porto ? "" : nomeRegiao, mesTexto, f.noitesMin ? `${f.noitesMin} noites` : ""]
+    .filter(Boolean).join(" ");
+
+  // MSC Brasil (verificado): área América do Sul + datas + passageiros.
+  if (["brasil", "america_do_sul"].includes(f.regiao) || !f.regiao || f.regiao === "mundo") {
+    const p = new URLSearchParams();
+    p.set("area", "SOA");
+    if (temDatas) {
+      p.set("departureDateFrom", ddmmyyyy(de, "/"));
+      p.set("departureDateTo", ddmmyyyy(ate, "/"));
+    }
+    p.set("passengers", `${pax.adultos}|${pax.criancas}|0|0`);
+    p.set("page", "1");
+    out.push({ fonte: "MSC Cruzeiros (Brasil)", url: `https://www.msccruzeiros.com.br/Search-Result?${p.toString()}`, tipo: "filtrado" });
+  }
+  // MSC internacional (verificado): datas e noites.
+  if (!["brasil", "america_do_sul"].includes(f.regiao)) {
+    const p = new URLSearchParams();
+    if (f.noitesMin && f.noitesMax) p.set("nights", Array.from({ length: Math.min(f.noitesMax - f.noitesMin + 1, 21) }, (_, i) => f.noitesMin! + i).join(","));
+    if (temDatas) {
+      p.set("departureDateFrom", ddmmyyyy(de, "-"));
+      p.set("departureDateTo", ddmmyyyy(ate, "-"));
+    }
+    out.push({ fonte: "MSC Cruises (mundo)", url: `https://www.msccruisesusa.com/search${p.toString() ? `?${p.toString()}` : ""}`, tipo: "filtrado" });
+  }
+  // Celebrity (verificado): destino, noites, datas.
+  {
+    const partes: string[] = [];
+    if (CELEBRITY_REGIAO[f.regiao]) partes.push(`destination:${CELEBRITY_REGIAO[f.regiao]}`);
+    if (f.noitesMin || f.noitesMax) partes.push(`nights:${f.noitesMin ?? 1}~${f.noitesMax ?? 30}`);
+    if (temDatas) partes.push(`startDate:${de}~${ate}`);
+    out.push({ fonte: "Celebrity Cruises", url: `https://www.celebritycruises.com/cruises${partes.length ? `?search=${partes.join("|")}` : ""}`, tipo: partes.length ? "filtrado" : "pagina" });
+  }
+  // Norwegian (verificado: só destino).
+  out.push({ fonte: "Norwegian Cruise Line", url: NCL_REGIAO[f.regiao] ? `https://www.ncl.com/vacations?destinations=${NCL_REGIAO[f.regiao]}` : "https://www.ncl.com/vacations", tipo: NCL_REGIAO[f.regiao] ? "filtrado" : "pagina" });
+  // Holland America (verificado): destino, duração, datas — codificação exata do site.
+  {
+    const partes: string[] = [];
+    if (HAL_REGIAO[f.regiao]) partes.push(`destinationIds:(${HAL_REGIAO[f.regiao]})`);
+    if (f.noitesMin || f.noitesMax) partes.push(`duration:%5B${f.noitesMin ?? 1}%20-%20${f.noitesMax ?? "*"}%5D`);
+    if (temDatas) partes.push(`departDate:%5B${de}T00%3A00%3A00.000Z%20TO%20${ate}T00%3A00%3A00.000Z%5D`);
+    out.push({ fonte: "Holland America", url: `https://www.hollandamerica.com/en/us/find-a-cruise${partes.length ? `?${partes.join("&")}` : ""}`, tipo: partes.length ? "filtrado" : "pagina" });
+  }
+  // Royal Caribbean (verificado: duração curta) — demais filtros não confirmados.
+  out.push({ fonte: "Royal Caribbean", url: f.noitesMax && f.noitesMax <= 5 ? "https://www.royalcaribbean.com/cruises/?durationCode_2to5=true" : "https://www.royalcaribbean.com/cruises", tipo: f.noitesMax && f.noitesMax <= 5 ? "filtrado" : "pagina" });
+  // Cruise Critic (verificado: um filtro por URL) — mês.
+  if (de) {
+    const [ano, mes] = [de.slice(0, 4), Number(de.slice(5, 7))];
+    const en = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"][mes - 1];
+    out.push({ fonte: "Cruise Critic (por mês)", url: `https://www.cruisecritic.com/find-a-cruise/month-${en}-${ano}`, tipo: "filtrado" });
+  }
+  for (const p of PAGINAS) out.push({ fonte: p.fonte, url: p.url, tipo: "pagina" });
+  // Busca na web com todos os termos (cobre qualquer companhia e porto do mundo).
+  out.push({ fonte: "Google — todos os sites", url: `https://www.google.com/search?q=${q(termos)}`, tipo: "google" });
+  if (f.porto) out.push({ fonte: `Agenda de navios em ${f.porto}`, url: `https://www.google.com/search?q=${q(`${f.porto} port cruise schedule site:cruisemapper.com`)}`, tipo: "google" });
+  for (const site of ["carnival.com", "disneycruise.disney.go.com", "cunard.com", "virginvoyages.com", "oceaniacruises.com", "vikingcruises.com", "decolar.com"]) {
+    if (f.companhia && !norm(site).includes(norm(f.companhia).split(" ")[0])) continue;
+    out.push({ fonte: `Google em ${site}`, url: `https://www.google.com/search?q=${q(`${termos} site:${site}`)}`, tipo: "google" });
+  }
+  return out;
+}
+
+/** Links para uma saída específica do calendário. */
+export function linksDaSaida(s: Saida, pax: { adultos: number; criancas: number }): LinkBusca[] {
+  const out: LinkBusca[] = [];
+  if (s.official_url) out.push({ fonte: `${s.line} — página oficial`, url: s.official_url, tipo: "pagina" });
+  const ate = s.embark_date;
+  if (norm(s.line) === "msc") {
+    const p = new URLSearchParams({ area: "SOA", departureDateFrom: ddmmyyyy(s.embark_date, "/"), departureDateTo: ddmmyyyy(ate, "/"), passengers: `${pax.adultos}|${pax.criancas}|0|0`, page: "1" });
+    out.push({ fonte: "MSC Cruzeiros (mesma data)", url: `https://www.msccruzeiros.com.br/Search-Result?${p.toString()}`, tipo: "filtrado" });
+  }
+  if (norm(s.line).startsWith("costa")) out.push({ fonte: "Costa Cruzeiros", url: "https://www.costacruzeiros.com/", tipo: "pagina" });
+  out.push({ fonte: "CVC Cruzeiros", url: "https://www.cvc.com.br/cruzeiros", tipo: "pagina" });
+  const termos = `cruzeiro ${s.ship} ${s.embark_port} ${fmtData(s.embark_date)}${s.nights ? ` ${s.nights} noites` : ""}`;
+  out.push({ fonte: "Google — preço desta saída", url: `https://www.google.com/search?q=${q(termos)}`, tipo: "google" });
+  out.push({ fonte: "Fonte da data", url: s.source_url, tipo: "pagina" });
+  return out;
+}
+
+// ---------------- Monitoramento (grupos) ----------------
+
+export interface Monitorado {
+  id: string;
+  sailing_id: string | null;
+  label: string;
+  search: Partial<FiltrosBusca>;
+  adults: number;
+  children_ages: number[];
+  cabins: number;
+  cabin_type: "qualquer" | "interna" | "externa" | "varanda" | "suite";
+  target_price: number | null;
+  target_basis: "pessoa" | "cabine" | "total";
+  currency: string;
+  trip_name: string | null;
+  status: "ativo" | "pausado" | "atingido";
+  last_price: number | null;
+  last_price_currency: string | null;
+  last_checked_at: string | null;
+  created_at: string;
+}
+
+export const SEM_GRUPO = "__sem_grupo__";
+
+/** Agrupa monitorados por viagem (trip_name); "Sem grupo" por último. */
+export function agruparPorViagem(itens: Monitorado[]): { chave: string; nome: string | null; itens: Monitorado[] }[] {
+  const mapa = new Map<string, Monitorado[]>();
+  for (const i of itens) {
+    const k = i.trip_name ?? SEM_GRUPO;
+    if (!mapa.has(k)) mapa.set(k, []);
+    mapa.get(k)!.push(i);
+  }
+  return [...mapa.entries()]
+    .map(([chave, lista]) => ({ chave, nome: chave === SEM_GRUPO ? null : chave, itens: lista }))
+    .sort((a, b) => (a.nome === null ? 1 : b.nome === null ? -1 : a.nome.localeCompare(b.nome)));
+}
+
+/** Situação da temporada de um navio em relação a hoje. */
+export function situacaoNavio(n: Navio, hoje: string): "a_caminho" | "no_brasil" | "foi_embora" | "sem_data" {
+  if (!n.season_start && !n.season_end) return "sem_data";
+  if (n.season_start && hoje < n.season_start) return "a_caminho";
+  if (n.season_end && hoje > n.season_end) return "foi_embora";
+  return "no_brasil";
+}

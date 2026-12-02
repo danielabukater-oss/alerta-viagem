@@ -1,0 +1,119 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  FILTROS_PADRAO,
+  agruparPorMes,
+  agruparPorViagem,
+  compararAlvo,
+  filtrarSaidas,
+  linksDaSaida,
+  linksDeBusca,
+  resumoHistorico,
+  situacaoNavio,
+  type Monitorado,
+  type Navio,
+  type Preco,
+  type Saida,
+} from "../src/lib/cruzeiros";
+
+const saida = (o: Partial<Saida>): Saida => ({
+  id: o.id ?? Math.random().toString(36), sailing_key: "k", line: "MSC", ship: "MSC Musica", embark_port: "Santos", embark_country: "Brasil",
+  embark_date: "2027-01-10", disembark_port: "Santos", disembark_country: "Brasil", disembark_date: "2027-01-14", nights: 4, itinerary: [],
+  kind: "temporada", brazil_role: "embarque_desembarque", region: "brasil", official_url: null, source_url: "https://fonte", notes: null, updated_at: "", ...o,
+});
+
+const HOJE = "2026-12-02";
+const base = [
+  saida({ id: "a", embark_date: "2027-01-10" }),
+  saida({ id: "b", ship: "MSC Virtuosa", embark_port: "Southampton", embark_country: "Reino Unido", embark_date: "2026-11-07", disembark_date: "2026-12-05", nights: 25, kind: "reposicionamento", brazil_role: "desembarque", itinerary: ["Southampton", "Salvador", "Santos"] }),
+  saida({ id: "c", line: "Costa", ship: "Costa Diadema", embark_date: "2027-04-05", disembark_port: "Kiel", disembark_country: "Alemanha", disembark_date: "2027-04-30", nights: 26, kind: "reposicionamento", brazil_role: "embarque", itinerary: ["Santos", "Rio de Janeiro", "Kiel"] }),
+  saida({ id: "d", line: "Celebrity", ship: "Celebrity Equinox", embark_port: "Rio de Janeiro", embark_date: "2027-02-01", disembark_port: null, disembark_date: null, nights: null, kind: "escala", brazil_role: "escala" }),
+  saida({ id: "e", embark_date: "2026-11-20", disembark_date: "2026-11-24" }), // já passou
+];
+
+test("filtro: só embarques futuros, ordenados por data", () => {
+  const r = filtrarSaidas(base, FILTROS_PADRAO, HOJE);
+  assert.deepEqual(r.map((s) => s.id), ["a", "d", "c"]);
+  // reposicionamento que chega ao Brasil continua aparecendo se ainda vai embarcar
+  assert.deepEqual(filtrarSaidas(base, FILTROS_PADRAO, "2026-11-01").map((s) => s.id), ["b", "e", "a", "d", "c"]);
+});
+
+test("filtros rápidos: chegando ao Brasil, saídas do Brasil, portos diferentes, ida e volta", () => {
+  const f = (rapido: typeof FILTROS_PADRAO.rapido) => filtrarSaidas(base, { ...FILTROS_PADRAO, rapido }, "2026-11-01").map((s) => s.id);
+  assert.deepEqual(f("chegadas_brasil"), ["b"]);
+  assert.deepEqual(f("saidas_brasil"), ["e", "a", "c"]);
+  assert.deepEqual(f("portos_diferentes"), ["b", "c"]);
+  assert.deepEqual(f("ida_volta"), ["e", "a"]);
+  assert.deepEqual(f("reposicionamento"), ["b", "c"]);
+});
+
+test("filtros: porto sem acento, escala desejada, escala evitada, noites e companhia", () => {
+  const H = "2026-11-01";
+  assert.deepEqual(filtrarSaidas(base, { ...FILTROS_PADRAO, destino: "salvador" }, H).map((s) => s.id), ["b"]);
+  assert.deepEqual(filtrarSaidas(base, { ...FILTROS_PADRAO, excluir: "kiel" }, H).map((s) => s.id), ["b", "e", "a", "d"]);
+  assert.deepEqual(filtrarSaidas(base, { ...FILTROS_PADRAO, noitesMin: 20 }, H).map((s) => s.id), ["b", "c"]);
+  assert.deepEqual(filtrarSaidas(base, { ...FILTROS_PADRAO, companhia: "costa" }, HOJE).map((s) => s.id), ["c"]);
+  assert.deepEqual(filtrarSaidas(base, { ...FILTROS_PADRAO, porto: "rio de janeiro" }, HOJE).map((s) => s.id), ["d"]);
+});
+
+test("agrupa resultados por mês", () => {
+  const g = agruparPorMes(filtrarSaidas(base, FILTROS_PADRAO, "2026-11-01"));
+  assert.deepEqual(g.map((x) => [x.mes, x.itens.length]), [["2026-11", 2], ["2027-01", 1], ["2027-02", 1], ["2027-04", 1]]);
+});
+
+const preco = (o: Partial<Preco>): Preco => ({ id: "p", sailing_id: "a", price: 1000, currency: "BRL", basis: "", source: "x", source_url: null, observed_at: "2026-12-01T00:00:00Z", ...o });
+
+test("histórico: último preço, mínimo, máximo e variação só na mesma moeda", () => {
+  const h = resumoHistorico([
+    preco({ price: 1200, observed_at: "2026-11-01T00:00:00Z" }),
+    preco({ price: 900, observed_at: "2026-12-01T00:00:00Z" }),
+    preco({ price: 300, currency: "USD", observed_at: "2026-10-01T00:00:00Z" }),
+  ], "a")!;
+  assert.equal(h.atual.price, 900);
+  assert.equal(h.n, 2);
+  assert.equal(h.min, 900);
+  assert.equal(h.max, 1200);
+  assert.equal(Math.round(h.variacao!), -25);
+  assert.equal(resumoHistorico([], "a"), null);
+});
+
+test("alvo: por pessoa compara direto; total é estimado; moeda diferente não compara", () => {
+  const p = preco({ price: 1000 });
+  assert.deepEqual(compararAlvo(p, 1200, "pessoa", "BRL", 2, 1), { comparavel: true, valor: 1000, estimado: false, atingido: true, diferenca: -200, pct: (-200 / 1200) * 100 });
+  const t = compararAlvo(p, 3000, "total", "BRL", 4, 2)!;
+  assert.ok(t.comparavel && t.valor === 4000 && t.estimado && !t.atingido);
+  const u = compararAlvo(preco({ currency: "USD" }), 1000, "pessoa", "BRL", 2, 1)!;
+  assert.equal(u.comparavel, false);
+});
+
+test("links: filtros da MSC Brasil e Celebrity no formato visto nos sites; mundo sempre tem Google", () => {
+  const l = linksDeBusca({ ...FILTROS_PADRAO, regiao: "brasil", porto: "Santos", de: "2027-01-01", ate: "2027-01-31", noitesMin: 3, noitesMax: 7 }, { adultos: 2, criancas: 1 });
+  const msc = l.find((x) => x.fonte.startsWith("MSC Cruzeiros"))!;
+  assert.ok(msc.url.includes("area=SOA") && msc.url.includes("departureDateFrom=01%2F01%2F2027") && msc.url.includes("passengers=2%7C1%7C0%7C0"));
+  const cel = l.find((x) => x.fonte === "Celebrity Cruises")!;
+  assert.ok(cel.url.includes("nights:3~7") && cel.url.includes("startDate:2027-01-01~2027-01-31"));
+  assert.ok(l.some((x) => x.tipo === "google" && x.url.includes("Santos")));
+  const caribe = linksDeBusca({ ...FILTROS_PADRAO, regiao: "caribe" }, { adultos: 2, criancas: 0 });
+  assert.ok(caribe.some((x) => x.url === "https://www.ncl.com/vacations?destinations=CARIBBEAN"));
+  assert.ok(!caribe.some((x) => x.fonte.startsWith("MSC Cruzeiros (Brasil)")));
+});
+
+test("links da saída: MSC na mesma data e a fonte da data", () => {
+  const l = linksDaSaida(base[0], { adultos: 2, criancas: 0 });
+  assert.ok(l.some((x) => x.url.includes("departureDateFrom=10%2F01%2F2027")));
+  assert.ok(l.some((x) => x.url === "https://fonte"));
+});
+
+test("agrupar por viagem: grupos em ordem e 'sem grupo' por último", () => {
+  const m = (id: string, trip: string | null) => ({ id, trip_name: trip } as Monitorado);
+  const g = agruparPorViagem([m("1", null), m("2", "Caribe"), m("3", "Brasil 2027"), m("4", "Caribe")]);
+  assert.deepEqual(g.map((x) => [x.nome, x.itens.length]), [["Brasil 2027", 1], ["Caribe", 2], [null, 1]]);
+});
+
+test("situação do navio na temporada", () => {
+  const n = (s: string | null, e: string | null) => ({ season_start: s, season_end: e } as Navio);
+  assert.equal(situacaoNavio(n("2026-12-10", "2027-04-01"), HOJE), "a_caminho");
+  assert.equal(situacaoNavio(n("2026-11-10", "2027-04-01"), HOJE), "no_brasil");
+  assert.equal(situacaoNavio(n("2026-01-10", "2026-04-01"), HOJE), "foi_embora");
+  assert.equal(situacaoNavio(n(null, null), HOJE), "sem_data");
+});
