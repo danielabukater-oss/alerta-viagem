@@ -24,6 +24,7 @@ export type Database = {
           day: string
           provider: string
         }
+        ComputedFields: never
         Insert: {
           account_checked_at?: string | null
           account_lease_until?: string | null
@@ -48,17 +49,289 @@ export type Database = {
         Row: {
           key: string
           updated_at: string
-          value: Json
+          value: NonNullable<Json>
         }
+        ComputedFields: never
         Insert: {
           key: string
           updated_at?: string
-          value: Json
+          value: NonNullable<Json>
         }
         Update: {
           key?: string
           updated_at?: string
-          value?: Json
+          value?: NonNullable<Json>
+        }
+        Relationships: []
+      }
+      blocked_contacts: {
+        Row: {
+          created_at: string
+          id: string
+          kind: string
+          note: string | null
+          value: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          kind: string
+          note?: string | null
+          value: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          kind?: string
+          note?: string | null
+          value?: string
+        }
+        Relationships: []
+      }
+      cruise_alerts: {
+        Row: {
+          adults: number
+          cabin_type: string
+          cabins: number
+          children_ages: number[]
+          created_at: string
+          currency: string
+          id: string
+          label: string
+          last_checked_at: string | null
+          last_price: number | null
+          last_price_currency: string | null
+          sailing_id: string | null
+          search: NonNullable<Json>
+          status: string
+          target_basis: string
+          target_price: number | null
+          trip_name: string | null
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          adults?: number
+          cabin_type?: string
+          cabins?: number
+          children_ages?: number[]
+          created_at?: string
+          currency?: string
+          id?: string
+          label: string
+          last_checked_at?: string | null
+          last_price?: number | null
+          last_price_currency?: string | null
+          sailing_id?: string | null
+          search?: NonNullable<Json>
+          status?: string
+          target_basis?: string
+          target_price?: number | null
+          trip_name?: string | null
+          user_id: string
+        }
+        Update: {
+          adults?: number
+          cabin_type?: string
+          cabins?: number
+          children_ages?: number[]
+          created_at?: string
+          currency?: string
+          id?: string
+          label?: string
+          last_checked_at?: string | null
+          last_price?: number | null
+          last_price_currency?: string | null
+          sailing_id?: string | null
+          search?: NonNullable<Json>
+          status?: string
+          target_basis?: string
+          target_price?: number | null
+          trip_name?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cruise_alerts_sailing_id_fkey"
+            columns: ["sailing_id"]
+            isOneToOne: false
+            referencedRelation: "cruise_sailings"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      cruise_prices: {
+        Row: {
+          basis: string
+          currency: string
+          id: string
+          observed_at: string
+          price: number
+          sailing_id: string | null
+          ship_id: string | null
+          source: string
+          source_url: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          basis?: string
+          currency: string
+          id?: string
+          observed_at?: string
+          price: number
+          sailing_id?: string | null
+          ship_id?: string | null
+          source: string
+          source_url?: string | null
+        }
+        Update: {
+          basis?: string
+          currency?: string
+          id?: string
+          observed_at?: string
+          price?: number
+          sailing_id?: string | null
+          ship_id?: string | null
+          source?: string
+          source_url?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cruise_prices_sailing_id_fkey"
+            columns: ["sailing_id"]
+            isOneToOne: false
+            referencedRelation: "cruise_sailings"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cruise_prices_ship_id_fkey"
+            columns: ["ship_id"]
+            isOneToOne: false
+            referencedRelation: "cruise_ships"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      cruise_sailings: {
+        Row: {
+          brazil_role: string | null
+          disembark_country: string | null
+          disembark_date: string | null
+          disembark_port: string | null
+          embark_country: string | null
+          embark_date: string
+          embark_port: string
+          id: string
+          itinerary: string[]
+          kind: string
+          line: string
+          nights: number | null
+          notes: string | null
+          official_url: string | null
+          region: string
+          sailing_key: string
+          ship: string
+          source_url: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          brazil_role?: string | null
+          disembark_country?: string | null
+          disembark_date?: string | null
+          disembark_port?: string | null
+          embark_country?: string | null
+          embark_date: string
+          embark_port: string
+          id?: string
+          itinerary?: string[]
+          kind?: string
+          line: string
+          nights?: number | null
+          notes?: string | null
+          official_url?: string | null
+          region?: string
+          sailing_key: string
+          ship: string
+          source_url: string
+          updated_at?: string
+        }
+        Update: {
+          brazil_role?: string | null
+          disembark_country?: string | null
+          disembark_date?: string | null
+          disembark_port?: string | null
+          embark_country?: string | null
+          embark_date?: string
+          embark_port?: string
+          id?: string
+          itinerary?: string[]
+          kind?: string
+          line?: string
+          nights?: number | null
+          notes?: string | null
+          official_url?: string | null
+          region?: string
+          sailing_key?: string
+          ship?: string
+          source_url?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      cruise_ships: {
+        Row: {
+          first_brazil_port: string | null
+          home_ports: string[]
+          id: string
+          last_brazil_port: string | null
+          line: string
+          notes: string | null
+          price_currency: string | null
+          price_from: number | null
+          price_note: string | null
+          price_source_url: string | null
+          season_end: string | null
+          season_start: string | null
+          ship: string
+          source_url: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          first_brazil_port?: string | null
+          home_ports?: string[]
+          id?: string
+          last_brazil_port?: string | null
+          line: string
+          notes?: string | null
+          price_currency?: string | null
+          price_from?: number | null
+          price_note?: string | null
+          price_source_url?: string | null
+          season_end?: string | null
+          season_start?: string | null
+          ship: string
+          source_url?: string | null
+          updated_at?: string
+        }
+        Update: {
+          first_brazil_port?: string | null
+          home_ports?: string[]
+          id?: string
+          last_brazil_port?: string | null
+          line?: string
+          notes?: string | null
+          price_currency?: string | null
+          price_from?: number | null
+          price_note?: string | null
+          price_source_url?: string | null
+          season_end?: string | null
+          season_start?: string | null
+          ship?: string
+          source_url?: string | null
+          updated_at?: string
         }
         Relationships: []
       }
@@ -96,6 +369,7 @@ export type Database = {
           user_id: string | null
           whatsapp_phone: string | null
         }
+        ComputedFields: never
         Insert: {
           callmebot_apikey?: string | null
           checked_baggage?: string | null
@@ -179,6 +453,7 @@ export type Database = {
           source: string
           stops: number | null
         }
+        ComputedFields: never
         Insert: {
           airline?: string | null
           alert_id: string
@@ -251,6 +526,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           adults?: number
           check_in?: string | null
@@ -335,6 +611,7 @@ export type Database = {
           day: string
           hotel_id: string
         }
+        ComputedFields: never
         Insert: {
           block_reason?: string | null
           blocked_until?: string | null
@@ -375,6 +652,7 @@ export type Database = {
           source_type: string | null
           url: string | null
         }
+        ComputedFields: never
         Insert: {
           alert_id: string
           check_in?: string | null
@@ -430,6 +708,7 @@ export type Database = {
           url: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           alert_id?: string | null
           check_in?: string | null
@@ -498,6 +777,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           address?: string | null
           booking_engine?: string | null
@@ -554,6 +834,7 @@ export type Database = {
           user_id: string
           whatsapp_phone: string | null
         }
+        ComputedFields: never
         Insert: {
           callmebot_apikey?: string | null
           created_at?: string
@@ -585,6 +866,7 @@ export type Database = {
           samples: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           avg_price: number
           destination: string
@@ -612,6 +894,53 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      admin_access_log: {
+        Args: { p_limit?: number }
+        Returns: {
+          action: string
+          at: string
+          email: string
+          ip: string
+        }[]
+      }
+      admin_block_contact: {
+        Args: { p_kind: string; p_note?: string; p_value: string }
+        Returns: undefined
+      }
+      admin_delete_user: { Args: { p_user: string }; Returns: undefined }
+      admin_is_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
+      admin_list_blocked: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          created_at: string
+          id: string
+          kind: string
+          note: string
+          value: string
+        }[]
+      }
+      admin_list_users: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          blocked: boolean
+          created_at: string
+          email: string
+          email_confirmed: boolean
+          flight_alerts_active: number
+          flight_alerts_total: number
+          hotel_alerts_total: number
+          id: string
+          last_sign_in_at: string
+          logins_30d: number
+          phone: string
+        }[]
+      }
+      admin_norm_phone: { Args: { p: string }; Returns: string }
+      admin_set_user_blocked: {
+        Args: { p_blocked: boolean; p_user: string }
+        Returns: undefined
+      }
+      admin_unblock_contact: { Args: { p_id: string }; Returns: undefined }
       serpapi_reserve: {
         Args: {
           p_action: string
