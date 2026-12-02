@@ -135,8 +135,9 @@ function AdicionarManual({ nomeInicial, ponto, onSalvar, onFechar }: {
   const [lugar, setLugar] = useState("");
   const [site, setSite] = useState("");
   const [salvando, setSalvando] = useState(false);
-  const salvar = async (e: React.FormEvent) => {
-    e.preventDefault();
+  // Não é <form>: este quadro fica dentro do formulário de busca, e formulário dentro de formulário não funciona.
+  const salvar = async () => {
+    if (salvando) return;
     if (nome.trim().length < 2) return toast.error("Informe o nome do hotel.");
     if (!ponto && lugar.trim().length < 3) return toast.error("Informe a cidade ou praia do hotel.");
     setSalvando(true);
@@ -147,16 +148,16 @@ function AdicionarManual({ nomeInicial, ponto, onSalvar, onFechar }: {
     onFechar();
   };
   return (
-    <form onSubmit={salvar} className="space-y-2 rounded-md border border-dashed p-3">
+    <div className="space-y-2 rounded-md border border-dashed p-3" onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void salvar(); } }}>
       <p className="text-sm font-medium">{ponto ? "Adicionar hotel neste ponto do mapa" : "Adicionar hotel manualmente"}</p>
       <Input aria-label="Nome do hotel" placeholder="Nome do hotel" value={nome} onChange={(e) => setNome(e.target.value)} />
       <Input aria-label="Cidade ou praia" placeholder={ponto ? "Cidade ou praia (opcional)" : "Cidade ou praia, ex.: Barequeçaba, São Sebastião"} value={lugar} onChange={(e) => setLugar(e.target.value)} />
       <Input aria-label="Site oficial" placeholder="Site oficial (opcional)" value={site} onChange={(e) => setSite(e.target.value)} />
       <div className="flex gap-2">
-        <Button type="submit" size="sm" disabled={salvando}>{salvando ? "Salvando…" : "Adicionar"}</Button>
+        <Button type="button" size="sm" disabled={salvando} onClick={() => void salvar()}>{salvando ? "Salvando…" : "Adicionar"}</Button>
         <Button type="button" size="sm" variant="ghost" onClick={onFechar}>Cancelar</Button>
       </div>
-    </form>
+    </div>
   );
 }
 
@@ -165,14 +166,19 @@ function AdicionarPorLink({ link, onSalvar }: { link: HotelDoLink; onSalvar: (h:
   const [nome, setNome] = useState(link.nome);
   const [cidade, setCidade] = useState(link.cidade ?? "");
   const [salvando, setSalvando] = useState(false);
-  return (
-    <form className="space-y-2 rounded-md border-2 border-primary/40 bg-primary/5 p-3" onSubmit={async (e) => {
-      e.preventDefault();
-      if (nome.trim().length < 2) return toast.error("Informe o nome do hotel.");
-      setSalvando(true);
+  const salvar = async () => {
+    if (salvando) return;
+    if (nome.trim().length < 2) return toast.error("Escreva o nome do hotel.");
+    setSalvando(true);
+    try {
       await onSalvar({ ...link, nome: nome.trim(), cidade: cidade.trim() || null });
+    } finally {
       setSalvando(false);
-    }}>
+    }
+  };
+  // Não é <form>: fica dentro do formulário de busca (formulário dentro de formulário não envia).
+  return (
+    <div className="space-y-2 rounded-md border-2 border-primary/40 bg-primary/5 p-3" onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void salvar(); } }}>
       <p className="text-sm font-medium">{link.curto ? "Link curto de compartilhamento da Booking" : `Link da ${link.fonte} reconhecido`}</p>
       <p className="text-[11px] text-muted-foreground">
         {link.curto ? (
@@ -181,8 +187,8 @@ function AdicionarPorLink({ link, onSalvar }: { link: HotelDoLink; onSalvar: (h:
       </p>
       <Input aria-label="Nome do hotel" placeholder="Nome do hotel" value={nome} onChange={(e) => setNome(e.target.value)} />
       <Input aria-label="Cidade" placeholder="Cidade (ajuda a achar no mapa)" value={cidade} onChange={(e) => setCidade(e.target.value)} />
-      <Button type="submit" size="sm" disabled={salvando}>{salvando ? "Adicionando…" : "Adicionar hotel"}</Button>
-    </form>
+      <Button type="button" size="sm" disabled={salvando} onClick={() => void salvar()}>{salvando ? "Adicionando…" : "Adicionar hotel"}</Button>
+    </div>
   );
 }
 
