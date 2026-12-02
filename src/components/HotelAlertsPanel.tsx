@@ -55,6 +55,23 @@ const statusInfo: Record<string, { label: string; cls: string }> = {
 };
 const SELO: Record<Oferta["tipo"], string> = { oficial: "Oficial", ota_api: "OTA", busca_externa: "Busca externa" };
 const checkInOf = (a: HotelAlert) => (a.search_mode === "flexible" ? a.depart_from : a.check_in);
+/**
+ * Traduz o last_error da verificação automática para o cliente:
+ * "sem tarifas" (data sem quarto/sem preço numa fonte), site oficial ausente e limite de leituras não são falhas;
+ * estadia > 30 noites vira orientação; o resto continua como erro.
+ */
+function resumoVerificacao(erro: string | null, temPreco: boolean): { tipo: "erro" | "aviso"; texto: string } | null {
+  if (!erro) return null;
+  const partes = erro.split("; ").map((p) => p.trim()).filter(Boolean);
+  const semTarifa = partes.filter((p) => /sem tarifas/i.test(p)).length;
+  const longa = partes.some((p) => /less than 1 months|1 month/i.test(p));
+  const resto = partes.filter((p) => !/sem tarifas|site oficial não cadastrado|limite de 4 leituras|less than 1 months|1 month/i.test(p));
+  if (resto.length) return { tipo: "erro", texto: `Não foi possível consultar: ${resto.join("; ")}` };
+  if (longa) return { tipo: "aviso", texto: "Estadias de mais de 30 noites não têm preço automático. Divida em alertas de até 30 noites." };
+  if (semTarifa && !temPreco) return { tipo: "aviso", texto: `Ainda sem preço nas ${semTarifa} combinação(ões) de datas testadas (pode faltar quarto à venda ou a loja ainda não abriu as datas). O robô da Booking confere todo dia.` };
+  return null;
+}
+
 const datasTxt = (a: HotelAlert) => a.search_mode === "flexible"
   ? `Check-in entre ${fmtDate(a.depart_from)} e ${fmtDate(a.depart_to)} · ${a.nights_min}–${a.nights_max} noites`
   : `${fmtDate(a.check_in)} → ${fmtDate(a.check_out)}`;
@@ -366,6 +383,8 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
     }
     const ofertas = [...((a.last_result?.ofertas ?? []) as Oferta[]), ...booking.values()];
     const comPreco = ofertas.filter((o) => o.price_total != null).sort((x, y) => x.price_total! - y.price_total!);
+    const menorTotal = [a.last_price == null ? null : Number(a.last_price), comPreco[0]?.price_total ?? null].filter((v): v is number => v != null).reduce<number | null>((m, v) => (m == null || v < m ? v : m), null);
+    const verif = resumoVerificacao(a.last_error, comPreco.length > 0 || a.last_price != null);
     const outras = ofertas.filter((o) => o.price_total == null);
     const isOpen = !!openOffers[a.id];
     const precos = series.map((s) => s.price);
@@ -401,11 +420,13 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
           </p>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs sm:text-sm">
             <div><p className="text-muted-foreground">Alvo</p><p className="font-bold text-accent">{a.target_price ? `${brl(a.target_price)} ${a.target_type === "total" ? "total" : "/noite"}` : "—"}</p></div>
-            <div><p className="text-muted-foreground">Menor total</p><p className="font-bold">{brl(a.last_price)}</p></div>
+            <div><p className="text-muted-foreground">Menor total</p><p className="font-bold">{brl(menorTotal)}</p></div>
             <div><p className="text-muted-foreground">Última verificação</p><p>{a.last_checked_at ? fmtDT(a.last_checked_at) : "Aguardando"}</p></div>
             <div><p className="text-muted-foreground">Próxima verificação</p><p>{a.status === "active" ? fmtDT(a.next_check_at) : "—"}</p></div>
           </div>
-          {a.last_error && <p className="text-xs text-destructive">Motivo: {a.last_error}</p>}
+          {verif && (
+            <p className={`rounded p-2 text-xs ${verif.tipo === "erro" ? "bg-destructive/10 text-destructive" : "bg-muted text-muted-foreground"}`}>{verif.texto}</p>
+          )}
           {a.hotels && !a.hotels.tripadvisor_key && (
             <p className="text-xs rounded bg-amber-50 p-2 text-amber-900">
               Sem preço automático: falta o link do TripAdvisor deste hotel. Em Buscar → Meus hotéis, toque em "Achar no TripAdvisor" e cole o link.
