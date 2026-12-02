@@ -121,3 +121,30 @@ test("busca inteligente: sem o nome direto, acha pela região (Barequeçaba) no 
   assert.deepEqual(r.hoteis.map((h) => h.name), ["Valentina Hotel"]);
   assert.ok(overpass[0].includes("around:5000") && overpass[0].includes("v[aáàâã]l[eéê]nt[ií]n[aáàâã]"));
 });
+
+test("busca no navegador: sem TripAdvisor gera links e o site oficial, sem inventar preço", async () => {
+  const { buscarPrecosLocal, combinacoes } = await import("../src/lib/hotelBuscaLocal");
+  const r = await buscarPrecosLocal(
+    { name: "Valentina Hotel", city: "São Sebastião", tripadvisor_key: null, official_url: "https://valentina.example" },
+    [{ check_in: "2027-01-10", check_out: "2027-01-12" }],
+    { adults: 2, children_ages: [], rooms: 1 },
+  );
+  assert.ok(r.ofertas.every((o) => o.price_total === null));
+  assert.equal(r.ofertas.filter((o) => o.tipo === "oficial").length, 1);
+  assert.equal(r.ofertas.filter((o) => o.tipo === "busca_externa").length, 4);
+  assert.ok(r.ofertas.some((o) => o.url?.includes("booking.com") && o.url.includes("checkin=2027-01-10")));
+  assert.equal(combinacoes("2027-01-01", "2027-01-31", 2, 4, false, 6, "2026-12-01").length, 6);
+});
+
+test("busca no navegador: com TripAdvisor usa o Xotelo e calcula o total pelas noites", async () => {
+  globalThis.fetch = (async () => new Response(JSON.stringify({ result: { rates: [{ name: "Booking.com", rate: 300 }] } }))) as typeof fetch;
+  const { buscarPrecosLocal } = await import("../src/lib/hotelBuscaLocal");
+  const r = await buscarPrecosLocal(
+    { name: "Hotel", city: null, tripadvisor_key: "g1-d2", official_url: null },
+    [{ check_in: "2027-01-10", check_out: "2027-01-13" }],
+    { adults: 2, children_ages: [], rooms: 1 },
+  );
+  const ota = r.ofertas.find((o) => o.tipo === "ota_api");
+  assert.equal(ota?.price_night, 300);
+  assert.equal(ota?.price_total, 900);
+});

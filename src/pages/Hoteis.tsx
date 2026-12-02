@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
 import { hoteisVisiveis } from "@/lib/features";
+import { buscarPrecosLocal, combinacoes } from "@/lib/hotelBuscaLocal";
 import HotelMap from "@/components/HotelMap";
 import HotelAlertsPanel from "@/components/HotelAlertsPanel";
 import SiteHeader from "@/components/SiteHeader";
@@ -373,7 +374,7 @@ function CardHotel({ hotel, ativo, onAtivar, onAtualizar, onRemover }: {
       if (data?.error) throw new Error(data.error);
       toast.success(SELO[data.official_status as StatusOficial]?.texto || "Verificado");
     } catch (e) {
-      toast.error(`Verificação indisponível: ${(e as Error).message}`);
+      toast.error("Verificação automática do site ainda indisponível. O link do site oficial continua salvo e aparece na busca.");
     } finally {
       setVerificando(false);
       await onAtualizar();
@@ -505,10 +506,22 @@ function BuscarPrecos({ hotel, userId, viagens, onSalvou }: { hotel: HotelRow; u
       const preview = modo === "exact"
         ? { hotel_id: hotel.id, search_mode: "exact", check_in: checkIn, check_out: checkOut, adults: adultos, children_ages: idades, rooms: quartos }
         : { hotel_id: hotel.id, search_mode: "flexible", depart_from: de, depart_to: ate, nights_min: nMin, nights_max: nMax, weekends: fds, adults: adultos, children_ages: idades, rooms: quartos };
-      const { data, error } = await supabase.functions.invoke("check-hotel-prices", { body: { preview } });
-      if (error) throw error;
-      if (data?.error) throw new Error(data.error);
-      setRes(data as RespostaBusca);
+      let resposta: RespostaBusca | null = null;
+      try {
+        const { data, error } = await supabase.functions.invoke("check-hotel-prices", { body: { preview } });
+        if (!error && !data?.error && Array.isArray(data?.ofertas)) resposta = data as RespostaBusca;
+      } catch {
+        /* servidor indisponível: usa a busca no navegador abaixo */
+      }
+      if (!resposta) {
+        // Função do servidor fora do ar: busca no navegador (links + Xotelo + site oficial).
+        const datas = modo === "exact"
+          ? [{ check_in: checkIn, check_out: checkOut }]
+          : combinacoes(de, ate, nMin, nMax, fds);
+        resposta = await buscarPrecosLocal(hotel, datas, { adults: adultos, children_ages: idades, rooms: quartos });
+        toast.info("Busca feita direto no navegador (servidor de hotéis indisponível).");
+      }
+      setRes(resposta);
     } catch (e) {
       toast.error(`Busca indisponível: ${(e as Error).message}`);
     } finally {
