@@ -11,6 +11,7 @@ import { useProfile } from "@/hooks/useProfile";
 import { supabase } from "@/integrations/supabase/client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import PlaceInput from "@/components/PlaceInput";
+import { REGIONS } from "@/lib/regions";
 import { OfferRow, AirlineTable, EngineLinks, EngineSelect, NOTES, NearBadge, airlineText, offerLinkInput, resultLinkInput, type AirlinePrice, type FlightOffer } from "@/components/OfferCard";
 import { brl, getPreferredLink } from "@/lib/flightLinks";
 import { usePreferredEngine } from "@/hooks/usePreferredEngine";
@@ -28,7 +29,7 @@ const empty = (email = "", channel = "email") => ({
   origin: "", originText: "", destInput: "", destRegion: "", destCode: "", searchMode: "exact",
   departureDate: "", returnDate: "", departFrom: "", departTo: "", month: "",
   tripDays: "", tripFlex: "1", targetPrice: "",
-  email, frequency: "6h", maxStops: "any", checkedBaggage: "any", notifyChannel: channel,
+  email, frequency: "6h", maxStops: "any", checkedBaggage: "any", notifyChannel: channel, monitorUntil: "",
 });
 
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -155,7 +156,8 @@ const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => vo
       destination_type: isRegion ? "region" : "airport",
       target_price: price, frequency: f.frequency, max_stops: f.maxStops, checked_baggage: f.checkedBaggage,
       status: "active", notify_channel: f.notifyChannel, trip_name: trip || null, ...extra,
-    }).select("id").single();
+      ...(f.monitorUntil ? { monitor_until: f.monitorUntil } : {}),
+    } as never).select("id").single();
     setSaving(false);
 
     if (error) {
@@ -209,6 +211,16 @@ const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => vo
                 onText={(t) => set("destInput", t)}
                 onPick={(p, label) => setF((prev) => ({ ...prev, destInput: label,
                   destRegion: p?.kind === "region" ? p.code : "", destCode: p && p.kind !== "region" ? p.code : "" }))} />
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Destino flexível por região">
+                {Object.entries(REGIONS).map(([code, r]) => (
+                  <button key={code} type="button" aria-pressed={f.destRegion === code}
+                    onClick={() => setF((prev) => ({ ...prev, destInput: r.label, destRegion: code, destCode: "" }))}
+                    className={`rounded-full border px-2.5 py-0.5 text-xs ${f.destRegion === code ? "border-transparent bg-secondary text-secondary-foreground" : "bg-background"}`}>
+                    {r.label}
+                  </button>
+                ))}
+              </div>
+              <p className="text-xs text-muted-foreground">Toque numa região para buscar o destino mais barato dentro dela.</p>
             </div>
           </div>
 
@@ -323,6 +335,11 @@ const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => vo
             </CollapsibleTrigger>
             <CollapsibleContent className="pt-4">
             <div className="grid sm:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label htmlFor="monitorUntil">Monitorar até (opcional)</Label>
+                <Input id="monitorUntil" type="date" min={todayStr()} value={f.monitorUntil} onChange={(e) => set("monitorUntil", e.target.value)} />
+                <p className="text-xs text-muted-foreground">Depois dessa data o alerta é pausado sozinho. Vazio = até a data da viagem.</p>
+              </div>
               <div className="space-y-2">
                 <Label htmlFor="frequency" className="flex items-center gap-2"><Clock className="w-4 h-4" aria-hidden />Frequência</Label>
                 <Select value={f.frequency} onValueChange={(v) => set("frequency", v)}>

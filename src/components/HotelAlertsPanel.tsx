@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ToastAction } from "@/components/ui/toast";
+import { COR_SITUACAO, LegendaSituacao, MODOS_AGRUPAR, ORDEM_SITUACAO, PrecoDestaque, Segmentado, encerrado, gravarPreferencia, lerPreferencia, pctAlvo, situacaoPreco, type ModoAgrupar } from "@/components/PriceVisuals";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
@@ -33,9 +34,10 @@ export type HotelAlert = {
   last_checked_at: string | null; next_check_at: string | null; last_price: number | null; last_promo_text: string | null;
   last_result: { ofertas?: Oferta[]; erros?: { fonte: string; erro: string }[] } | null;
   hotels: { id: string; name: string; city: string | null; official_url: string | null; official_status: string } | null;
+  monitor_until?: string | null;
 };
-type Hist = { alert_id: string; price_total: number | null; checked_at: string };
-type Group = { key: string; name: string | null; alerts: HotelAlert[]; nextDate: string };
+type Hist = { alert_id: string; price_total: number | null; price_night?: number | null; source?: string | null; checked_at: string };
+type Group = { key: string; name: string | null; alerts: HotelAlert[]; nextDate: string; label?: string };
 
 const brl = (v: number | null | undefined) => v == null ? "—" : Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
 const fmtDate = (d: string | null) => (d ? new Date(d + "T00:00:00").toLocaleDateString("pt-BR") : "—");
@@ -88,7 +90,7 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
       const ids = (alerts ?? []).map((a: HotelAlert) => a.id);
       let hist: Hist[] = [];
       if (ids.length) {
-        const { data: h } = await db.from("hotel_price_history").select("alert_id, price_total, checked_at")
+        const { data: h } = await db.from("hotel_price_history").select("alert_id, price_total, price_night, source, checked_at")
           .in("alert_id", ids).not("price_total", "is", null).order("checked_at", { ascending: true }).limit(2000);
         hist = (h ?? []) as Hist[];
       }
@@ -109,6 +111,10 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
   const [newName, setNewName] = useState("");
   const [newSel, setNewSel] = useState<Record<string, boolean>>({});
   const [edit, setEdit] = useState<EditState>(null);
+  const [modo, setModoState] = useState<ModoAgrupar>(() => lerPreferencia("hoteis-agrupar", "viagem"));
+  const [ordem, setOrdemState] = useState<"data" | "preco">(() => lerPreferencia("hoteis-ordem", "data"));
+  const setModo = (v: ModoAgrupar) => { setModoState(v); gravarPreferencia("hoteis-agrupar", v); };
+  const setOrdem = (v: "data" | "preco") => { setOrdemState(v); gravarPreferencia("hoteis-ordem", v); };
 
   if (!user) return null;
 
@@ -116,8 +122,39 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
   const activeCount = alerts.filter((a) => a.status === "active").length;
   const groups = groupAlerts(alerts);
   const tripNames = groups.filter((g) => g.name).map((g) => g.name as string).sort((a, b) => a.localeCompare(b, "pt-BR"));
-  const shown = filter === "all" ? groups : groups.filter((g) => g.key === filter);
+  // Preço comparável ao alvo: diária (menor diária das ofertas/observações recentes) ou total.
+  const noites = (a: HotelAlert) => (a.check_in && a.check_out ? Math.max(1, Math.round((Date.parse(a.check_out) - Date.parse(a.check_in)) / 864e5)) : null);
+  const precoComparavel = (a: HotelAlert): number | null => {
+    if (a.target_type === "total") return a.last_price == null ? null : Number(a.last_price);
+    const ofs = ((a.last_result?.ofertas ?? []) as Oferta[]).map((o) => o.price_night).filter((v): v is number => v != null);
+    const desde = Date.now() - 3 * 864e5;
+    const obs = (data?.hist ?? []).filter((h) => h.alert_id === a.id && h.price_night != null && Date.parse(h.checked_at) >= desde).map((h) => Number(h.price_night));
+    const todas = [...ofs, ...obs];
+    if (todas.length) return Math.min(...todas);
+    const n = noites(a);
+    return a.last_price != null && n ? Number(a.last_price) / n : null;
+  };
+  const sitOf = (a: HotelAlert) => situacaoPreco(precoComparavel(a), a.target_price == null ? null : Number(a.target_price), a.status !== "active" || encerrado(a.monitor_until));
+  const ordenar = (lista: HotelAlert[]) => ordem === "preco"
+    ? [...lista].sort((x, y) => (x.last_price == null ? 1 : 0) - (y.last_price == null ? 1 : 0) || Number(x.last_price ?? 0) - Number(y.last_price ?? 0))
+    : lista;
+  const lugar = (a: HotelAlert) => a.hotels?.city || a.hotels?.name || "Sem cidade";
+  const viewGroups: Group[] = (modo === "viagem" ? groups
+    : modo === "lista" ? [{ key: "__todos", name: null, label: "Todos os alertas", alerts, nextDate: "" }]
+    : modo === "situacao" ? ORDEM_SITUACAO.map((k) => ({ key: `__sit_${k}`, name: null, label: COR_SITUACAO[k].rotulo, alerts: alerts.filter((a) => sitOf(a) === k), nextDate: "" })).filter((g) => g.alerts.length)
+    : [...new Set(alerts.map(lugar))].sort((x, y) => x.localeCompare(y, "pt-BR")).map((d) => ({ key: `__dest_${d}`, name: null, label: d, alerts: alerts.filter((a) => lugar(a) === d), nextDate: "" }))
+  ).map((g) => ({ ...g, alerts: ordenar(g.alerts) }));
+  const shown = modo !== "viagem" || filter === "all" ? viewGroups : viewGroups.filter((g) => g.key === filter);
   const refresh = () => qc.invalidateQueries({ queryKey: ["hotel-alerts"] });
+  const editPeriod = async (a: HotelAlert) => {
+    const v = prompt("Monitorar até (AAAA-MM-DD). Depois dessa data o alerta é pausado automaticamente. Vazio = até o check-in.", a.monitor_until ?? "");
+    if (v === null) return;
+    const d = v.trim();
+    if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) { toast({ title: "Use o formato AAAA-MM-DD, ex.: 2027-02-28", variant: "destructive" }); return; }
+    const { error } = await db.from("hotel_alerts").update({ monitor_until: d || null }).eq("id", a.id);
+    toast(error ? { title: "Não foi possível salvar o período", variant: "destructive" } : { title: d ? `Monitorando até ${fmtDate(d)}` : "Período removido" });
+    refresh();
+  };
   const validName = (s: string) => { const t = s.trim(); return t.length >= 1 && t.length <= 60 ? t : null; };
   const nameTaken = (name: string, except?: string | null) => tripNames.some((n) => n.toLocaleLowerCase("pt-BR") === name.toLocaleLowerCase("pt-BR") && n !== except);
   const limiteMsg = `Você já tem ${LIMITE_ATIVOS} alertas de hotel ativos.`;
@@ -321,8 +358,11 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
     const media = precos.length ? precos.reduce((s, x) => s + x, 0) / precos.length : null;
     const variacao = precos.length > 1 ? Math.round(((precos[precos.length - 1] - precos[0]) / precos[0]) * 100) : null;
     const alvoTotal = a.target_price && a.target_type === "total" ? Number(a.target_price) : null;
+    const sit = sitOf(a);
+    const comparavel = precoComparavel(a);
+    const pct = pctAlvo(comparavel, a.target_price == null ? null : Number(a.target_price));
     return (
-      <Card key={a.id} className="shadow-soft border-border/50 min-w-0">
+      <Card key={a.id} className={`shadow-soft min-w-0 ${COR_SITUACAO[sit].cartao}`}>
         <CardHeader className="p-3 pb-2 sm:p-5 sm:pb-2">
           <div className="flex items-start justify-between gap-2">
             <div className="space-y-1 min-w-0">
@@ -331,10 +371,18 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
               </CardTitle>
               <CardDescription className="text-xs sm:text-sm">{datasTxt(a)} · {hospTxt(a)} · {freqLabel[a.frequency]}</CardDescription>
             </div>
-            <Badge variant={a.status === "active" ? "default" : "secondary"} className={`shrink-0 ${st.cls}`}>{st.label}</Badge>
+            <div className="flex shrink-0 flex-col items-end gap-1">
+              <PrecoDestaque valor={comparavel != null ? brl(comparavel) : null} rotulo={a.target_type === "total" ? "menor total" : "menor diária"} situacao={sit} />
+              <Badge variant={a.status === "active" ? "default" : "secondary"} className={st.cls}>{st.label}</Badge>
+            </div>
           </div>
         </CardHeader>
         <CardContent className="space-y-3 p-3 pt-0 sm:p-5 sm:pt-0">
+          <p className={`text-sm font-semibold ${COR_SITUACAO[sit].texto}`}>
+            {encerrado(a.monitor_until) ? "Período de monitoramento encerrado" : COR_SITUACAO[sit].rotulo}
+            {pct != null && sit !== "pausado" ? ` · ${pct > 0 ? "+" : ""}${pct}% do alvo` : ""}
+            <span className="font-normal text-muted-foreground"> · monitora até {a.monitor_until ? fmtDate(a.monitor_until) : "o check-in"}</span>
+          </p>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs sm:text-sm">
             <div><p className="text-muted-foreground">Alvo</p><p className="font-bold text-accent">{a.target_price ? `${brl(a.target_price)} ${a.target_type === "total" ? "total" : "/noite"}` : "—"}</p></div>
             <div><p className="text-muted-foreground">Menor total</p><p className="font-bold">{brl(a.last_price)}</p></div>
@@ -392,8 +440,9 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
           )}
 
           <div className="flex flex-wrap gap-2 pt-2 border-t">
-            <Button size="sm" variant="outline" className="flex-1 min-w-[130px]" onClick={() => openMove(a)}><FolderInput className="w-4 h-4 mr-1" aria-hidden />Mover para viagem…</Button>
+            <Button size="sm" variant="outline" className="flex-1" onClick={() => openMove(a)}><FolderInput className="w-4 h-4 mr-1 shrink-0" aria-hidden />Mover</Button>
             <Button size="sm" variant="outline" className="flex-1" onClick={() => openEdit(a)}><Pencil className="w-4 h-4 mr-1" aria-hidden />Editar</Button>
+            <Button size="sm" variant="outline" className="flex-1" onClick={() => editPeriod(a)}>Período</Button>
             {a.status !== "expired" && (
               <Button size="sm" variant="outline" className="flex-1" onClick={() => toggle(a)}>
                 {a.status === "active" ? <><Pause className="w-4 h-4 mr-1" aria-hidden />Pausar</> : <><Play className="w-4 h-4 mr-1" aria-hidden />Reativar</>}
@@ -422,7 +471,7 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
             aria-expanded={!isClosed} onClick={() => setClosed((c) => ({ ...c, [g.key]: !isClosed }))}>
             <div className="min-w-0 space-y-1">
               <h3 id={headingId} className="text-base sm:text-lg font-semibold flex flex-wrap items-center gap-2">
-                <FolderOpen className="w-5 h-5 text-primary shrink-0" aria-hidden /><span className="break-words">{g.name ?? "Sem viagem"}</span>
+                <FolderOpen className="w-5 h-5 text-primary shrink-0" aria-hidden /><span className="break-words">{g.label ?? g.name ?? "Sem viagem"}</span>
                 <Badge variant="secondary">{g.alerts.length} alerta(s)</Badge>
               </h3>
               <p className="text-sm text-muted-foreground">
@@ -438,7 +487,7 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
             </Button>
             <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => pauseGroup(g)} disabled={!g.alerts.some((a) => a.status === "active")}><Pause className="w-4 h-4 mr-1" aria-hidden />Pausar todos</Button>
             <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => reactivateGroup(g)} disabled={!g.alerts.some((a) => a.status !== "active" && a.status !== "expired")}><Play className="w-4 h-4 mr-1" aria-hidden />Reativar todos</Button>
-            {g.name && <>
+            {modo === "viagem" && g.name && <>
               <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => openRename(g)}><Pencil className="w-4 h-4 mr-1" aria-hidden />Renomear</Button>
               <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => ungroup(g)}><Ungroup className="w-4 h-4 mr-1" aria-hidden />Desagrupar</Button>
               <Button size="sm" variant="destructive" className="flex-1 sm:flex-none" onClick={() => deleteGroup(g)}><Trash2 className="w-4 h-4 mr-1" aria-hidden />Excluir grupo</Button>
@@ -463,7 +512,15 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
         </div>
       </div>
 
-      {groups.length > 1 && (
+      {alerts.length > 0 && (
+        <div className="space-y-2 rounded-xl border bg-card/60 p-3">
+          <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-muted-foreground">Agrupar por</span><Segmentado rotulo="Agrupar alertas de hotel" opcoes={MODOS_AGRUPAR.map((m) => (m.id === "destino" ? { ...m, nome: "Cidade" } : m))} valor={modo} onChange={(v) => setModo(v as ModoAgrupar)} /></div>
+          <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-muted-foreground">Ordenar</span><Segmentado rotulo="Ordenar alertas de hotel" opcoes={[{ id: "data", nome: "Data do check-in" }, { id: "preco", nome: "Menor preço" }]} valor={ordem} onChange={(v) => setOrdem(v as "data" | "preco")} /></div>
+          <LegendaSituacao />
+        </div>
+      )}
+
+      {modo === "viagem" && groups.length > 1 && (
         <div className="flex flex-wrap gap-2" role="group" aria-label="Filtrar por viagem">
           {[{ k: "all", l: "Todas" }, ...tripNames.map((n) => ({ k: n, l: n })), ...(groups.some((g) => g.key === NONE) ? [{ k: NONE, l: "Sem viagem" }] : [])].map((o) => (
             <Button key={o.k} size="sm" variant={filter === o.k ? "default" : "outline"} aria-pressed={filter === o.k} onClick={() => setFilter(o.k)} className="max-w-full truncate">{o.l}</Button>
@@ -476,7 +533,7 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
       ) : alerts.length === 0 ? (
         <Card className="border-dashed"><CardContent className="py-8 text-center text-sm text-muted-foreground">Nenhum alerta de hotel ainda. Escolha um hotel, busque o preço e toque em “Salvar alerta”.</CardContent></Card>
       ) : (
-        <div className="space-y-4">{(shown.length ? shown : groups).map(renderGroup)}</div>
+        <div className="space-y-4">{(shown.length ? shown : viewGroups).map(renderGroup)}</div>
       )}
 
       <Dialog open={!!dialog} onOpenChange={(o: boolean) => !o && setDialog(null)}>

@@ -509,6 +509,7 @@ function BuscarPrecos({ hotel, userId, viagens, onSalvou }: { hotel: HotelRow; u
   const [novaViagem, setNovaViagem] = useState("");
   const [canal, setCanal] = useState("");
   const [freq, setFreq] = useState<"6h" | "12h" | "24h">("12h");
+  const [monitorAte, setMonitorAte] = useState("");
   const [buscando, setBuscando] = useState(false);
   const [res, setRes] = useState<RespostaBusca | null>(null);
   const [verMais, setVerMais] = useState(false);
@@ -576,7 +577,7 @@ function BuscarPrecos({ hotel, userId, viagens, onSalvou }: { hotel: HotelRow; u
       depart_from: modo === "flexible" ? de : null, depart_to: modo === "flexible" ? ate : null,
       nights_min: modo === "flexible" ? nMin : null, nights_max: modo === "flexible" ? nMax : null,
       adults: adultos, children_ages: idades, rooms: quartos, target_type: alvoTipo,
-      target_price: alvo ? Number(alvo) : null, notify_channel: canal || null, frequency: freq,
+      target_price: alvo ? Number(alvo) : null, notify_channel: canal || null, frequency: freq, monitor_until: monitorAte || null,
     };
     const { error } = await db.from("hotel_alerts").insert(linha);
     if (error) return toast.error(error.message.includes("Limite") ? "Você já tem 15 alertas de hotel ativos." : error.message);
@@ -759,8 +760,12 @@ function BuscarPrecos({ hotel, userId, viagens, onSalvou }: { hotel: HotelRow; u
               <option value="24h">A cada 24h</option>
             </select>
           </div>
+          <div>
+            <Label className="text-xs" htmlFor="h-monitor">Monitorar até (opcional)</Label>
+            <Input id="h-monitor" type="date" min={hoje} value={monitorAte} onChange={(e) => setMonitorAte(e.target.value)} />
+          </div>
         </div>
-        <p className="text-[11px] text-muted-foreground">O alerta usa as datas, hóspedes e o valor-alvo informados acima.</p>
+        <p className="text-[11px] text-muted-foreground">O alerta usa as datas, hóspedes e o valor-alvo informados acima. Depois de "monitorar até", ele é pausado sozinho.</p>
         <Button className="w-full" variant="secondary" disabled={!valido} onClick={salvarAlerta}>Salvar alerta</Button>
       </Secao>
     </Secao>

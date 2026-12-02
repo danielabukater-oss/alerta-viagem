@@ -19,6 +19,7 @@ import { brl, getPreferredLink } from "@/lib/flightLinks";
 import { salesMayNotBeOpen } from "@/lib/alertAvailability";
 import { ToastAction } from "@/components/ui/toast";
 import { Checkbox } from "@/components/ui/checkbox";
+import { COR_SITUACAO, LegendaSituacao, MODOS_AGRUPAR, ORDEM_SITUACAO, PrecoDestaque, Segmentado, encerrado, gravarPreferencia, lerPreferencia, pctAlvo, situacaoPreco, type ModoAgrupar } from "@/components/PriceVisuals";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 
 type Offer = FlightOffer;
@@ -28,9 +29,10 @@ type Alert = {
   target_price: number; last_price: number | null; last_checked_at: string | null; status: string; frequency: string; notify_channel: string;
   destination_type: string; search_mode: string; depart_from: string | null; depart_to: string | null; trip_days: number | null; trip_days_flex: number;
   last_offers: Offer[] | null; month_stats: MonthStat[] | null; trip_name: string | null; serpapi_status?: string | null;
+  monitor_until?: string | null;
 };
 type Hist = { alert_id: string; price: number; checked_at: string };
-type Group = { key: string; name: string | null; alerts: Alert[]; nextDate: string };
+type Group = { key: string; name: string | null; alerts: Alert[]; nextDate: string; label?: string };
 
 const NONE = "__none";
 const NEW = "__new";
@@ -101,6 +103,10 @@ const AlertsPanel = () => {
   const [newOpen, setNewOpen] = useState(false);
   const [newName, setNewName] = useState("");
   const [newSel, setNewSel] = useState<Record<string, boolean>>({});
+  const [modo, setModoState] = useState<ModoAgrupar>(() => lerPreferencia("passagens-agrupar", "viagem"));
+  const [ordem, setOrdemState] = useState<"data" | "preco">(() => lerPreferencia("passagens-ordem", "data"));
+  const setModo = (v: ModoAgrupar) => { setModoState(v); gravarPreferencia("passagens-agrupar", v); };
+  const setOrdem = (v: "data" | "preco") => { setOrdemState(v); gravarPreferencia("passagens-ordem", v); };
 
   if (!user) return null;
 
@@ -108,8 +114,26 @@ const AlertsPanel = () => {
   const activeCount = alerts.filter((a) => a.status === "active").length;
   const groups = groupAlerts(alerts);
   const tripNames = groups.filter((g) => g.name).map((g) => g.name as string).sort((a, b) => a.localeCompare(b, "pt-BR"));
-  const shown = filter === "all" ? groups : groups.filter((g) => g.key === filter);
+  const sitOf = (a: Alert) => situacaoPreco(a.last_price == null ? null : Number(a.last_price), Number(a.target_price), a.status !== "active" || encerrado(a.monitor_until));
+  const ordenar = (lista: Alert[]) => ordem === "preco"
+    ? [...lista].sort((x, y) => (x.last_price == null ? 1 : 0) - (y.last_price == null ? 1 : 0) || Number(x.last_price ?? 0) - Number(y.last_price ?? 0))
+    : lista;
+  const viewGroups: Group[] = (modo === "viagem" ? groups
+    : modo === "lista" ? [{ key: "__todos", name: null, label: "Todos os alertas", alerts, nextDate: "" }]
+    : modo === "situacao" ? ORDEM_SITUACAO.map((k) => ({ key: `__sit_${k}`, name: null, label: COR_SITUACAO[k].rotulo, alerts: alerts.filter((a) => sitOf(a) === k), nextDate: "" })).filter((g) => g.alerts.length)
+    : [...new Set(alerts.map(destLabel))].sort((x, y) => x.localeCompare(y, "pt-BR")).map((d) => ({ key: `__dest_${d}`, name: null, label: d, alerts: alerts.filter((a) => destLabel(a) === d), nextDate: "" }))
+  ).map((g) => ({ ...g, alerts: ordenar(g.alerts) }));
+  const shown = modo !== "viagem" || filter === "all" ? viewGroups : viewGroups.filter((g) => g.key === filter);
   const refresh = () => qc.invalidateQueries({ queryKey: ["alerts"] });
+  const editPeriod = async (a: Alert) => {
+    const v = prompt("Monitorar até (AAAA-MM-DD). Depois dessa data o alerta é pausado automaticamente. Vazio = até a data da viagem.", a.monitor_until ?? "");
+    if (v === null) return;
+    const d = v.trim();
+    if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) { toast({ title: "Use o formato AAAA-MM-DD, ex.: 2027-02-28", variant: "destructive" }); return; }
+    const { error } = await supabase.from("flight_alerts").update({ monitor_until: d || null } as never).eq("id", a.id);
+    toast(error ? { title: "Não foi possível salvar o período", variant: "destructive" } : { title: d ? `Monitorando até ${fmtDate(d)}` : "Período removido" });
+    refresh();
+  };
   const validName = (s: string) => { const t = s.trim(); return t.length >= 1 && t.length <= 60 ? t : null; };
 
   const searchGroup = async (g: Group) => {
@@ -261,8 +285,10 @@ const AlertsPanel = () => {
     const best = cheapestOffer(a);
     const stats = a.month_stats ?? [];
     const isOpen = !!openOffers[a.id];
+    const sit = sitOf(a);
+    const pct = pctAlvo(a.last_price == null ? null : Number(a.last_price), Number(a.target_price));
     return (
-      <Card key={a.id} className="shadow-soft border-border/50 min-w-0">
+      <Card key={a.id} className={`shadow-soft min-w-0 ${COR_SITUACAO[sit].cartao}`}>
         <CardHeader className="p-4 pb-3 sm:p-6 sm:pb-3">
           <div className="flex items-start justify-between gap-2">
             <div className="space-y-1 min-w-0">
@@ -278,6 +304,7 @@ const AlertsPanel = () => {
               </CardDescription>
             </div>
             <div className="flex flex-col items-end gap-1 shrink-0">
+              <PrecoDestaque valor={a.last_price != null ? brl(Number(a.last_price)) : null} rotulo="último preço" situacao={sit} />
               <Badge variant={a.status === "active" ? "default" : "secondary"} className={st.cls}>{st.label}</Badge>
               <span className="flex items-center gap-1 text-xs text-muted-foreground" title="Canal de aviso">
                 {a.notify_channel !== "whatsapp" && <Mail className="w-3.5 h-3.5" aria-hidden />}
@@ -288,6 +315,11 @@ const AlertsPanel = () => {
           </div>
         </CardHeader>
         <CardContent className="space-y-4 p-4 pt-0 sm:p-6 sm:pt-0">
+          <p className={`text-sm font-semibold ${COR_SITUACAO[sit].texto}`}>
+            {encerrado(a.monitor_until) ? "Período de monitoramento encerrado" : COR_SITUACAO[sit].rotulo}
+            {pct != null && sit !== "pausado" ? ` · ${pct > 0 ? "+" : ""}${pct}% do alvo` : ""}
+            <span className="font-normal text-muted-foreground"> · monitora até {a.monitor_until ? fmtDate(a.monitor_until) : "a data da viagem"}</span>
+          </p>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-sm">
             <div><p className="text-muted-foreground mb-1">Preço-alvo</p><p className="font-bold text-accent">{brl(a.target_price)}</p></div>
             <div>
@@ -355,9 +387,10 @@ const AlertsPanel = () => {
           )}
 
           <div className="flex flex-wrap gap-2 pt-2 border-t">
-            <Button size="sm" variant="outline" className="flex-1 min-w-[130px]" onClick={() => openMove(a)}>
-              <FolderInput className="w-4 h-4 mr-1" aria-hidden />Mover para viagem…
+            <Button size="sm" variant="outline" className="flex-1" onClick={() => openMove(a)}>
+              <FolderInput className="w-4 h-4 mr-1 shrink-0" aria-hidden />Mover
             </Button>
+            <Button size="sm" variant="outline" className="flex-1" onClick={() => editPeriod(a)}>Período</Button>
             <Button size="sm" variant="outline" className="flex-1" onClick={() => toggle(a)}>
               {a.status === "active" ? <><Pause className="w-4 h-4 mr-1" aria-hidden />Pausar</> : <><Play className="w-4 h-4 mr-1" aria-hidden />Reativar</>}
             </Button>
@@ -380,7 +413,7 @@ const AlertsPanel = () => {
     const triggered = g.alerts.filter((a) => a.status === "triggered").length;
     const statusTxt = [active && `${active} ativo(s)`, paused && `${paused} pausado(s)`, triggered && `${triggered} disparado(s)`].filter(Boolean).join(" · ");
     const running = busyGroup === g.key;
-    const title = g.name ?? "Sem viagem";
+    const title = g.label ?? g.name ?? "Sem viagem";
     const headingId = `grupo-${g.key.replace(/[^a-z0-9]/gi, "-")}`;
     return (
       <section key={g.key} className="rounded-xl border border-border/60 bg-card/40 min-w-0" aria-labelledby={headingId}>
@@ -411,7 +444,7 @@ const AlertsPanel = () => {
             <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => reactivateGroup(g)} disabled={!g.alerts.some((a) => a.status !== "active")}>
               <Play className="w-4 h-4 mr-1" aria-hidden />Reativar todos
             </Button>
-            {g.name && <>
+            {modo === "viagem" && g.name && <>
               <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => openRename(g)}><Pencil className="w-4 h-4 mr-1" aria-hidden />Renomear</Button>
               <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => ungroup(g)}><Ungroup className="w-4 h-4 mr-1" aria-hidden />Desagrupar</Button>
               <Button size="sm" variant="destructive" className="flex-1 sm:flex-none" onClick={() => deleteGroup(g)}><Trash2 className="w-4 h-4 mr-1" aria-hidden />Excluir grupo</Button>
@@ -441,7 +474,15 @@ const AlertsPanel = () => {
         </div>
       </div>
 
-      {groups.length > 1 && (
+      {alerts.length > 0 && (
+        <div className="space-y-2 rounded-xl border bg-card/60 p-3">
+          <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-muted-foreground">Agrupar por</span><Segmentado rotulo="Agrupar alertas" opcoes={MODOS_AGRUPAR} valor={modo} onChange={(v) => setModo(v as ModoAgrupar)} /></div>
+          <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-muted-foreground">Ordenar</span><Segmentado rotulo="Ordenar alertas" opcoes={[{ id: "data", nome: "Data da viagem" }, { id: "preco", nome: "Menor preço" }]} valor={ordem} onChange={(v) => setOrdem(v as "data" | "preco")} /></div>
+          <LegendaSituacao />
+        </div>
+      )}
+
+      {modo === "viagem" && groups.length > 1 && (
         <div className="flex flex-wrap gap-2" role="group" aria-label="Filtrar por viagem">
           {[{ k: "all", l: "Todas" }, ...tripNames.map((n) => ({ k: n, l: n })), ...(groups.some((g) => g.key === NONE) ? [{ k: NONE, l: "Sem viagem" }] : [])].map((o) => (
             <Button key={o.k} size="sm" variant={filter === o.k ? "default" : "outline"} aria-pressed={filter === o.k} onClick={() => setFilter(o.k)} className="max-w-full truncate">{o.l}</Button>
@@ -460,7 +501,7 @@ const AlertsPanel = () => {
           </CardContent>
         </Card>
       ) : (
-        <div className="space-y-5">{(shown.length ? shown : groups).map(renderGroup)}</div>
+        <div className="space-y-5">{(shown.length ? shown : viewGroups).map(renderGroup)}</div>
       )}
 
       <Dialog open={!!dialog} onOpenChange={(o) => !o && setDialog(null)}>
