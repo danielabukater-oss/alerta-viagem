@@ -1,10 +1,10 @@
 // Página /cruzeiros — fácil de ver preços e criar alertas.
-// Abas: Buscar (destino flexível por regiões, período, noites, preço até) · Meus alertas (agrupados) · Temporada.
+// Abas: Buscar (destino flexível por regiões, período, noites, preço até) · Meus alertas (agrupados) · Ofertas · Temporada.
 // Preços sempre com fonte, moeda, base ("a partir de, por pessoa em cabine dupla") e data. Nada é inventado.
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Anchor, Bell, CalendarDays, ChevronDown, ExternalLink, Layers, List, MapPin, Pause, Play, Search, Ship, SlidersHorizontal, Trash2, Ungroup, Users, X } from "lucide-react";
+import { Anchor, Bell, Tag, CalendarDays, ChevronDown, ExternalLink, Layers, List, MapPin, Pause, Play, Search, Ship, SlidersHorizontal, Trash2, Ungroup, Users, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -13,7 +13,7 @@ import SiteHeader from "@/components/SiteHeader";
 import AuthDialog from "@/components/AuthDialog";
 import ProfileDialog from "@/components/ProfileDialog";
 import { supabase } from "@/integrations/supabase/client";
-import { AbasSecao } from "@/components/PriceVisuals";
+import { AbasSecao, ChaveAgrupar, gravarPreferencia, lerPreferencia, type ModoAgrupar } from "@/components/PriceVisuals";
 import { useAuth } from "@/hooks/useAuth";
 import {
   AGRUPAMENTOS,
@@ -418,6 +418,123 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar }: { itens: Moni
   );
 }
 
+// ---------------- Melhores ofertas ----------------
+
+interface OfertaCruzeiro { m: Monitorado; saida: Saida; preco: Preco; sit: ReturnType<typeof situacaoAlerta> }
+
+/** Até 5 saídas mais baratas (com preço e ainda por vir) de cada alerta ativo, coloridas pelo alvo daquele alerta. */
+function ofertasDosAlertas(itens: Monitorado[], saidas: Saida[], precos: Preco[], hoje: string): OfertaCruzeiro[] {
+  const porId = new Map(saidas.map((s) => [s.id, s]));
+  const out: OfertaCruzeiro[] = [];
+  for (const m of itens) {
+    if (m.status === "pausado" || (m.monitor_until && m.monitor_until < hoje)) continue;
+    const candidatas = m.sailing_id
+      ? [porId.get(m.sailing_id)].filter(Boolean) as Saida[]
+      : (() => { const f = { ...FILTROS_PADRAO, ...m.search } as FiltrosBusca; return filtrarPorPreco(filtrarSaidas(saidas, f, hoje), precos, f.precoMax, f.moedaMax); })();
+    const comPreco = ordenarPorPreco(candidatas.filter((s) => s.kind !== "escala" && s.embark_date >= hoje && ultimoPreco(precos, s.id)), precos).slice(0, 5);
+    for (const s of comPreco) {
+      const preco = ultimoPreco(precos, s.id)!;
+      out.push({ m, saida: s, preco, sit: situacaoAlerta(preco, m.target_price, m.target_basis, m.currency, m.adults + m.children_ages.length, m.cabins) });
+    }
+  }
+  const ordemMoeda = (c: string) => (c === "BRL" ? 0 : 1);
+  return out.sort((a, b) => ordemMoeda(a.preco.currency) - ordemMoeda(b.preco.currency) || a.preco.price - b.preco.price);
+}
+
+function MelhoresOfertas({ logado, itens, saidas, precos, onBuscar, onEntrar, onAlertar }: {
+  logado: boolean; itens: Monitorado[]; saidas: Saida[]; precos: Preco[]; onBuscar: () => void; onEntrar: () => void; onAlertar: (s: Saida) => void;
+}) {
+  const hoje = hojeSP();
+  const [modo, setModoState] = useState<ModoAgrupar>(() => lerPreferencia("cruzeiros-ofertas-agrupar", "lista"));
+  const setModo = (v: ModoAgrupar) => { setModoState(v); gravarPreferencia("cruzeiros-ofertas-agrupar", v); };
+  const [soAlvo, setSoAlvo] = useState(false);
+  const [aberto, setAberto] = useState<string | null>(null);
+  const todas = useMemo(() => ofertasDosAlertas(itens, saidas, precos, hoje), [itens, saidas, precos, hoje]);
+  const lista = todas.filter((o) => !soAlvo || o.sit === "atingido");
+  const temporada = useMemo(() => ordenarPorPreco(saidas.filter((s) => s.kind !== "escala" && s.embark_date >= hoje && ultimoPreco(precos, s.id)), precos).slice(0, 10), [saidas, precos, hoje]);
+
+  const ordemSit = ["atingido", "perto", "acima", "sem_alvo", "nao_comparavel", "sem_preco"] as const;
+  const grupos: { chave: string; titulo: string | null; itens: OfertaCruzeiro[] }[] =
+    modo === "lista" ? [{ chave: "todos", titulo: null, itens: lista }]
+    : modo === "situacao" ? ordemSit.map((k) => ({ chave: k, titulo: COR_SITUACAO[k].rotulo, itens: lista.filter((o) => o.sit === k) })).filter((g) => g.itens.length)
+    : modo === "destino" ? [...new Set(lista.map((o) => o.saida.embark_port))].map((p) => ({ chave: p, titulo: `Saindo de ${p}`, itens: lista.filter((o) => o.saida.embark_port === p) }))
+    : [...new Set(lista.map((o) => o.m.trip_name ?? ""))].map((t) => ({ chave: t || "__sem", titulo: t || "Sem grupo", itens: lista.filter((o) => (o.m.trip_name ?? "") === t) }));
+
+  return (
+    <div className="space-y-5">
+      <section className="space-y-3" aria-labelledby="ofertas-alertas-cruzeiro">
+        <div className="space-y-2 rounded-xl border bg-card/60 p-3">
+          <h2 id="ofertas-alertas-cruzeiro" className="text-xl font-bold">Melhores ofertas dos seus alertas</h2>
+          <p className="text-xs text-muted-foreground">Até 5 saídas mais baratas de cada alerta ativo, do menor preço para o maior (reais primeiro). Preço "a partir de, por pessoa em cabine dupla", com fonte e data; o robô atualiza todo domingo.</p>
+          {logado && !!itens.length && <>
+            <ChaveAgrupar modo={modo} onChange={setModo} rotuloDestino="Porto de saída" />
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4" checked={soAlvo} onChange={(e) => setSoAlvo(e.target.checked)} />Só ofertas no alvo ou abaixo</label>
+          </>}
+        </div>
+        {!logado ? (
+          <div className="rounded-xl border p-4 text-center text-sm">Para ver as ofertas dos seus alertas, <button type="button" className="text-blue-700 underline" onClick={onEntrar}>entre na sua conta</button>.</div>
+        ) : !itens.length ? (
+          <div className="rounded-xl border border-dashed p-5 text-center text-sm">
+            <Tag className="mx-auto mb-2 h-8 w-8 text-primary" aria-hidden />
+            <p className="font-medium">Crie um alerta de cruzeiro para ver as melhores ofertas aqui.</p>
+            <Button className="mt-3" onClick={onBuscar}><Search className="mr-1 h-4 w-4" aria-hidden />Buscar cruzeiros</Button>
+          </div>
+        ) : !lista.length ? (
+          <p className="rounded-md border border-dashed p-4 text-center text-sm text-muted-foreground">{soAlvo ? "Nenhuma oferta no alvo ainda." : "Ainda sem preços confirmados para as saídas dos seus alertas."}</p>
+        ) : grupos.map((g) => (
+          <div key={g.chave} className="space-y-2">
+            {g.titulo && (
+              <div className="flex items-center justify-between rounded-md bg-sky-50 px-3 py-1.5 text-sm text-sky-950 shadow-sm">
+                <span className="font-semibold">{g.titulo} <span className="font-normal">· {g.itens.length}</span></span>
+              </div>
+            )}
+            <ul className="space-y-2">
+              {g.itens.map((o) => {
+                const k = `${o.m.id}-${o.saida.id}`;
+                const cmp = compararAlvo(o.preco, o.m.target_price, o.m.target_basis, o.m.currency, o.m.adults + o.m.children_ages.length, o.m.cabins);
+                const cor = COR_SITUACAO[o.sit];
+                return (
+                  <li key={k} className={`space-y-2 rounded-lg border-2 p-3 text-sm ${cor.cartao}`}>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-semibold leading-tight">{o.saida.ship} <span className="text-xs font-normal text-muted-foreground">· {o.saida.line}</span></p>
+                        <p className="mt-0.5 text-xs"><b>{o.saida.embark_port}</b> {fmtData(o.saida.embark_date)} → <b>{o.saida.disembark_port ?? "?"}</b> {fmtData(o.saida.disembark_date)}{o.saida.nights ? ` · ${o.saida.nights} noites` : ""}</p>
+                      </div>
+                      <PrecoPill preco={o.preco} grande />
+                    </div>
+                    <p className={`text-xs font-medium ${cor.texto}`}>
+                      {cor.rotulo}{cmp && cmp.comparavel ? ` · ${cmp.pct > 0 ? "+" : ""}${cmp.pct.toFixed(0)}% do alvo${cmp.estimado ? " (estimado)" : ""}` : ""}
+                      {` · alerta: ${o.m.label}`}{modo !== "viagem" && o.m.trip_name ? ` · ${o.m.trip_name}` : ""}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground">Fonte: {o.preco.source} · {dataHora(o.preco.observed_at)}</p>
+                    <div className="flex flex-wrap gap-2">
+                      {o.preco.source_url && (
+                        <a href={o.preco.source_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground">
+                          Ver oferta <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+                        </a>
+                      )}
+                      <Button size="sm" variant="outline" onClick={() => setAberto(aberto === k ? null : k)}>{aberto === k ? "Fechar" : "Ver nos sites"}</Button>
+                    </div>
+                    {aberto === k && <LinksLista links={linksDaSaida(o.saida, { adultos: o.m.adults, criancas: o.m.children_ages.length })} />}
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ))}
+      </section>
+
+      <section className="space-y-2" aria-labelledby="ofertas-temporada">
+        <h2 id="ofertas-temporada" className="text-lg font-bold">Menores preços cadastrados</h2>
+        <p className="text-xs text-muted-foreground">As 10 saídas mais baratas com preço confirmado (todas as regiões), para quem ainda não tem alerta.</p>
+        {temporada.length ? (
+          <ul className="space-y-2">{temporada.map((s) => <CartaoSaida key={s.id} s={s} precos={precos} pax={{ adultos: 2, criancas: 0 }} onAlertar={onAlertar} />)}</ul>
+        ) : <p className="rounded-md border border-dashed p-4 text-center text-sm text-muted-foreground">Ainda sem preços confirmados.</p>}
+      </section>
+    </div>
+  );
+}
+
 // ---------------- Temporada ----------------
 
 function Temporada({ navios, saidas, precos }: { navios: Navio[]; saidas: Saida[]; precos: Preco[] }) {
@@ -461,7 +578,7 @@ function Temporada({ navios, saidas, precos }: { navios: Navio[]; saidas: Saida[
 
 // ---------------- Página ----------------
 
-type Aba = "buscar" | "alertas" | "temporada";
+type Aba = "buscar" | "alertas" | "ofertas" | "temporada";
 
 export default function Cruzeiros() {
   const { user } = useAuth();
@@ -576,6 +693,7 @@ export default function Cruzeiros() {
   const naBr = (navios.data ?? []).filter((n) => situacaoNavio(n, hoje) === "no_brasil").length;
   const melhorTemporada = useMemo(() => melhorPreco(saidas.filter((s) => s.kind !== "escala" && s.embark_date >= hoje), precos), [saidas, precos, hoje]);
   const qtdAlertas = meus.data?.length ?? 0;
+  const ofertasCruzeiro = useMemo(() => ofertasDosAlertas(meus.data ?? [], saidas, precos, hoje), [meus.data, saidas, precos, hoje]);
   const atingidosCruzeiro = useMemo(() => avaliarAlertas(meus.data ?? [], saidas, precos, hoje).filter((a) => !a.encerrado && a.m.status !== "pausado"
     && situacaoAlerta(a.preco, a.m.target_price, a.m.target_basis, a.m.currency, a.m.adults + a.m.children_ages.length, a.m.cabins) === "atingido").length, [meus.data, saidas, precos, hoje]);
   const erro = navios.error || saidasQ.error;
@@ -597,6 +715,7 @@ export default function Cruzeiros() {
         <AbasSecao<Aba> rotulo="Seções de cruzeiros" ativa={aba} onChange={setAba} abas={[
           { id: "buscar", nome: "Buscar", Icone: Search },
           { id: "alertas", nome: "Meus alertas", Icone: Bell, selo: user ? qtdAlertas : null, seloDestaque: atingidosCruzeiro, corSelo: "bg-blue-600" },
+          { id: "ofertas", nome: "Ofertas", Icone: Tag, selo: user ? ofertasCruzeiro.length : null, seloDestaque: ofertasCruzeiro.filter((o) => o.sit === "atingido").length, corSelo: "bg-emerald-600" },
           { id: "temporada", nome: "Temporada", Icone: Anchor, selo: naBr || null, corSelo: "bg-teal-600" },
         ]} />
 
@@ -766,6 +885,7 @@ export default function Cruzeiros() {
           </div>
         ))}
 
+        {aba === "ofertas" && <MelhoresOfertas logado={!!user} itens={meus.data ?? []} saidas={saidas} precos={precos} onBuscar={() => setAba("buscar")} onEntrar={() => setAuthOpen(true)} onAlertar={pedirAlerta} />}
         {aba === "temporada" && <Temporada navios={navios.data ?? []} saidas={saidas} precos={precos} />}
 
         <details className="rounded-lg border p-3 text-sm">
