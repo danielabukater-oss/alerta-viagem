@@ -409,7 +409,6 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
     const cor = COR_SITUACAO[sit];
     const cmp = compararAlvo(preco, m.target_price, m.target_basis, m.currency, m.adults + m.children_ages.length, m.cabins);
     const res = resultados[m.id];
-    const rodando = buscando.has(m.id);
     const pax = { adultos: m.adults, criancas: m.children_ages.length };
     const links = m.sailing_id && saida ? linksDaSaida(saida, pax) : linksDeBusca({ ...FILTROS_PADRAO, ...m.search } as FiltrosBusca, pax);
     return (
@@ -436,9 +435,6 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
           <span className="col-span-2">{preco ? `Fonte: ${preco.source} · preço de ${dataHora(preco.observed_at)}` : "Ainda sem preço confirmado"}{m.last_checked_at ? ` · conferido ${dataHora(m.last_checked_at)}` : ""}</span>
         </div>
         <div className="flex flex-wrap gap-1">
-          <Button size="sm" disabled={rodando || buscando.size > 0} onClick={() => buscarAgora([m])}>
-            <Search className="mr-1 h-3.5 w-3.5" aria-hidden />{rodando ? "Buscando…" : "Buscar agora"}
-          </Button>
           <Button size="sm" variant="outline" onClick={() => setEditando(m)}><Pencil className="mr-1 h-3.5 w-3.5" aria-hidden />Editar</Button>
           <Button size="sm" variant="outline" onClick={() => abrirMover([m.id], m.label, m.trip_name)}><FolderInput className="mr-1 h-3.5 w-3.5" aria-hidden />Mover</Button>
           <Button size="sm" variant="outline" onClick={() => atualizar([m.id], { status: m.status === "pausado" ? "ativo" : "pausado" }, m.status === "pausado" ? "Reativado" : "Pausado")}>
@@ -489,7 +485,7 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
           </button>
           <div className="flex flex-wrap gap-2">
             <Button size="sm" className="min-w-[140px] flex-1 sm:flex-none" disabled={buscando.size > 0} onClick={() => buscarAgora(ms)}>
-              <Search className="mr-1 h-4 w-4" aria-hidden />{rodando ? "Buscando…" : "Buscar agora"}
+              <Search className="mr-1 h-4 w-4" aria-hidden />{rodando ? "Buscando…" : `Buscar agora (${g.itens.length})`}
             </Button>
             <Button size="sm" variant="outline" className="flex-1 sm:flex-none" disabled={!nAtivos} onClick={() => atualizar(ms.filter((m) => m.status !== "pausado").map((m) => m.id), { status: "pausado" }, "Alertas pausados")}><Pause className="mr-1 h-4 w-4" aria-hidden />Pausar todos</Button>
             <Button size="sm" variant="outline" className="flex-1 sm:flex-none" disabled={!nPausados} onClick={() => atualizar(ms.filter((m) => m.status === "pausado").map((m) => m.id), { status: "ativo" }, "Alertas reativados")}><Play className="mr-1 h-4 w-4" aria-hidden />Reativar todos</Button>
@@ -512,7 +508,7 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 id="meus-alertas-cruzeiro" className="flex items-center gap-2 text-xl font-bold"><Ship className="h-6 w-6 text-primary" aria-hidden />Meus alertas de cruzeiro</h2>
-          <p className="text-sm text-muted-foreground">O robô atualiza os preços todo domingo; "Buscar agora" pega os mais recentes na hora.</p>
+          <p className="text-sm text-muted-foreground">O robô atualiza os preços todo domingo; o "Buscar agora" de cada grupo pega os mais recentes na hora.</p>
         </div>
         <div className="flex items-center gap-2">
           <Button size="sm" onClick={() => { setNomeTxt(""); setNovaSel(new Set()); setDlg({ modo: "nova" }); }}><FolderPlus className="mr-1 h-4 w-4" aria-hidden />Nova viagem</Button>
@@ -543,7 +539,6 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
       {sel.size > 0 && (
         <div className="sticky top-14 z-10 flex flex-wrap items-center gap-2 rounded-lg border bg-primary/10 p-2 text-sm shadow-sm backdrop-blur">
           <span className="font-medium">{sel.size} selecionado(s)</span>
-          <Button size="sm" disabled={buscando.size > 0} onClick={() => buscarAgora(selecionados)}><Search className="mr-1 h-4 w-4" aria-hidden />Buscar agora</Button>
           <Button size="sm" variant="outline" onClick={() => abrirMover([...sel], `${sel.size} alerta(s)`, null)}><FolderInput className="mr-1 h-4 w-4" aria-hidden />Mover para viagem</Button>
           <Button size="sm" variant="outline" onClick={() => atualizar([...sel], { status: "pausado" }, "Pausados").then((ok) => ok && setSel(new Set()))}><Pause className="mr-1 h-4 w-4" aria-hidden />Pausar</Button>
           <Button size="sm" variant="outline" onClick={() => atualizar([...sel], { status: "ativo" }, "Reativados").then((ok) => ok && setSel(new Set()))}><Play className="mr-1 h-4 w-4" aria-hidden />Reativar</Button>
