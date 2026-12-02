@@ -20,17 +20,26 @@ import { useAuth } from "@/hooks/useAuth";
 import {
   RAIOS,
   buscarHoteisNoRaio,
-  buscarHotelInteligente,
   coordenadasDoLugar,
   extrairTripadvisorKey,
   formatarDistancia,
-  hospedagensPerto,
+  ESTADOS_BR,
+  PAISES,
+  buscarComFiltros,
   interpretarLink,
   linkGoogleMaps,
+  linksBuscaExterna,
   semAcento,
+  semelhanca,
+  type FiltrosHotel,
   type HotelDoLink,
   type OsmHotel,
+  type ResultadoBusca,
 } from "@/lib/hotelSearch";
+
+const ROTULO_TIPO_HOSPEDAGEM: Record<string, string> = {
+  hotel: "hotel", guest_house: "pousada", hostel: "hostel", motel: "motel", apartment: "apartamento", chalet: "chalé", resort: "resort",
+};
 
 // As tabelas de hotéis podem ainda não estar em src/integrations/supabase/types.ts.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -161,11 +170,13 @@ function AdicionarPorLink({ link, onSalvar }: { link: HotelDoLink; onSalvar: (h:
       await onSalvar({ ...link, nome: nome.trim(), cidade: cidade.trim() || null });
       setSalvando(false);
     }}>
-      <p className="text-sm font-medium">Link da {link.fonte} reconhecido</p>
+      <p className="text-sm font-medium">{link.curto ? "Link curto de compartilhamento da Booking" : `Link da ${link.fonte} reconhecido`}</p>
       <p className="text-[11px] text-muted-foreground">
-        {link.tripadvisor_key ? "Com o link do TripAdvisor o site já consegue trazer preços de várias lojas (Booking, Agoda, Trip.com…)." : "Com o link da Booking o robô diário traz o preço da Booking deste hotel."} Confira o nome e a cidade:
+        {link.curto ? (
+          <>Esse tipo de link não mostra qual é o hotel. Escreva o nome e a cidade abaixo, ou <a className="text-blue-700 underline" href={link.curto} target="_blank" rel="noreferrer">abra o link</a> e cole aqui o endereço completo da página (booking.com/hotel/…).</>
+        ) : link.tripadvisor_key ? "Com o link do TripAdvisor o site já consegue trazer preços de várias lojas (Booking, Agoda, Trip.com…). Confira o nome e a cidade:" : "Com o link da Booking o robô diário traz o preço da Booking deste hotel. Confira o nome e a cidade:"}
       </p>
-      <Input aria-label="Nome do hotel" value={nome} onChange={(e) => setNome(e.target.value)} />
+      <Input aria-label="Nome do hotel" placeholder="Nome do hotel" value={nome} onChange={(e) => setNome(e.target.value)} />
       <Input aria-label="Cidade" placeholder="Cidade (ajuda a achar no mapa)" value={cidade} onChange={(e) => setCidade(e.target.value)} />
       <Button type="submit" size="sm" disabled={salvando}>{salvando ? "Adicionando…" : "Adicionar hotel"}</Button>
     </form>
@@ -187,85 +198,62 @@ function Secao({ titulo, aberta = true, children }: { titulo: string; aberta?: b
 
 // ---------------- Escolha do hotel ----------------
 
+const FILTROS_VAZIOS: FiltrosHotel = { nome: "", pais: "Brasil", estado: "", cidade: "", praia: "" };
+
 function EscolherHotel({ onSalvar, onSalvarManual, onSalvarLink }: { onSalvar: (h: OsmHotel) => Promise<unknown>; onSalvarManual: (h: HotelManual) => Promise<unknown>; onSalvarLink: (h: HotelDoLink) => Promise<unknown> }) {
-  const [modo, setModo] = useState<"nome" | "mapa">("nome");
-  const [termo, setTermo] = useState("");
-  const [sugestoes, setSugestoes] = useState<OsmHotel[]>([]);
-  const [buscandoNome, setBuscandoNome] = useState(false);
-  const [regiao, setRegiao] = useState<string | null>(null);
-  const [achou, setAchou] = useState(true);
-  const [buscou, setBuscou] = useState(false);
+  const [modo, setModo] = useState<"filtros" | "mapa">("filtros");
+  const [f, setF] = useState<FiltrosHotel>(() => {
+    try { return { ...FILTROS_VAZIOS, ...JSON.parse(localStorage.getItem("hoteis-filtros") || "{}"), nome: "" }; } catch { return FILTROS_VAZIOS; }
+  });
+  const set = (k: keyof FiltrosHotel, v: string) => setF((x) => ({ ...x, [k]: v, ...(k === "pais" ? { estado: "" } : {}) }));
+  const [res, setRes] = useState<(ResultadoBusca & { raio: number | null }) | null>(null);
+  const [buscando, setBuscando] = useState(false);
+  const [ampliar, setAmpliar] = useState(1);
+  const [filtroNome, setFiltroNome] = useState("");
   const [manual, setManual] = useState<"nome" | "ponto" | null>(null);
   const [centro, setCentro] = useState<[number, number]>([-22.9711, -43.1822]);
   const [ponto, setPonto] = useState<[number, number] | null>(null);
   const [raio, setRaio] = useState<number>(500);
-  const [centroBusca, setCentroBusca] = useState<{ lat: number; lon: number; nome: string } | null>(null);
-  const [buscandoMais, setBuscandoMais] = useState(false);
-  const [maisDe, setMaisDe] = useState<string | null>(null);
-  const [filtroNome, setFiltroNome] = useState("");
-  const link = modo === "nome" ? interpretarLink(termo) : null;
   const [noRaio, setNoRaio] = useState<OsmHotel[]>([]);
   const [fonteRaio, setFonteRaio] = useState("");
   const [buscandoRaio, setBuscandoRaio] = useState(false);
   const [selecionados, setSelecionados] = useState<Set<string>>(new Set());
   const abortRef = useRef<AbortController | null>(null);
+  const link = interpretarLink(f.nome);
+  const brasil = semAcento(f.pais) === "brasil";
 
-  // Autocomplete com debounce de 600 ms.
-  useEffect(() => {
-    if (modo !== "nome") return;
-    const t = setTimeout(async () => {
-      abortRef.current?.abort();
-      setMaisDe(null);
-      setFiltroNome("");
-      if (termo.trim().length < 3 || interpretarLink(termo)) {
-        setBuscou(false);
-        return setSugestoes([]);
-      }
-      const ctrl = new AbortController();
-      abortRef.current = ctrl;
-      setBuscandoNome(true);
-      try {
-        const r = await buscarHotelInteligente(termo, ctrl.signal);
-        if (ctrl.signal.aborted) return;
-        setSugestoes(r.hoteis);
-        setRegiao(r.regiao);
-        setCentroBusca(r.centro ?? null);
-        setAchou(r.achou);
-        setBuscou(true);
-      } catch (e) {
-        if ((e as Error).name !== "AbortError") toast.error("Não foi possível buscar agora. Tente de novo em instantes.");
-      } finally {
-        if (!ctrl.signal.aborted) setBuscandoNome(false);
-      }
-    }, 600);
-    return () => clearTimeout(t);
-  }, [termo, modo]);
-
-  const verMais = async () => {
-    if (!centroBusca) return;
-    setBuscandoMais(true);
+  const buscar = async (fator = 1) => {
+    if (!f.nome.trim() && !f.cidade.trim() && !f.praia.trim()) return toast.error("Informe o nome do hotel ou a cidade/praia.");
+    abortRef.current?.abort();
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    setBuscando(true);
+    setAmpliar(fator);
+    setFiltroNome("");
+    try { localStorage.setItem("hoteis-filtros", JSON.stringify({ pais: f.pais, estado: f.estado, cidade: f.cidade, praia: f.praia })); } catch { /* ignora */ }
     try {
-      const lista = await hospedagensPerto(centroBusca.lat, centroBusca.lon, 3000);
-      if (!lista.length) toast.info("Nenhuma outra hospedagem no mapa gratuito nessa região.");
-      else { setSugestoes(lista); setMaisDe(centroBusca.nome); setAchou(true); }
-    } catch {
-      toast.error("Serviço de mapa indisponível agora. Tente de novo em instantes.");
+      const r = await buscarComFiltros(f, fator, ctrl.signal);
+      if (!ctrl.signal.aborted) {
+        setRes(r);
+        if (r.centro) setCentro([r.centro.lat, r.centro.lon]);
+      }
+    } catch (e) {
+      if ((e as Error).name !== "AbortError") toast.error("Os serviços de mapa não responderam. Tente de novo em instantes.");
     } finally {
-      setBuscandoMais(false);
+      if (!ctrl.signal.aborted) setBuscando(false);
     }
   };
-  const filtradas = filtroNome.trim() ? sugestoes.filter((h) => semAcento(h.name).includes(semAcento(filtroNome))) : sugestoes;
 
   const consultarRaio = useCallback(async (lat: number, lon: number, r: number) => {
     setBuscandoRaio(true);
     setNoRaio([]);
     try {
-      const res = await buscarHoteisNoRaio(lat, lon, r);
-      setNoRaio(res.hoteis);
-      setFonteRaio(res.fonte);
-      if (!res.hoteis.length) toast.info("Nenhuma hospedagem no mapa gratuito dentro desse raio. Aumente o raio ou cole o link do hotel na Booking/TripAdvisor.");
+      const resp = await buscarHoteisNoRaio(lat, lon, r);
+      setNoRaio(resp.hoteis);
+      setFonteRaio(resp.fonte);
+      if (!resp.hoteis.length) toast.info("Nenhuma hospedagem no mapa gratuito dentro desse raio. Aumente o raio ou cole o link do hotel na Booking/TripAdvisor.");
     } catch {
-      toast.error("Serviço de mapa indisponível agora. Tente pelo nome.");
+      toast.error("Serviço de mapa indisponível agora. Tente pela busca.");
     } finally {
       setBuscandoRaio(false);
     }
@@ -304,72 +292,117 @@ function EscolherHotel({ onSalvar, onSalvarManual, onSalvarLink }: { onSalvar: (
 
   const ItemHotel = ({ h }: { h: OsmHotel }) => {
     const sel = selecionados.has(chaveOsm(h));
+    const parecido = !!f.nome.trim() && semelhanca(f.nome, h.name) >= 0.5;
     return (
-      <li className="flex items-start gap-2 rounded border p-2 text-sm">
+      <li className={`flex items-start gap-2 rounded-md border p-2 text-sm ${parecido ? "border-green-500 bg-green-50" : "bg-background"}`}>
         <div className="min-w-0 flex-1">
           <p className="truncate font-medium">{h.name}</p>
           <p className="truncate text-xs text-muted-foreground">
-            {[h.distance !== undefined ? formatarDistancia(h.distance) : null, h.address, h.country].filter(Boolean).join(" · ")}
+            {[h.distance !== undefined ? formatarDistancia(h.distance) : null, h.kind && ROTULO_TIPO_HOSPEDAGEM[h.kind], h.address].filter(Boolean).join(" · ")}
           </p>
-          {h.website && <p className="truncate text-xs text-blue-700">{h.website}</p>}
         </div>
         <Button size="sm" variant={sel ? "secondary" : "default"} onClick={() => alternar(h)}>
-          {sel ? "Selecionado" : "Selecionar"}
+          {sel ? "Adicionado" : "Adicionar"}
         </Button>
       </li>
     );
   };
 
+  const lista = res ? (filtroNome.trim() ? res.hoteis.filter((h) => semAcento(h.name).includes(semAcento(filtroNome))) : res.hoteis) : [];
+  const externos = linksBuscaExterna(f);
+
   return (
     <Secao titulo="Escolher o hotel">
       <div className="grid grid-cols-2 gap-1 rounded-md bg-muted p-1 text-sm">
-        {(["nome", "mapa"] as const).map((m) => (
-          <button key={m} type="button" onClick={() => setModo(m)} className={`rounded px-2 py-1 ${modo === m ? "bg-background font-semibold shadow" : ""}`}>
-            {m === "nome" ? "Buscar" : "No mapa"}
+        {(["filtros", "mapa"] as const).map((m) => (
+          <button key={m} type="button" onClick={() => setModo(m)} className={`flex items-center justify-center gap-1 rounded px-2 py-1.5 ${modo === m ? "bg-background font-semibold shadow" : "text-muted-foreground"}`}>
+            {m === "filtros" ? <><Search className="h-4 w-4" aria-hidden />Buscar</> : <><MapPin className="h-4 w-4" aria-hidden />No mapa</>}
           </button>
         ))}
       </div>
 
-      {modo === "nome" ? (
-        <div className="space-y-2">
-          <Label htmlFor="busca-hotel">Hotel, cidade/bairro ou link do hotel</Label>
-          <Input id="busca-hotel" placeholder="Ex.: Fasano Rio · Ubatuba · cole o link da Booking" value={termo} onChange={(e) => setTermo(e.target.value)} />
+      {modo === "filtros" ? (
+        <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (!link) buscar(1); }}>
+          <div className="space-y-1">
+            <Label htmlFor="h-nome">Nome do hotel <span className="font-normal text-muted-foreground">(ou cole o link da Booking/TripAdvisor)</span></Label>
+            <Input id="h-nome" placeholder="Ex.: Canto da Riviera" value={f.nome} onChange={(e) => set("nome", e.target.value)} />
+          </div>
+
           {link ? (
-            <AdicionarPorLink key={link.booking_url ?? link.tripadvisor_key ?? ""} link={link} onSalvar={async (h) => { await onSalvarLink(h); setTermo(""); }} />
+            <AdicionarPorLink key={link.curto ?? link.booking_url ?? link.tripadvisor_key ?? ""} link={{ ...link, cidade: link.cidade ?? (f.cidade.trim() || null), pais: link.pais ?? f.pais }}
+              onSalvar={async (h) => { await onSalvarLink(h); set("nome", ""); }} />
           ) : (
             <>
-              {buscandoNome && <p className="text-xs text-muted-foreground">Buscando…</p>}
-              {!buscandoNome && buscou && (maisDe || regiao) && (
-                <p className="rounded bg-muted px-2 py-1 text-xs">
-                  {maisDe ? `${sugestoes.length} hospedagens em até 3 km de ${maisDe}:` : achou ? `Encontrado perto de ${regiao}:` : `Hospedagens em ${regiao} (${sugestoes.length}):`}
-                </p>
+              <div className="grid grid-cols-2 gap-2 rounded-lg border bg-muted/30 p-2">
+                <div className="space-y-1">
+                  <Label htmlFor="h-pais" className="text-xs">País</Label>
+                  <Input id="h-pais" list="h-paises" value={f.pais} onChange={(e) => set("pais", e.target.value)} />
+                  <datalist id="h-paises">{PAISES.map((p) => <option key={p.codigo} value={p.nome} />)}</datalist>
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="h-estado" className="text-xs">Estado</Label>
+                  {brasil ? (
+                    <select id="h-estado" className="h-10 w-full rounded-md border bg-background px-2 text-sm" value={f.estado} onChange={(e) => set("estado", e.target.value)}>
+                      <option value="">Todos</option>
+                      {ESTADOS_BR.map((e) => <option key={e.uf} value={e.nome}>{e.uf} — {e.nome}</option>)}
+                    </select>
+                  ) : (
+                    <Input id="h-estado" placeholder="opcional" value={f.estado} onChange={(e) => set("estado", e.target.value)} />
+                  )}
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="h-cidade" className="text-xs">Cidade</Label>
+                  <Input id="h-cidade" placeholder="Ex.: Bertioga" value={f.cidade} onChange={(e) => set("cidade", e.target.value)} />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="h-praia" className="text-xs">Praia ou bairro</Label>
+                  <Input id="h-praia" placeholder="Ex.: Riviera de São Lourenço" value={f.praia} onChange={(e) => set("praia", e.target.value)} />
+                </div>
+              </div>
+              <Button type="submit" className="w-full" disabled={buscando}>
+                <Search className="mr-2 h-4 w-4" aria-hidden />{buscando ? "Buscando…" : "Buscar hotéis"}
+              </Button>
+
+              {res && !buscando && (
+                <div className="space-y-2">
+                  <div className="rounded-md bg-muted px-2 py-1.5 text-xs">
+                    <b>{res.hoteis.length}</b> hospedage{res.hoteis.length === 1 ? "m" : "ns"}
+                    {res.regiao ? <> em <b>{res.regiao}</b></> : null}
+                    {res.raio ? ` · até ${formatarDistancia(res.raio)} do centro` : ""}
+                    {f.nome.trim() && (res.achou ? " · em verde, as de nome parecido" : ` · nenhuma com o nome "${f.nome.trim()}" no mapa gratuito`)}
+                  </div>
+                  {res.hoteis.length > 8 && (
+                    <Input aria-label="Filtrar a lista pelo nome" className="h-8 text-xs" placeholder="Filtrar a lista pelo nome" value={filtroNome} onChange={(e) => setFiltroNome(e.target.value)} />
+                  )}
+                  <ul className="max-h-96 space-y-1 overflow-y-auto">{lista.map((h) => <ItemHotel key={chaveOsm(h)} h={h} />)}</ul>
+                  {res.raio && ampliar < 3 && (
+                    <Button type="button" size="sm" variant="outline" className="w-full" onClick={() => buscar(ampliar * 2)}>Ampliar a área da busca</Button>
+                  )}
+                </div>
               )}
-              {sugestoes.length > 8 && (
-                <Input aria-label="Filtrar pelo nome" className="h-8 text-xs" placeholder="Filtrar a lista pelo nome" value={filtroNome} onChange={(e) => setFiltroNome(e.target.value)} />
-              )}
-              <ul className="max-h-96 space-y-1 overflow-y-auto">{filtradas.map((h) => <ItemHotel key={chaveOsm(h)} h={h} />)}</ul>
-              {!buscandoNome && buscou && !sugestoes.length && (
-                <p className="text-xs text-muted-foreground">Nada encontrado no mapa gratuito com esse nome.</p>
-              )}
-              {!buscandoNome && buscou && centroBusca && !maisDe && (
-                <Button type="button" size="sm" variant="outline" className="w-full" disabled={buscandoMais} onClick={verMais}>
-                  {buscandoMais ? "Procurando…" : `Ver mais hospedagens perto de ${centroBusca.nome}`}
-                </Button>
-              )}
-              {manual === "nome" ? (
-                <AdicionarManual nomeInicial={termo} ponto={null} onSalvar={onSalvarManual} onFechar={() => setManual(null)} />
-              ) : (
-                buscou && (
-                  <p className="text-xs text-muted-foreground">
-                    Não achou? Cole aqui o link do hotel na <b>Booking</b> ou no <b>TripAdvisor</b> (funciona para qualquer hotel) ou{" "}
-                    <button type="button" className="text-blue-700 underline" onClick={() => setManual("nome")}>adicione manualmente</button>.
-                  </p>
-                )
+
+              {res && !buscando && (
+                <div className="space-y-2 rounded-lg border border-dashed p-3 text-xs">
+                  <p className="font-medium">Não achou o hotel?</p>
+                  <p className="text-muted-foreground">O mapa gratuito não tem todos os hotéis. Procure na Booking ou no TripAdvisor, abra a página do hotel, copie o link e cole no campo <b>Nome do hotel</b>; funciona para qualquer hotel e já liga os preços.</p>
+                  <div className="flex flex-wrap gap-2">
+                    {externos.map((l) => (
+                      <a key={l.fonte} href={l.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-md border bg-background px-2 py-1 font-medium hover:bg-muted">
+                        Procurar na {l.fonte} <ExternalLink className="h-3 w-3" aria-hidden />
+                      </a>
+                    ))}
+                  </div>
+                  {manual === "nome" ? (
+                    <AdicionarManual nomeInicial={f.nome} ponto={null} onSalvar={onSalvarManual} onFechar={() => setManual(null)} />
+                  ) : (
+                    <button type="button" className="text-blue-700 underline" onClick={() => setManual("nome")}>Ou adicionar manualmente</button>
+                  )}
+                </div>
               )}
             </>
           )}
-          <p className="text-[11px] text-muted-foreground">Busca no mapa gratuito © OpenStreetMap; pousadas pequenas podem faltar, por isso o link da Booking/TripAdvisor é o jeito mais certo.</p>
-        </div>
+          <p className="text-[11px] text-muted-foreground">Mapa gratuito © OpenStreetMap (Nominatim, Photon, Overpass).</p>
+        </form>
       ) : (
         <div className="space-y-2">
           <p className="text-xs text-muted-foreground">Toque no mapa para cravar o ponto e escolha o raio de busca.</p>
@@ -1006,7 +1039,7 @@ export default function Hoteis() {
   const salvarPorLink = async (h: HotelDoLink) => {
     if (!user) return setAuthOpen(true);
     let q = db.from("hotels").select("id");
-    q = h.tripadvisor_key ? q.eq("tripadvisor_key", h.tripadvisor_key) : q.eq("booking_url", h.booking_url);
+    q = h.tripadvisor_key ? q.eq("tripadvisor_key", h.tripadvisor_key) : h.booking_url ? q.eq("booking_url", h.booking_url) : q.ilike("name", h.nome);
     const { data: existente } = await q.limit(1).maybeSingle();
     if (existente) {
       setAtivoId(existente.id);
