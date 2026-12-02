@@ -117,3 +117,25 @@ test("situação do navio na temporada", () => {
   assert.equal(situacaoNavio(n("2026-01-10", "2026-04-01"), HOJE), "foi_embora");
   assert.equal(situacaoNavio(n(null, null), HOJE), "sem_data");
 });
+
+test("revisão: região fora do Brasil pelo país; evitar escala olha o desembarque; data final padrão = fim do mês", async () => {
+  const { regiaoDoPais, lerValor } = await import("../src/lib/cruzeiros");
+  const napoles = saida({ id: "n", embark_date: "2027-03-07", disembark_port: "Naples", disembark_country: "Itália", kind: "reposicionamento", brazil_role: "embarque", itinerary: [] });
+  assert.equal(regiaoDoPais("Itália"), "mediterraneo");
+  assert.deepEqual(filtrarSaidas([napoles], { ...FILTROS_PADRAO, regiao: "mediterraneo" }, HOJE).map((s) => s.id), ["n"]);
+  assert.deepEqual(filtrarSaidas([napoles], { ...FILTROS_PADRAO, excluir: "naples" }, HOJE), []);
+  const l = linksDeBusca({ ...FILTROS_PADRAO, de: "2027-01-30" }, { adultos: 2, criancas: 0 });
+  assert.ok(l.find((x) => x.fonte.startsWith("MSC Cruzeiros"))!.url.includes("departureDateTo=31%2F01%2F2027"));
+  assert.ok(l.some((x) => x.fonte.startsWith("Vacations To Go")));
+  assert.equal(lerValor("1.500"), 1500);
+  assert.equal(lerValor("1.234,56"), 1234.56);
+  assert.equal(lerValor("2500"), 2500);
+  assert.equal(lerValor("R$ 980,00"), 980);
+  assert.equal(lerValor("0"), null);
+  assert.equal(lerValor("abc"), null);
+});
+
+test("revisão: estimativa por cabine/total nunca marca atingido automaticamente", () => {
+  const c = compararAlvo(preco({ price: 500 }), 3000, "cabine", "BRL", 4, 1)!;
+  assert.ok(c.comparavel && c.valor === 2000 && c.estimado && !c.atingido);
+});

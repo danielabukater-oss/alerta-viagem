@@ -27,6 +27,7 @@ import {
   fmtData,
   fmtPreco,
   linksDaSaida,
+  lerValor,
   linksDeBusca,
   nomeMes,
   nomeMesTitulo,
@@ -80,7 +81,7 @@ function LinksLista({ links }: { links: LinkBusca[] }) {
         <li key={l.url + l.fonte}>
           <a href={l.url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 rounded border px-2 py-1.5 text-sm hover:bg-muted">
             <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden />
-            <span className="min-w-0 flex-1 truncate">{l.fonte}</span>
+            <span className="min-w-0 flex-1 break-words">{l.fonte}</span>
             <span className="shrink-0 rounded bg-muted px-1.5 text-[10px] text-muted-foreground">{SELO_LINK[l.tipo]}</span>
           </a>
         </li>
@@ -116,7 +117,7 @@ function Temporada({ navios }: { navios: Navio[] }) {
                   <span className="col-span-2">
                     A partir de <b>{fmtPreco(n.price_from, n.price_currency)}</b> por pessoa (cabine dupla)
                     {n.price_source_url && <> · <a className="text-blue-700 underline" href={n.price_source_url} target="_blank" rel="noopener noreferrer">fonte</a></>}
-                    {" "}· {dataHora(n.updated_at)}
+                    {" "}· verificado em {dataHora(n.updated_at)}
                   </span>
                 )}
               </div>
@@ -194,8 +195,10 @@ function DialogoMonitorar({ pedido, viagens, pax, onFechar, onSalvar }: {
   if (!pedido) return null;
   const titulo = pedido.saida ? `${pedido.saida.ship} · ${pedido.saida.embark_port} ${fmtData(pedido.saida.embark_date)}` : "Esta busca";
   const salvar = async () => {
+    const valor = alvo.trim() ? lerValor(alvo) : null;
+    if (alvo.trim() && valor === null) return void toast.error("Preço-alvo inválido. Ex.: 1.500 ou 1500,00");
     setSalvando(true);
-    await onSalvar({ alvo: alvo ? Number(alvo.replace(",", ".")) : null, base, moeda, viagem: viagem.trim() || null });
+    await onSalvar({ alvo: valor, base, moeda, viagem: viagem.trim() || null });
     setSalvando(false);
   };
   return (
@@ -255,6 +258,7 @@ function MeusCruzeiros({ itens, saidas, precos, onMudou }: { itens: Monitorado[]
     if (!confirm(`Excluir "${m.label}" de Meus cruzeiros?`)) return;
     const { error } = await db.from("cruise_alerts").delete().eq("id", m.id);
     if (error) return toast.error("Não foi possível excluir.");
+    setSel((x) => { const n = new Set(x); n.delete(m.id); return n; });
     toast.success("Excluído");
     onMudou();
   };
@@ -270,17 +274,17 @@ function MeusCruzeiros({ itens, saidas, precos, onMudou }: { itens: Monitorado[]
   const editarAlvo = (m: Monitorado) => {
     const v = prompt(`Preço-alvo por ${m.target_basis} em ${m.currency} (vazio = sem alvo):`, m.target_price ? String(m.target_price) : "");
     if (v === null) return;
-    const n = v.trim() ? Number(v.replace(",", ".")) : null;
-    if (n !== null && !(n > 0)) return toast.error("Valor inválido.");
+    const n = v.trim() ? lerValor(v) : null;
+    if (v.trim() && n === null) return toast.error("Valor inválido. Ex.: 1.500 ou 1500,00");
     atualizar([m.id], { target_price: n, status: m.status === "atingido" ? "ativo" : m.status }, "Alvo atualizado");
   };
 
-  const Item = ({ m }: { m: Monitorado }) => {
+  const item = (m: Monitorado) => {
     const s = m.sailing_id ? porId.get(m.sailing_id) : undefined;
     const preco = s ? ultimoPreco(precos, s.id) : null;
     const cmp = compararAlvo(preco, m.target_price, m.target_basis, m.currency, m.adults + m.children_ages.length, m.cabins);
     return (
-      <li className={`space-y-1 rounded-md border p-2 text-sm ${m.status === "pausado" ? "opacity-60" : ""}`}>
+      <li key={m.id} className={`space-y-1 rounded-md border p-2 text-sm ${m.status === "pausado" ? "opacity-60" : ""}`}>
         <div className="flex items-start gap-2">
           <input type="checkbox" aria-label={`Selecionar ${m.label}`} className="mt-1" checked={sel.has(m.id)} onChange={(e) => {
             const n = new Set(sel); if (e.target.checked) n.add(m.id); else n.delete(m.id); setSel(n);
@@ -292,12 +296,12 @@ function MeusCruzeiros({ itens, saidas, precos, onMudou }: { itens: Monitorado[]
               {!agrupar && m.trip_name ? ` · Grupo: ${m.trip_name}` : ""}
             </p>
             <p className="text-xs">
-              {preco ? <>Atual: <b>{fmtPreco(preco.price, preco.currency)}</b> p/ pessoa ({preco.source}, {dataHora(preco.observed_at)})</> : "Sem preço confirmado ainda"}
+              {preco ? <>Atual: a partir de <b>{fmtPreco(preco.price, preco.currency)}</b> por pessoa em cabine dupla ({preco.source}, {dataHora(preco.observed_at)})</> : "Sem preço confirmado ainda"}
               {" · "}Alvo: {m.target_price ? `${fmtPreco(m.target_price, m.currency)} por ${m.target_basis}` : "não definido"}
             </p>
             {cmp && (cmp.comparavel ? (
               <p className={`text-xs font-medium ${cmp.atingido ? "text-green-700" : "text-muted-foreground"}`}>
-                {cmp.atingido ? "Alvo atingido! " : ""}{cmp.estimado ? "Estimado: " : ""}{fmtPreco(cmp.valor, m.currency)} ({cmp.pct > 0 ? "+" : ""}{cmp.pct.toFixed(0)}% do alvo)
+                {cmp.atingido ? "Alvo atingido! " : ""}{cmp.estimado ? (cmp.diferenca <= 0 ? "Estimativa abaixo do alvo (confirme no site): " : "Estimado: ") : ""}{fmtPreco(cmp.valor, m.currency)} ({cmp.pct > 0 ? "+" : ""}{cmp.pct.toFixed(0)}% do alvo)
               </p>
             ) : <p className="text-xs text-amber-700">Não comparável: {cmp.motivo}</p>)}
             <p className="text-[11px] text-muted-foreground">
@@ -338,13 +342,15 @@ function MeusCruzeiros({ itens, saidas, precos, onMudou }: { itens: Monitorado[]
         </div>
       )}
       {agrupar ? grupos.map((g) => {
-        const comPreco = g.itens.map((m) => (m.sailing_id ? ultimoPreco(precos, m.sailing_id) : null)).filter((p): p is Preco => !!p && p.currency === "BRL");
-        const menor = comPreco.length ? Math.min(...comPreco.map((p) => p.price)) : null;
+        const comPreco = g.itens.map((m) => (m.sailing_id ? ultimoPreco(precos, m.sailing_id) : null)).filter((p): p is Preco => !!p);
+        const moedaGrupo = comPreco.some((p) => p.currency === "BRL") ? "BRL" : comPreco[0]?.currency;
+        const naMoeda = comPreco.filter((p) => p.currency === moedaGrupo);
+        const menor = naMoeda.length ? naMoeda.reduce((a, b) => (b.price < a.price ? b : a)) : null;
         const atingidos = g.itens.filter((m) => m.status === "atingido").length;
         return (
           <div key={g.chave} className="space-y-2 rounded-md border border-dashed p-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="font-semibold">{g.nome ?? "Sem grupo"} <span className="text-xs font-normal text-muted-foreground">· {g.itens.length} cruzeiro(s){menor ? ` · menor ${fmtPreco(menor, "BRL")}` : ""}{atingidos ? ` · ${atingidos} alvo(s) atingido(s)` : ""}</span></p>
+              <p className="font-semibold">{g.nome ?? "Sem grupo"} <span className="text-xs font-normal text-muted-foreground">· {g.itens.length} cruzeiro(s){menor ? ` · menor: a partir de ${fmtPreco(menor.price, menor.currency)} p/ pessoa (${menor.source}, ${dataHora(menor.observed_at)})` : ""}{atingidos ? ` · ${atingidos} alvo(s) atingido(s)` : ""}</span></p>
               {g.nome && (
                 <div className="flex gap-1">
                   <Button size="sm" variant="outline" onClick={() => {
@@ -357,10 +363,10 @@ function MeusCruzeiros({ itens, saidas, precos, onMudou }: { itens: Monitorado[]
                 </div>
               )}
             </div>
-            <ul className="space-y-2">{g.itens.map((m) => <Item key={m.id} m={m} />)}</ul>
+            <ul className="space-y-2">{g.itens.map(item)}</ul>
           </div>
         );
-      }) : <ul className="space-y-2">{itens.map((m) => <Item key={m.id} m={m} />)}</ul>}
+      }) : <ul className="space-y-2">{itens.map(item)}</ul>}
     </Secao>
   );
 }
@@ -397,9 +403,11 @@ export default function Cruzeiros() {
   const [f, setF] = useState<FiltrosBusca>(FILTROS_PADRAO);
   const [aplicado, setAplicado] = useState<{ f: FiltrosBusca; em: string } | null>(null);
   const [porMes, setPorMes] = useState(true);
-  const [adultos, setAdultos] = useState(2);
+  const [adultosTxt, setAdultosTxt] = useState("2");
   const [idades, setIdades] = useState<number[]>([]);
-  const [cabines, setCabines] = useState(1);
+  const [cabinesTxt, setCabinesTxt] = useState("1");
+  const adultos = Math.min(12, Math.max(1, Number(adultosTxt) || 1));
+  const cabines = Math.min(6, Math.max(1, Number(cabinesTxt) || 1));
   const [tipoCabine, setTipoCabine] = useState<Monitorado["cabin_type"]>("qualquer");
   const [pedido, setPedido] = useState<PedidoMonitorar | null>(null);
   const set = <K extends keyof FiltrosBusca>(k: K, v: FiltrosBusca[K]) => setF((x) => ({ ...x, [k]: v }));
@@ -493,8 +501,8 @@ export default function Cruzeiros() {
           <div className="space-y-2 rounded-md bg-muted/50 p-2">
             <p className="text-sm font-medium">Passageiros e cabines</p>
             <div className="grid grid-cols-3 gap-2">
-              <div><Label htmlFor="c-ad">Adultos</Label><Input id="c-ad" type="number" min={1} max={12} value={adultos} onChange={(e) => setAdultos(Math.max(1, Number(e.target.value) || 1))} /></div>
-              <div><Label htmlFor="c-cab">Cabines</Label><Input id="c-cab" type="number" min={1} max={6} value={cabines} onChange={(e) => setCabines(Math.max(1, Number(e.target.value) || 1))} /></div>
+              <div><Label htmlFor="c-ad">Adultos</Label><Input id="c-ad" type="number" inputMode="numeric" min={1} max={12} value={adultosTxt} onChange={(e) => setAdultosTxt(e.target.value)} onBlur={() => setAdultosTxt(String(adultos))} /></div>
+              <div><Label htmlFor="c-cab">Cabines</Label><Input id="c-cab" type="number" inputMode="numeric" min={1} max={6} value={cabinesTxt} onChange={(e) => setCabinesTxt(e.target.value)} onBlur={() => setCabinesTxt(String(cabines))} /></div>
               <div><Label htmlFor="c-tipo">Cabine</Label>
                 <select id="c-tipo" className="h-10 w-full rounded-md border bg-background px-2 text-sm" value={tipoCabine} onChange={(e) => setTipoCabine(e.target.value as Monitorado["cabin_type"])}>
                   <option value="qualquer">qualquer</option><option value="interna">interna</option><option value="externa">externa</option><option value="varanda">varanda</option><option value="suite">suíte</option>
@@ -557,6 +565,7 @@ export default function Cruzeiros() {
             <li>Não existe API gratuita com preço de cabine para sua ocupação exata: confirme o valor final no site da companhia pelos links.</li>
             <li>Preços em dólar vêm de sites internacionais (CruiseMapper/cruisetimetables) e não são comparados com alvos em reais.</li>
             <li>Fora do Brasil, a busca usa links prontos para os sites das companhias; qualquer porto do mundo pode ser digitado.</li>
+            <li>Ofertas com desconto: veja o Vacations To Go (90-Day Ticker e "Find a Bargain"), sempre nos links dos resultados. Preços em dólar, por pessoa.</li>
           </ul>
         </Secao>
       </main>

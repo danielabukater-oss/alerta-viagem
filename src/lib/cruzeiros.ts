@@ -124,7 +124,17 @@ const contem = (a: string | null | undefined, b: string) => !b || norm(a).includ
 
 export const ehBrasil = (pais: string | null | undefined) => norm(pais) === "brasil";
 
-/** Aplica os filtros às saídas cadastradas (calendário). Escalas só aparecem quando pedidas. */
+// País -> região (para filtrar saídas fora do Brasil pelo país de embarque ou desembarque).
+const PAIS_REGIAO: Record<string, RegiaoId> = {
+  brasil: "brasil", argentina: "america_do_sul", uruguai: "america_do_sul", chile: "america_do_sul",
+  italia: "mediterraneo", espanha: "mediterraneo", franca: "mediterraneo", portugal: "mediterraneo", grecia: "mediterraneo", croacia: "mediterraneo", malta: "mediterraneo", turquia: "mediterraneo", marrocos: "mediterraneo",
+  alemanha: "norte_europa", "reino unido": "norte_europa", dinamarca: "norte_europa", noruega: "norte_europa", suecia: "norte_europa", holanda: "norte_europa", finlandia: "norte_europa", islandia: "norte_europa",
+  eua: "eua_canada", "estados unidos": "eua_canada", canada: "eua_canada", bahamas: "caribe", mexico: "caribe", "porto rico": "caribe",
+  "emirados arabes unidos": "oriente_medio", catar: "oriente_medio", japao: "asia", china: "asia", singapura: "asia", australia: "oceania", "nova zelandia": "oceania", "africa do sul": "africa",
+};
+export const regiaoDoPais = (pais: string | null | undefined): RegiaoId | null => PAIS_REGIAO[norm(pais)] ?? null;
+
+/** Aplica os filtros às saídas cadastradas (calendário), inclusive escalas de navios estrangeiros. */
 export function filtrarSaidas(saidas: Saida[], f: FiltrosBusca, hoje: string): Saida[] {
   return saidas
     .filter((s) => s.embark_date >= hoje) // só embarques/escalas futuros (dá para reservar ou ver o navio)
@@ -132,11 +142,11 @@ export function filtrarSaidas(saidas: Saida[], f: FiltrosBusca, hoje: string): S
       if (f.regiao !== "mundo") {
         if (f.regiao === "brasil" && !s.brazil_role) return false;
         if (f.regiao === "america_do_sul" && !(s.region === "brasil" || s.region === "america_do_sul")) return false;
-        if (!["brasil", "america_do_sul"].includes(f.regiao) && s.region !== f.regiao) return false;
+        if (!["brasil", "america_do_sul"].includes(f.regiao) && regiaoDoPais(s.embark_country) !== f.regiao && regiaoDoPais(s.disembark_country) !== f.regiao) return false;
       }
       if (f.porto && !contem(s.embark_port, f.porto)) return false;
       if (f.destino && !(contem(s.disembark_port, f.destino) || s.itinerary.some((p) => contem(p, f.destino)))) return false;
-      if (f.excluir && s.itinerary.some((p) => norm(p).includes(norm(f.excluir)))) return false;
+      if (f.excluir && [...s.itinerary, s.disembark_port ?? ""].some((p) => norm(p).includes(norm(f.excluir)))) return false;
       if (f.de && s.embark_date < f.de) return false;
       if (f.ate && s.embark_date > f.ate) return false;
       if (f.noitesMin && (s.nights ?? 0) < f.noitesMin) return false;
@@ -209,9 +219,10 @@ export function resumoHistorico(precos: Preco[], sailingId: string) {
 export function compararAlvo(preco: Preco | null, alvo: number | null, base: "pessoa" | "cabine" | "total", moedaAlvo: string, pax: number, cabines: number) {
   if (!preco || !alvo) return null;
   if (preco.currency !== moedaAlvo) return { comparavel: false as const, motivo: `preço em ${preco.currency}, alvo em ${moedaAlvo}` };
-  const valor = base === "pessoa" ? preco.price : base === "cabine" ? preco.price * Math.min(2, Math.max(1, Math.round(pax / cabines))) : preco.price * pax;
+  // Por cabine: pessoas por cabine (arredondado para cima). Estimativas nunca contam como "atingido" automático.
+  const valor = base === "pessoa" ? preco.price : base === "cabine" ? preco.price * Math.max(1, Math.ceil(pax / cabines)) : preco.price * pax;
   const dif = valor - alvo;
-  return { comparavel: true as const, valor, estimado: base !== "pessoa", atingido: dif <= 0, diferenca: dif, pct: (dif / alvo) * 100 };
+  return { comparavel: true as const, valor, estimado: base !== "pessoa", atingido: base === "pessoa" && dif <= 0, diferenca: dif, pct: (dif / alvo) * 100 };
 }
 
 // ---------------- Links de busca ----------------
@@ -234,14 +245,30 @@ const PAGINAS: { fonte: string; url: string; site: string }[] = [
   { fonte: "CVC Cruzeiros", url: "https://www.cvc.com.br/cruzeiros", site: "cvc.com.br" },
   { fonte: "Princess", url: "https://www.princess.com/cruise-search/", site: "princess.com" },
   { fonte: "CruiseMapper (agenda de portos)", url: "https://www.cruisemapper.com/cruise-search", site: "cruisemapper.com" },
-  { fonte: "Vacations To Go", url: "https://www.vacationstogo.com/index.cfm", site: "vacationstogo.com" },
 ];
+
+/** Vacations To Go: páginas vistas em 02/12/2026 (ofertas aparecem no "Find a Bargain"/90-Day Ticker do site). */
+export const LINKS_VTG = {
+  ticker: "https://www.vacationstogo.com/index.cfm",
+  americaDoSul: "https://www.vacationstogo.com/south_america_cruises.cfm",
+  brasil: "https://www.vacationstogo.com/cruise_port/Brazil_(Any_Port).cfm",
+  rio: "https://www.vacationstogo.com/cruise_port/Rio_de_Janeiro__Brazil.cfm",
+};
+
+/** Converte valor digitado em pt-BR ("1.500", "1.234,56", "2500") em número; null se inválido. */
+export function lerValor(v: string): number | null {
+  const t = v.trim().replace(/[R$\sUS€]/g, "");
+  if (!t) return null;
+  const n = Number(t.includes(",") ? t.replace(/\./g, "").replace(",", ".") : /^\d{1,3}(\.\d{3})+$/.test(t) ? t.replace(/\./g, "") : t);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
 
 /** Monta os links de busca para os filtros (qualquer porto/região do mundo). */
 export function linksDeBusca(f: FiltrosBusca, pax: { adultos: number; criancas: number }): LinkBusca[] {
   const out: LinkBusca[] = [];
   const de = f.de || "";
-  const ate = f.ate || (de ? de.slice(0, 8) + "28" : "");
+  // Sem data final: último dia do mês da data inicial (nunca antes dela).
+  const ate = f.ate || (de ? new Date(Date.UTC(Number(de.slice(0, 4)), Number(de.slice(5, 7)), 0)).toISOString().slice(0, 10) : "");
   const temDatas = !!de && !!ate;
   const nomeRegiao = REGIOES.find((r) => r.id === f.regiao)?.nome ?? "";
   const mesTexto = de ? nomeMes(de.slice(0, 7)) : "";
@@ -297,6 +324,13 @@ export function linksDeBusca(f: FiltrosBusca, pax: { adultos: number; criancas: 
     out.push({ fonte: "Cruise Critic (por mês)", url: `https://www.cruisecritic.com/find-a-cruise/month-${en}-${ano}`, tipo: "filtrado" });
   }
   for (const p of PAGINAS) out.push({ fonte: p.fonte, url: p.url, tipo: "pagina" });
+  // Vacations To Go (ofertas/descontos; pedido do Daniel): ticker de ofertas + região.
+  out.push({ fonte: "Vacations To Go — ofertas (90-Day Ticker)", url: LINKS_VTG.ticker, tipo: "pagina" });
+  if (["brasil", "america_do_sul", "mundo"].includes(f.regiao)) {
+    out.push({ fonte: "Vacations To Go — América do Sul", url: LINKS_VTG.americaDoSul, tipo: "pagina" });
+    out.push({ fonte: "Vacations To Go — saídas do Brasil", url: LINKS_VTG.brasil, tipo: "pagina" });
+  }
+  out.push({ fonte: "Google em vacationstogo.com", url: `https://www.google.com/search?q=${q(`${termos} site:vacationstogo.com`)}`, tipo: "google" });
   // Busca na web com todos os termos (cobre qualquer companhia e porto do mundo).
   out.push({ fonte: "Google — todos os sites", url: `https://www.google.com/search?q=${q(termos)}`, tipo: "google" });
   if (f.porto) out.push({ fonte: `Agenda de navios em ${f.porto}`, url: `https://www.google.com/search?q=${q(`${f.porto} port cruise schedule site:cruisemapper.com`)}`, tipo: "google" });
@@ -304,7 +338,9 @@ export function linksDeBusca(f: FiltrosBusca, pax: { adultos: number; criancas: 
     if (f.companhia && !norm(site).includes(norm(f.companhia).split(" ")[0])) continue;
     out.push({ fonte: `Google em ${site}`, url: `https://www.google.com/search?q=${q(`${termos} site:${site}`)}`, tipo: "google" });
   }
-  return out;
+  // Vacations To Go primeiro (pedido do Daniel), depois as demais na ordem acima.
+  const vtg = out.filter((l) => l.fonte.includes("Vacations To Go") || l.url.includes("vacationstogo"));
+  return [...vtg, ...out.filter((l) => !vtg.includes(l))];
 }
 
 /** Links para uma saída específica do calendário. */
@@ -318,6 +354,7 @@ export function linksDaSaida(s: Saida, pax: { adultos: number; criancas: number 
   }
   if (norm(s.line).startsWith("costa")) out.push({ fonte: "Costa Cruzeiros", url: "https://www.costacruzeiros.com/", tipo: "pagina" });
   out.push({ fonte: "CVC Cruzeiros", url: "https://www.cvc.com.br/cruzeiros", tipo: "pagina" });
+  out.push({ fonte: "Vacations To Go — ofertas", url: ehBrasil(s.embark_country) ? LINKS_VTG.brasil : LINKS_VTG.ticker, tipo: "pagina" });
   const termos = `cruzeiro ${s.ship} ${s.embark_port} ${fmtData(s.embark_date)}${s.nights ? ` ${s.nights} noites` : ""}`;
   out.push({ fonte: "Google — preço desta saída", url: `https://www.google.com/search?q=${q(termos)}`, tipo: "google" });
   out.push({ fonte: "Fonte da data", url: s.source_url, tipo: "pagina" });

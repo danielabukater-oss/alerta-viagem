@@ -47,10 +47,11 @@ ship_rows = [{
 
 sail_rows, price_rows, vistos = [], [], set()
 for c in cruises:
-    key = "|".join([c["line"], c["ship"], c["embark_port"], c["embark_date"], c.get("kind") or ""]).lower()
+    nights = c.get("nights") if c.get("kind") != "escala" else None
+    # Chave inclui desembarque e noites: o mesmo navio/data pode ter roteiros diferentes (ex.: Santos→Lisboa 14n e →Nápoles 24n).
+    key = "|".join([c["line"], c["ship"], c["embark_port"], c["embark_date"], c.get("kind") or "", c.get("disembark_port") or "", str(nights or "")]).lower()
     if key in vistos: continue
     vistos.add(key)
-    nights = c.get("nights") if c.get("kind") != "escala" else None
     sail_rows.append({
         "k": key, "line": c["line"], "ship": c["ship"], "ep": c["embark_port"], "ec": c.get("embark_country"), "ed": c["embark_date"],
         "dp": c.get("disembark_port"), "dc": c.get("disembark_country"), "dd": c.get("disembark_date"), "n": nights or None,
@@ -59,8 +60,8 @@ for c in cruises:
     })
     preco, moeda, fu = c.get("price_from_brl"), c.get("price_currency") or ("BRL" if c.get("price_from_brl") else None), c.get("price_source_url")
     if preco is None and c.get("price_note"):
-        m = re.search(r"USD\s*([\d.,]+)", c["price_note"])
-        if m: preco, moeda = float(m.group(1).replace(",", "")), "USD"
+        m = re.search(r"USD\s*(\d{1,3}(?:[.,]\d{3})+|\d+)", c["price_note"])
+        if m: preco, moeda = float(re.sub(r"[.,]", "", m.group(1))), "USD"
     if preco:
         fonte = "Melhores Destinos" if fu and "melhoresdestinos" in fu else ("CruiseMapper/cruisetimetables" if fu and ("cruisemapper" in fu or "cruisetimetables" in fu) else (fu.split("/")[2] if fu else "pesquisa"))
         price_rows.append({"k": key, "p": preco, "c": moeda, "s": fonte, "u": fu})
@@ -84,17 +85,17 @@ elif modo == "sailings":
         if not t or t.startswith("Sem preço em R$ por cruzeiro"): return None
         return t
     linhas = [[N(r["line"]), N(r["ship"]), N(r["ep"]), N(r["ec"]), r["ed"], N(r["dp"]), N(r["dc"]), r["dd"], r["n"],
-               [ni[x] for x in r["it"]], r["kind"], r["role"], r["reg"], fi[r["off"]] if r["off"] else None, fi[r["src"]], nota(r["note"])] for r in sail_rows]
+               [ni[x] for x in r["it"]], r["kind"], r["role"], r["reg"], fi[r["off"]] if r["off"] else None, fi[r["src"]], nota(r["note"]), r["k"]] for r in sail_rows]
     print("""with f as (select """ + lit(fontes) + """ as u), nm as (select """ + lit(nomes) + """ as n),
 r as (select e from jsonb_array_elements(""" + lit(linhas) + """) e),
 x as (select
   (select n->>(e->>0)::int from nm) line, (select n->>(e->>1)::int from nm) ship, (select n->>(e->>2)::int from nm) ep, (select n->>(e->>3)::int from nm) ec,
   (e->>4)::date ed, (select n->>(e->>5)::int from nm) dp, (select n->>(e->>6)::int from nm) dc, (e->>7)::date dd, (e->>8)::int nn,
   coalesce((select array_agg((select n->>(i::text)::int from nm) order by o) from jsonb_array_elements_text(e->9) with ordinality t(i,o)), '{}') it,
-  e->>10 kind, e->>11 role, e->>12 reg, (select u->>(e->>13)::int from f) off, (select u->>(e->>14)::int from f) src, e->>15 note
+  e->>10 kind, e->>11 role, e->>12 reg, (select u->>(e->>13)::int from f) off, (select u->>(e->>14)::int from f) src, e->>15 note, e->>16 k
   from r)
 insert into public.cruise_sailings (sailing_key, line, ship, embark_port, embark_country, embark_date, disembark_port, disembark_country, disembark_date, nights, itinerary, kind, brazil_role, region, official_url, source_url, notes, updated_at)
-select lower(line||'|'||ship||'|'||ep||'|'||ed::text||'|'||kind), line, ship, ep, ec, ed, dp, dc, dd, nn, it, kind, role, reg, off, src, note, now() from x
+select k, line, ship, ep, ec, ed, dp, dc, dd, nn, it, kind, role, reg, off, src, note, now() from x
 on conflict (sailing_key) do update set disembark_port=excluded.disembark_port, disembark_country=excluded.disembark_country, disembark_date=excluded.disembark_date, nights=excluded.nights, itinerary=excluded.itinerary, kind=excluded.kind, brazil_role=excluded.brazil_role, region=excluded.region, official_url=excluded.official_url, source_url=excluded.source_url, notes=excluded.notes, updated_at=now()""")
 else:
     fontes = sorted({r["u"] or "" for r in price_rows}); fi = {u: i for i, u in enumerate(fontes)}
@@ -103,4 +104,4 @@ else:
 select s.id, (e->>1)::numeric, e->>2, 'a partir de, por pessoa em cabine dupla', e->>3, nullif((""" + lit(fontes) + """)->>((e->>4)::int), '')
 from jsonb_array_elements(""" + lit(linhas) + """) e
 join public.cruise_sailings s on s.sailing_key = e->>0
-where not exists (select 1 from public.cruise_prices p where p.sailing_id = s.id and p.price = (e->>1)::numeric and p.currency = e->>2 and p.observed_at > now() - interval '6 days')""")
+where not exists (select 1 from (select p.price, p.currency from public.cruise_prices p where p.sailing_id = s.id order by p.observed_at desc limit 1) u where u.price = (e->>1)::numeric and u.currency = e->>2)""")
