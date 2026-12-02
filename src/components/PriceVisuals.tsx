@@ -1,3 +1,4 @@
+import type { LucideIcon } from "lucide-react";
 // Peças visuais compartilhadas por Passagens, Hotéis (e o mesmo padrão de Cruzeiros):
 // situação do preço em relação ao alvo (com cores), preço em destaque, seletor segmentado e legenda.
 
@@ -75,3 +76,49 @@ export function gravarPreferencia(chave: string, valor: string) {
 
 /** "Monitorar até" passou? */
 export const encerrado = (ate: string | null | undefined, hoje = new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" })) => !!ate && ate < hoje;
+
+/** Abas de seção com selos (contadores) coloridos. */
+export function AbasSecao<T extends string>({ abas, ativa, onChange, rotulo }: {
+  abas: { id: T; nome: string; Icone: LucideIcon; selo?: number | null; seloDestaque?: number | null; corSelo?: string }[];
+  ativa: T;
+  onChange: (v: T) => void;
+  rotulo: string;
+}) {
+  return (
+    <nav className="sticky top-0 z-20 -mx-1 grid gap-1 rounded-xl bg-muted/95 p-1 shadow-sm backdrop-blur" style={{ gridTemplateColumns: `repeat(${abas.length}, minmax(0, 1fr))` }} aria-label={rotulo}>
+      {abas.map(({ id, nome, Icone, selo, seloDestaque, corSelo }) => (
+        <button key={id} type="button" aria-current={ativa === id ? "page" : undefined} onClick={() => onChange(id)}
+          className={`relative flex min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-2 text-xs sm:flex-row sm:gap-1.5 sm:text-sm ${ativa === id ? "bg-background font-semibold text-foreground shadow" : "text-muted-foreground"}`}>
+          <span className="relative">
+            <Icone className="h-5 w-5" aria-hidden />
+            {!!seloDestaque && <span className="absolute -right-2 -top-1.5 rounded-full bg-green-600 px-1 text-[10px] font-bold leading-4 text-white" aria-label={`${seloDestaque} com alvo atingido`}>{seloDestaque}</span>}
+          </span>
+          <span className="truncate">{nome}</span>
+          {selo != null && <span className={`rounded-full px-1.5 text-[10px] font-bold leading-4 text-white ${corSelo ?? "bg-primary"}`}>{selo}</span>}
+        </button>
+      ))}
+    </nav>
+  );
+}
+
+/** Chave Agrupar / Desagrupar + critério de agrupamento (quando agrupado). */
+export function ChaveAgrupar({ modo, onChange, rotuloDestino = "Destino" }: { modo: ModoAgrupar; onChange: (m: ModoAgrupar) => void; rotuloDestino?: string }) {
+  const agrupado = modo !== "lista";
+  return (
+    <div className="space-y-2">
+      <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1" role="group" aria-label="Agrupar ou desagrupar">
+        <button type="button" aria-pressed={agrupado} onClick={() => onChange(agrupado ? modo : (lerPreferencia<ModoAgrupar>("ultimo-agrupamento", "viagem")))}
+          className={`rounded-md py-1.5 text-sm ${agrupado ? "bg-primary font-semibold text-primary-foreground shadow" : "text-muted-foreground"}`}>▦ Agrupar</button>
+        <button type="button" aria-pressed={!agrupado} onClick={() => { if (agrupado) gravarPreferencia("ultimo-agrupamento", modo); onChange("lista"); }}
+          className={`rounded-md py-1.5 text-sm ${!agrupado ? "bg-primary font-semibold text-primary-foreground shadow" : "text-muted-foreground"}`}>☰ Desagrupar</button>
+      </div>
+      {agrupado && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs text-muted-foreground">Agrupar por</span>
+          <Segmentado rotulo="Critério de agrupamento" valor={modo} onChange={(v) => onChange(v as ModoAgrupar)}
+            opcoes={MODOS_AGRUPAR.filter((m) => m.id !== "lista").map((m) => (m.id === "destino" ? { ...m, nome: rotuloDestino } : m))} />
+        </div>
+      )}
+    </div>
+  );
+}

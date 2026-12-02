@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ToastAction } from "@/components/ui/toast";
-import { COR_SITUACAO, LegendaSituacao, MODOS_AGRUPAR, ORDEM_SITUACAO, PrecoDestaque, Segmentado, encerrado, gravarPreferencia, lerPreferencia, pctAlvo, situacaoPreco, type ModoAgrupar } from "@/components/PriceVisuals";
+import { ChaveAgrupar, COR_SITUACAO, LegendaSituacao, MODOS_AGRUPAR, ORDEM_SITUACAO, PrecoDestaque, Segmentado, encerrado, gravarPreferencia, lerPreferencia, pctAlvo, situacaoPreco, type ModoAgrupar } from "@/components/PriceVisuals";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
@@ -36,7 +36,8 @@ export type HotelAlert = {
   hotels: { id: string; name: string; city: string | null; official_url: string | null; official_status: string } | null;
   monitor_until?: string | null;
 };
-type Hist = { alert_id: string; price_total: number | null; price_night?: number | null; source?: string | null; checked_at: string };
+type Hist = { alert_id: string; price_total: number | null; price_night?: number | null; source?: string | null; url?: string | null; check_in?: string | null; check_out?: string | null; checked_at: string };
+export type HotelHist = Hist;
 type Group = { key: string; name: string | null; alerts: HotelAlert[]; nextDate: string; label?: string };
 
 const brl = (v: number | null | undefined) => v == null ? "—" : Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
@@ -56,6 +57,28 @@ const datasTxt = (a: HotelAlert) => a.search_mode === "flexible"
   ? `Check-in entre ${fmtDate(a.depart_from)} e ${fmtDate(a.depart_to)} · ${a.nights_min}–${a.nights_max} noites`
   : `${fmtDate(a.check_in)} → ${fmtDate(a.check_out)}`;
 const hospTxt = (a: HotelAlert) => `${a.adults} adulto(s)${a.children_ages.length ? ` + ${a.children_ages.length} criança(s)` : ""} · ${a.rooms} quarto(s)`;
+
+
+/** Alertas de hotel do usuário + histórico de preços (mesma consulta usada pelas abas da página). */
+export function useHotelAlerts() {
+  const { user } = useAuth();
+  return useQuery({
+    queryKey: ["hotel-alerts", user?.id],
+    enabled: !!user,
+    queryFn: async () => {
+      const { data: alerts, error } = await db.from("hotel_alerts").select("*, hotels(id, name, city, official_url, official_status)").order("created_at", { ascending: true });
+      if (error) throw error;
+      const ids = (alerts ?? []).map((a: HotelAlert) => a.id);
+      let hist: Hist[] = [];
+      if (ids.length) {
+        const { data: h } = await db.from("hotel_price_history").select("alert_id, price_total, price_night, source, url, check_in, check_out, checked_at")
+          .in("alert_id", ids).not("price_total", "is", null).order("checked_at", { ascending: true }).limit(2000);
+        hist = (h ?? []) as Hist[];
+      }
+      return { alerts: (alerts ?? []) as HotelAlert[], hist };
+    },
+  });
+}
 
 function groupAlerts(alerts: HotelAlert[]): Group[] {
   const today = new Date().toISOString().slice(0, 10);
@@ -81,22 +104,7 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
   const { toast } = useToast();
   const qc = useQueryClient();
 
-  const { data, isLoading } = useQuery({
-    queryKey: ["hotel-alerts", user?.id],
-    enabled: !!user,
-    queryFn: async () => {
-      const { data: alerts, error } = await db.from("hotel_alerts").select("*, hotels(id, name, city, official_url, official_status)").order("created_at", { ascending: true });
-      if (error) throw error;
-      const ids = (alerts ?? []).map((a: HotelAlert) => a.id);
-      let hist: Hist[] = [];
-      if (ids.length) {
-        const { data: h } = await db.from("hotel_price_history").select("alert_id, price_total, price_night, source, checked_at")
-          .in("alert_id", ids).not("price_total", "is", null).order("checked_at", { ascending: true }).limit(2000);
-        hist = (h ?? []) as Hist[];
-      }
-      return { alerts: (alerts ?? []) as HotelAlert[], hist };
-    },
-  });
+  const { data, isLoading } = useHotelAlerts();
 
   const [busyGroup, setBusyGroup] = useState<string | null>(null);
   const [openOffers, setOpenOffers] = useState<Record<string, boolean>>({});
@@ -514,7 +522,7 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
 
       {alerts.length > 0 && (
         <div className="space-y-2 rounded-xl border bg-card/60 p-3">
-          <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-muted-foreground">Agrupar por</span><Segmentado rotulo="Agrupar alertas de hotel" opcoes={MODOS_AGRUPAR.map((m) => (m.id === "destino" ? { ...m, nome: "Cidade" } : m))} valor={modo} onChange={(v) => setModo(v as ModoAgrupar)} /></div>
+          <ChaveAgrupar modo={modo} onChange={setModo} rotuloDestino="Cidade" />
           <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-muted-foreground">Ordenar</span><Segmentado rotulo="Ordenar alertas de hotel" opcoes={[{ id: "data", nome: "Data do check-in" }, { id: "preco", nome: "Menor preço" }]} valor={ordem} onChange={(v) => setOrdem(v as "data" | "preco")} /></div>
           <LegendaSituacao />
         </div>

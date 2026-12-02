@@ -1,8 +1,10 @@
 import { useState } from "react";
-import { Plane, Lightbulb, CalendarX, Briefcase, BellRing, ChevronDown } from "lucide-react";
+import { Plane, Lightbulb, CalendarX, Briefcase, BellRing, ChevronDown, Search, Bell, Tag } from "lucide-react";
 import Hero from "@/components/Hero";
 import AlertForm from "@/components/AlertForm";
-import AlertsPanel from "@/components/AlertsPanel";
+import AlertsPanel, { useFlightAlerts } from "@/components/AlertsPanel";
+import FlightBestOffers, { contarOfertas } from "@/components/FlightBestOffers";
+import { AbasSecao, situacaoPreco } from "@/components/PriceVisuals";
 import AuthDialog from "@/components/AuthDialog";
 import ProfileDialog from "@/components/ProfileDialog";
 import WhatsAppGuide from "@/components/WhatsAppGuide";
@@ -14,6 +16,17 @@ const Index = () => {
   const { user } = useAuth();
   const [authOpen, setAuthOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [aba, setAba] = useState<"buscar" | "alertas" | "ofertas">(() => {
+    try { return (sessionStorage.getItem("passagens-aba") as "buscar" | "alertas" | "ofertas") || "buscar"; } catch { return "buscar"; }
+  });
+  const irPara = (v: "buscar" | "alertas" | "ofertas") => {
+    setAba(v);
+    try { sessionStorage.setItem("passagens-aba", v); } catch { /* ignora */ }
+  };
+  const { data } = useFlightAlerts();
+  const alertas = data?.alerts ?? [];
+  const atingidos = alertas.filter((a) => situacaoPreco(a.last_price == null ? null : Number(a.last_price), Number(a.target_price), a.status !== "active") === "atingido").length;
+  const ofertas = contarOfertas(alertas);
 
   return (
     <div className="min-h-screen bg-background flex flex-col">
@@ -22,7 +35,15 @@ const Index = () => {
       <main className="mx-auto w-full px-3 sm:px-4 pb-8 max-w-3xl flex-1 min-w-0">
         <Hero />
 
-        <div className="grid min-w-0 gap-6 sm:gap-8 mb-10 sm:mb-12">
+        <div className="mb-5">
+          <AbasSecao rotulo="Seções de passagens" ativa={aba} onChange={irPara} abas={[
+            { id: "buscar", nome: "Buscar", Icone: Search },
+            { id: "alertas", nome: "Meus alertas", Icone: Bell, selo: user ? alertas.length : null, seloDestaque: atingidos, corSelo: "bg-blue-600" },
+            { id: "ofertas", nome: "Melhores ofertas", Icone: Tag, selo: user ? ofertas.total : null, seloDestaque: ofertas.abaixoDoAlvo, corSelo: "bg-emerald-600" },
+          ]} />
+        </div>
+
+        {aba === "buscar" && <div className="grid min-w-0 gap-6 sm:gap-8 mb-10 sm:mb-12">
           <AlertForm onRequireLogin={() => setAuthOpen(true)} onOpenProfile={() => setProfileOpen(true)} />
           <div className="space-y-6">
             <Collapsible className="bg-gradient-card backdrop-blur-sm rounded-2xl p-4 sm:p-6 border border-border/50">
@@ -57,9 +78,14 @@ const Index = () => {
               </ul></CollapsibleContent>
             </Collapsible>
           </div>
-        </div>
+        </div>}
 
-        <AlertsPanel />
+        {aba === "alertas" && (user ? <AlertsPanel /> : (
+          <div className="rounded-xl border p-6 text-center text-sm">Para ver seus alertas, <button type="button" className="text-blue-700 underline" onClick={() => setAuthOpen(true)}>entre na sua conta</button>.</div>
+        ))}
+        {aba === "ofertas" && (user ? <FlightBestOffers onCriarAlerta={() => irPara("buscar")} /> : (
+          <div className="rounded-xl border p-6 text-center text-sm">Para ver as melhores ofertas dos seus alertas, <button type="button" className="text-blue-700 underline" onClick={() => setAuthOpen(true)}>entre na sua conta</button>.</div>
+        ))}
       </main>
 
       <footer className="border-t border-border/50 py-6 px-4 text-center text-xs text-muted-foreground">

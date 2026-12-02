@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { BedDouble, BookmarkPlus, ChevronDown, ExternalLink, LocateFixed, MapPin, Search, Trash2 } from "lucide-react";
+import { BedDouble, Bell, BookmarkPlus, ChevronDown, ExternalLink, LocateFixed, MapPin, Search, Tag, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -10,7 +10,9 @@ import { supabase } from "@/integrations/supabase/client";
 import { hoteisVisiveis } from "@/lib/features";
 import { buscarPrecosLocal, combinacoes, linkBookingHotel, ofertasBooking, type ObsBooking } from "@/lib/hotelBuscaLocal";
 import HotelMap from "@/components/HotelMap";
-import HotelAlertsPanel from "@/components/HotelAlertsPanel";
+import HotelAlertsPanel, { useHotelAlerts } from "@/components/HotelAlertsPanel";
+import HotelBestOffers, { contarOfertasHotel, ofertasDeHotel } from "@/components/HotelBestOffers";
+import { AbasSecao, encerrado, situacaoPreco } from "@/components/PriceVisuals";
 import SiteHeader from "@/components/SiteHeader";
 import AuthDialog from "@/components/AuthDialog";
 import ProfileDialog from "@/components/ProfileDialog";
@@ -830,6 +832,16 @@ export default function Hoteis() {
   const [authOpen, setAuthOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [ativoId, setAtivoId] = useState<string | null>(null);
+  const [aba, setAba] = useState<"buscar" | "alertas" | "ofertas">(() => {
+    try { return (sessionStorage.getItem("hoteis-aba") as "buscar" | "alertas" | "ofertas") || "buscar"; } catch { return "buscar"; }
+  });
+  const irPara = (v: "buscar" | "alertas" | "ofertas") => { setAba(v); try { sessionStorage.setItem("hoteis-aba", v); } catch { /* ignora */ } };
+  const { data: dadosAlertas } = useHotelAlerts();
+  const alertasHotel = dadosAlertas?.alerts ?? [];
+  const contOfertas = contarOfertasHotel(alertasHotel, dadosAlertas?.hist ?? []);
+  const atingidosHotel = new Set(ofertasDeHotel(alertasHotel.filter((a) => a.status === "active" && !encerrado(a.monitor_until)), dadosAlertas?.hist ?? [])
+    .filter((o) => o.alerta.target_price != null && situacaoPreco(o.alerta.target_type === "total" ? o.total : o.diaria, Number(o.alerta.target_price)) === "atingido")
+    .map((o) => o.alerta.id)).size;
 
   const { data: hoteis = [] } = useQuery({
     queryKey: ["hotels", user?.id],
@@ -973,6 +985,12 @@ export default function Hoteis() {
           </div>
         ) : (
           <>
+            <AbasSecao rotulo="Seções de hotéis" ativa={aba} onChange={irPara} abas={[
+              { id: "buscar", nome: "Buscar", Icone: Search, selo: hoteis.length || null, corSelo: "bg-slate-500" },
+              { id: "alertas", nome: "Meus alertas", Icone: Bell, selo: alertasHotel.length, seloDestaque: atingidosHotel, corSelo: "bg-blue-600" },
+              { id: "ofertas", nome: "Melhores ofertas", Icone: Tag, selo: contOfertas.total + salvas.length, seloDestaque: contOfertas.abaixoDoAlvo, corSelo: "bg-emerald-600" },
+            ]} />
+            {aba === "buscar" && <>
             <EscolherHotel onSalvar={salvarHotel} onSalvarManual={salvarManual} />
 
             <Secao titulo={`Meus hotéis (${hoteis.length})`}>
@@ -1000,8 +1018,12 @@ export default function Hoteis() {
               !!hoteis.length && <p className="text-center text-xs text-muted-foreground">Toque num hotel acima para buscar preços.</p>
             )}
 
-            <OfertasSalvas itens={salvas} onRemover={removerOferta} />
-            <HotelAlertsPanel onEditarSite={editarSite} />
+            </>}
+            {aba === "alertas" && <HotelAlertsPanel onEditarSite={editarSite} />}
+            {aba === "ofertas" && <>
+              <HotelBestOffers onBuscar={() => irPara("buscar")} />
+              <OfertasSalvas itens={salvas} onRemover={removerOferta} />
+            </>}
           </>
         )}
         <ComoFunciona />

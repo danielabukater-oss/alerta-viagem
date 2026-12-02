@@ -19,7 +19,7 @@ import { brl, getPreferredLink } from "@/lib/flightLinks";
 import { salesMayNotBeOpen } from "@/lib/alertAvailability";
 import { ToastAction } from "@/components/ui/toast";
 import { Checkbox } from "@/components/ui/checkbox";
-import { COR_SITUACAO, LegendaSituacao, MODOS_AGRUPAR, ORDEM_SITUACAO, PrecoDestaque, Segmentado, encerrado, gravarPreferencia, lerPreferencia, pctAlvo, situacaoPreco, type ModoAgrupar } from "@/components/PriceVisuals";
+import { ChaveAgrupar, COR_SITUACAO, LegendaSituacao, MODOS_AGRUPAR, ORDEM_SITUACAO, PrecoDestaque, Segmentado, encerrado, gravarPreferencia, lerPreferencia, pctAlvo, situacaoPreco, type ModoAgrupar } from "@/components/PriceVisuals";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 
 type Offer = FlightOffer;
@@ -66,15 +66,10 @@ function groupAlerts(alerts: Alert[]): Group[] {
   return [...map.values()].sort((x, y) => (x.key === NONE ? 1 : 0) - (y.key === NONE ? 1 : 0) || x.nextDate.localeCompare(y.nextDate));
 }
 
-type DialogState = { mode: "rename"; group: Group } | { mode: "move"; alert: Alert } | null;
-
-const AlertsPanel = () => {
+/** Alertas de passagem do usuário + histórico (mesma consulta usada pelas abas da página). */
+export function useFlightAlerts() {
   const { user } = useAuth();
-  const { toast } = useToast();
-  const { engine } = usePreferredEngine();
-  const qc = useQueryClient();
-
-  const { data, isLoading } = useQuery({
+  return useQuery({
     queryKey: ["alerts", user?.id],
     enabled: !!user,
     queryFn: async () => {
@@ -90,6 +85,19 @@ const AlertsPanel = () => {
       return { alerts: (alerts ?? []) as unknown as Alert[], hist };
     },
   });
+}
+export type FlightAlert = Alert;
+export { cheapestOffer, destLabel, departOf };
+
+type DialogState = { mode: "rename"; group: Group } | { mode: "move"; alert: Alert } | null;
+
+const AlertsPanel = () => {
+  const { user } = useAuth();
+  const { toast } = useToast();
+  const { engine } = usePreferredEngine();
+  const qc = useQueryClient();
+
+  const { data, isLoading } = useFlightAlerts();
 
   const [busyGroup, setBusyGroup] = useState<string | null>(null);
   const [openOffers, setOpenOffers] = useState<Record<string, boolean>>({});
@@ -476,7 +484,7 @@ const AlertsPanel = () => {
 
       {alerts.length > 0 && (
         <div className="space-y-2 rounded-xl border bg-card/60 p-3">
-          <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-muted-foreground">Agrupar por</span><Segmentado rotulo="Agrupar alertas" opcoes={MODOS_AGRUPAR} valor={modo} onChange={(v) => setModo(v as ModoAgrupar)} /></div>
+          <ChaveAgrupar modo={modo} onChange={setModo} rotuloDestino="Destino" />
           <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-muted-foreground">Ordenar</span><Segmentado rotulo="Ordenar alertas" opcoes={[{ id: "data", nome: "Data da viagem" }, { id: "preco", nome: "Menor preço" }]} valor={ordem} onChange={(v) => setOrdem(v as "data" | "preco")} /></div>
           <LegendaSituacao />
         </div>
