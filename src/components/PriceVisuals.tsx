@@ -78,14 +78,16 @@ export function gravarPreferencia(chave: string, valor: string) {
 export const encerrado = (ate: string | null | undefined, hoje = new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" })) => !!ate && ate < hoje;
 
 /** Abas de seção com selos (contadores) coloridos. */
-export function AbasSecao<T extends string>({ abas, ativa, onChange, rotulo }: {
+export function AbasSecao<T extends string>({ abas, ativa, onChange, rotulo, className = "" }: {
   abas: { id: T; nome: string; Icone: LucideIcon; selo?: number | null; seloDestaque?: number | null; corSelo?: string }[];
   ativa: T;
   onChange: (v: T) => void;
   rotulo: string;
+  className?: string;
 }) {
+  // Fica presa no topo ao rolar (sticky): precisa ser filha direta do conteúdo da página, sem overflow escondido acima.
   return (
-    <nav className="sticky top-0 z-20 -mx-1 grid gap-1 rounded-xl bg-muted/95 p-1 shadow-sm backdrop-blur" style={{ gridTemplateColumns: `repeat(${abas.length}, minmax(0, 1fr))` }} aria-label={rotulo}>
+    <nav className={`sticky top-0 z-20 -mx-1 grid gap-1 rounded-xl bg-muted/95 p-1 shadow-sm backdrop-blur ${className}`} style={{ gridTemplateColumns: `repeat(${abas.length}, minmax(0, 1fr))` }} aria-label={rotulo}>
       {abas.map(({ id, nome, Icone, selo, seloDestaque, corSelo }) => (
         <button key={id} type="button" aria-current={ativa === id ? "page" : undefined} onClick={() => onChange(id)}
           className={`relative flex min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-2 text-xs sm:flex-row sm:gap-1.5 sm:text-sm ${ativa === id ? "bg-background font-semibold text-foreground shadow" : "text-muted-foreground"}`}>

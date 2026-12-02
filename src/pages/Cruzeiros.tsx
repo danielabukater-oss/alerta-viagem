@@ -14,6 +14,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Badge } from "@/components/ui/badge";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import SiteHeader from "@/components/SiteHeader";
+import HeroSecao from "@/components/HeroSecao";
 import AuthDialog from "@/components/AuthDialog";
 import ProfileDialog from "@/components/ProfileDialog";
 import { supabase } from "@/integrations/supabase/client";
@@ -968,15 +969,11 @@ export default function Cruzeiros() {
     <div className="min-h-screen bg-background">
       <SiteHeader onLogin={() => setAuthOpen(true)} onProfile={() => setProfileOpen(true)} />
       <main className="mx-auto max-w-3xl space-y-4 px-3 pb-16 sm:px-4">
-        <section className="rounded-2xl bg-gradient-to-br from-sky-600 to-teal-600 p-4 text-white shadow">
-          <h1 className="flex items-center gap-2 text-xl font-bold"><Ship className="h-6 w-6" aria-hidden />Cruzeiros</h1>
-          <p className="text-sm opacity-90">Veja preços, compare e crie alertas. Brasil primeiro, mundo todo nos links.</p>
-          <div className="mt-3 grid grid-cols-3 gap-2 text-center">
-            <div className="rounded-lg bg-white/15 p-2"><p className="text-lg font-bold">{naBr}</p><p className="text-[11px] leading-tight">navios no Brasil agora</p></div>
-            <div className="rounded-lg bg-white/15 p-2"><p className="text-lg font-bold">{saidas.filter((s) => s.kind !== "escala" && s.embark_date >= hoje).length}</p><p className="text-[11px] leading-tight">saídas cadastradas</p></div>
-            <div className="rounded-lg bg-white/15 p-2"><p className="text-lg font-bold">{melhorTemporada ? fmtPreco(melhorTemporada.preco.price, melhorTemporada.preco.currency) : "—"}</p><p className="text-[11px] leading-tight">menor preço/pessoa</p></div>
-          </div>
-        </section>
+        <HeroSecao cor="cruzeiros" Icone={Ship} titulo="Cruzeiros" subtitulo="Veja preços, compare e crie alertas. Brasil primeiro, mundo todo nos links." numeros={[
+          { valor: naBr, rotulo: "navios no Brasil agora" },
+          { valor: saidas.filter((s) => s.kind !== "escala" && s.embark_date >= hoje).length, rotulo: "saídas cadastradas" },
+          { valor: melhorTemporada ? fmtPreco(melhorTemporada.preco.price, melhorTemporada.preco.currency) : "—", rotulo: "menor preço/pessoa" },
+        ]} />
 
         <AbasSecao<Aba> rotulo="Seções de cruzeiros" ativa={aba} onChange={setAba} abas={[
           { id: "buscar", nome: "Buscar", Icone: Search },

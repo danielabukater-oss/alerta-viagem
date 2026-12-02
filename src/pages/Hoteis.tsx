@@ -16,6 +16,7 @@ import HotelAlertsPanel, { useHotelAlerts } from "@/components/HotelAlertsPanel"
 import HotelBestOffers, { contarOfertasHotel, ofertasDeHotel } from "@/components/HotelBestOffers";
 import { AbasSecao, encerrado, situacaoPreco } from "@/components/PriceVisuals";
 import SiteHeader from "@/components/SiteHeader";
+import HeroSecao from "@/components/HeroSecao";
 import AuthDialog from "@/components/AuthDialog";
 import ProfileDialog from "@/components/ProfileDialog";
 import { useAuth } from "@/hooks/useAuth";
@@ -949,6 +950,8 @@ export default function Hoteis() {
   const { data: dadosAlertas } = useHotelAlerts();
   const alertasHotel = dadosAlertas?.alerts ?? [];
   const contOfertas = contarOfertasHotel(alertasHotel, dadosAlertas?.hist ?? []);
+  const diarias = ofertasDeHotel(alertasHotel.filter((a) => a.status === "active"), dadosAlertas?.hist ?? []).map((o) => o.diaria).filter((v) => Number.isFinite(v));
+  const menorDiaria = diarias.length ? Math.min(...diarias) : null;
   const atingidosHotel = new Set(ofertasDeHotel(alertasHotel.filter((a) => a.status === "active" && !encerrado(a.monitor_until)), dadosAlertas?.hist ?? [])
     .filter((o) => o.alerta.target_price != null && situacaoPreco(o.alerta.target_type === "total" ? o.total : o.diaria, Number(o.alerta.target_price)) === "atingido")
     .map((o) => o.alerta.id)).size;
@@ -1099,12 +1102,16 @@ export default function Hoteis() {
   }
 
   return (
-    <div className="min-h-screen overflow-x-hidden bg-background flex flex-col">
+    <div className="min-h-screen overflow-x-clip bg-background flex flex-col">
       <SiteHeader onLogin={() => setAuthOpen(true)} onProfile={() => setProfileOpen(true)} />
       <main className="mx-auto w-full max-w-3xl flex-1 min-w-0 space-y-3 px-3 sm:px-4 pb-8">
         <div className="pt-1">
-          <h1 className="text-xl sm:text-2xl font-bold flex items-center gap-2"><BedDouble className="h-6 w-6 text-primary" aria-hidden /> Alerta de Hotéis</h1>
-          <p className="text-sm text-muted-foreground">Escolha o hotel pelo nome ou no mapa, confira o site oficial e acompanhe o preço.</p>
+          <HeroSecao cor="hoteis" Icone={BedDouble} titulo="Hotéis" subtitulo="Escolha o hotel, compare preços de várias lojas e receba aviso quando a diária baixar."
+            numeros={[
+              { valor: user ? hoteis.length : "—", rotulo: "hotéis salvos" },
+              { valor: user ? alertasHotel.filter((a) => a.status === "active").length : "—", rotulo: "alertas ativos" },
+              { valor: menorDiaria != null ? menorDiaria.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 }) : "—", rotulo: "menor diária" },
+            ]} />
         </div>
 
         {loading ? (

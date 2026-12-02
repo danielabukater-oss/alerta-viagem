@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Plane, Lightbulb, CalendarX, Briefcase, BellRing, ChevronDown, Search, Bell, Tag } from "lucide-react";
-import Hero from "@/components/Hero";
+import HeroSecao from "@/components/HeroSecao";
 import AlertForm from "@/components/AlertForm";
 import AlertsPanel, { useFlightAlerts } from "@/components/AlertsPanel";
 import FlightBestOffers, { contarOfertas } from "@/components/FlightBestOffers";
@@ -27,21 +27,33 @@ const Index = () => {
   const alertas = data?.alerts ?? [];
   const atingidos = alertas.filter((a) => situacaoPreco(a.last_price == null ? null : Number(a.last_price), Number(a.target_price), a.status !== "active") === "atingido").length;
   const ofertas = contarOfertas(alertas);
+  const alertasAtivos = alertas.filter((a) => a.status === "active");
+  const precosAtivos = alertasAtivos.map((a) => (a.last_price == null ? null : Number(a.last_price))).filter((v): v is number => v != null);
+  const menorPreco = precosAtivos.length ? Math.min(...precosAtivos) : null;
 
   return (
     <div className="min-h-screen bg-background flex flex-col">
       <SiteHeader onLogin={() => setAuthOpen(true)} onProfile={() => setProfileOpen(true)} />
 
       <main className="mx-auto w-full px-3 sm:px-4 pb-8 max-w-3xl flex-1 min-w-0">
-        <Hero />
+        <div className="mb-4 pt-1">
+          <HeroSecao cor="passagens" Icone={Plane} titulo="Passagens" subtitulo="Crie alertas de preço e receba aviso por e-mail ou WhatsApp quando a passagem baixar."
+            numeros={user ? [
+              { valor: alertasAtivos.length, rotulo: "alertas ativos" },
+              { valor: atingidos, rotulo: "no alvo ou abaixo" },
+              { valor: menorPreco != null ? menorPreco.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 }) : "—", rotulo: "menor preço" },
+            ] : [
+              { valor: "24h", rotulo: "monitoramento automático" },
+              { valor: "Grátis", rotulo: "sem custo" },
+              { valor: "2", rotulo: "avisos: e-mail e WhatsApp" },
+            ]} />
+        </div>
 
-        <div className="mb-5">
-          <AbasSecao rotulo="Seções de passagens" ativa={aba} onChange={irPara} abas={[
+        <AbasSecao className="mb-5" rotulo="Seções de passagens" ativa={aba} onChange={irPara} abas={[
             { id: "buscar", nome: "Buscar", Icone: Search },
             { id: "alertas", nome: "Meus alertas", Icone: Bell, selo: user ? alertas.length : null, seloDestaque: atingidos, corSelo: "bg-blue-600" },
             { id: "ofertas", nome: "Melhores ofertas", Icone: Tag, selo: user ? ofertas.total : null, seloDestaque: ofertas.abaixoDoAlvo, corSelo: "bg-emerald-600" },
           ]} />
-        </div>
 
         {aba === "buscar" && <div className="grid min-w-0 gap-6 sm:gap-8 mb-10 sm:mb-12">
           <AlertForm onRequireLogin={() => setAuthOpen(true)} onOpenProfile={() => setProfileOpen(true)} />
