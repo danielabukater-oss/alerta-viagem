@@ -13,6 +13,7 @@ import SiteHeader from "@/components/SiteHeader";
 import AuthDialog from "@/components/AuthDialog";
 import ProfileDialog from "@/components/ProfileDialog";
 import { supabase } from "@/integrations/supabase/client";
+import { AbasSecao } from "@/components/PriceVisuals";
 import { useAuth } from "@/hooks/useAuth";
 import {
   AGRUPAMENTOS,
@@ -242,20 +243,10 @@ function resumoFiltros(f: Partial<FiltrosBusca> | null | undefined): string {
 
 // ---------------- Meus alertas ----------------
 
-type AgrupaAlertas = "viagem" | "situacao" | "lista";
-
-function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar }: { itens: Monitorado[]; saidas: Saida[]; precos: Preco[]; onMudou: () => void; onBuscar: () => void }) {
-  const [modo, setModo] = useState<AgrupaAlertas>(() => {
-    try { return (localStorage.getItem("cruzeiros-agrupar-alertas") as AgrupaAlertas) || "viagem"; } catch { return "viagem"; }
-  });
-  const [sel, setSel] = useState<Set<string>>(new Set());
-  const mudarModo = (v: AgrupaAlertas) => { setModo(v); try { localStorage.setItem("cruzeiros-agrupar-alertas", v); } catch { /* ignora */ } };
-  const hoje = hojeSP();
-  const porId = useMemo(() => new Map(saidas.map((s) => [s.id, s])), [saidas]);
-  const viagens = [...new Set(itens.map((i) => i.trip_name).filter(Boolean) as string[])];
-
-  // Preço atual de cada alerta: a saída escolhida, ou a melhor saída que combina com a busca salva.
-  const avaliado = useMemo(() => itens.map((m) => {
+// Preço atual de cada alerta: a saída escolhida, ou a melhor saída que combina com a busca salva.
+function avaliarAlertas(itens: Monitorado[], saidas: Saida[], precos: Preco[], hoje: string) {
+  const porId = new Map(saidas.map((s) => [s.id, s]));
+  return itens.map((m) => {
     const encerrado = !!m.monitor_until && m.monitor_until < hoje;
     if (m.sailing_id) {
       const s = porId.get(m.sailing_id);
@@ -267,7 +258,21 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar }: { itens: Moni
     const naMoeda = casa.filter((s) => ultimoPreco(precos, s.id)?.currency === m.currency);
     const melhor = melhorPreco(naMoeda.length ? naMoeda : casa, precos);
     return { m, saida: melhor?.saida ?? null, preco: melhor?.preco ?? null, qtd: casa.length, encerrado };
-  }), [itens, porId, precos, saidas, hoje]);
+  });
+}
+
+type AgrupaAlertas = "viagem" | "situacao" | "lista";
+
+function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar }: { itens: Monitorado[]; saidas: Saida[]; precos: Preco[]; onMudou: () => void; onBuscar: () => void }) {
+  const [modo, setModo] = useState<AgrupaAlertas>(() => {
+    try { return (localStorage.getItem("cruzeiros-agrupar-alertas") as AgrupaAlertas) || "viagem"; } catch { return "viagem"; }
+  });
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const mudarModo = (v: AgrupaAlertas) => { setModo(v); try { localStorage.setItem("cruzeiros-agrupar-alertas", v); } catch { /* ignora */ } };
+  const hoje = hojeSP();
+  const viagens = [...new Set(itens.map((i) => i.trip_name).filter(Boolean) as string[])];
+
+  const avaliado = useMemo(() => avaliarAlertas(itens, saidas, precos, hoje), [itens, precos, saidas, hoje]);
 
   const atualizar = async (ids: string[], campos: Record<string, unknown>, ok: string) => {
     const { error } = await db.from("cruise_alerts").update(campos).in("id", ids);
@@ -400,7 +405,7 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar }: { itens: Moni
                     if (nome?.trim()) atualizar(g.itens.map((a) => a.m.id), { trip_name: nome.trim() }, "Grupo renomeado");
                   }}>Renomear</Button>
                   <Button size="sm" variant="outline" onClick={() => confirm(`Desfazer o grupo "${g.titulo}"? Os alertas continuam salvos.`) && atualizar(g.itens.map((a) => a.m.id), { trip_name: null }, "Grupo desfeito")}>
-                    <Ungroup className="mr-1 h-4 w-4" aria-hidden />Desagrupar
+                    <Ungroup className="mr-1 h-4 w-4" aria-hidden />Desfazer grupo
                   </Button>
                 </div>
               )}
@@ -571,6 +576,8 @@ export default function Cruzeiros() {
   const naBr = (navios.data ?? []).filter((n) => situacaoNavio(n, hoje) === "no_brasil").length;
   const melhorTemporada = useMemo(() => melhorPreco(saidas.filter((s) => s.kind !== "escala" && s.embark_date >= hoje), precos), [saidas, precos, hoje]);
   const qtdAlertas = meus.data?.length ?? 0;
+  const atingidosCruzeiro = useMemo(() => avaliarAlertas(meus.data ?? [], saidas, precos, hoje).filter((a) => !a.encerrado && a.m.status !== "pausado"
+    && situacaoAlerta(a.preco, a.m.target_price, a.m.target_basis, a.m.currency, a.m.adults + a.m.children_ages.length, a.m.cabins) === "atingido").length, [meus.data, saidas, precos, hoje]);
   const erro = navios.error || saidasQ.error;
 
   return (
@@ -587,14 +594,11 @@ export default function Cruzeiros() {
           </div>
         </section>
 
-        <nav className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1" aria-label="Seções de cruzeiros">
-          {([["buscar", "Buscar", Search], ["alertas", `Meus alertas${qtdAlertas ? ` (${qtdAlertas})` : ""}`, Bell], ["temporada", "Temporada", Anchor]] as const).map(([id, nome, Icone]) => (
-            <button key={id} type="button" aria-current={aba === id ? "page" : undefined} onClick={() => setAba(id)}
-              className={`flex items-center justify-center gap-1 rounded-lg px-2 py-2 text-sm ${aba === id ? "bg-background font-semibold shadow" : "text-muted-foreground"}`}>
-              <Icone className="h-4 w-4" aria-hidden />{nome}
-            </button>
-          ))}
-        </nav>
+        <AbasSecao<Aba> rotulo="Seções de cruzeiros" ativa={aba} onChange={setAba} abas={[
+          { id: "buscar", nome: "Buscar", Icone: Search },
+          { id: "alertas", nome: "Meus alertas", Icone: Bell, selo: user ? qtdAlertas : null, seloDestaque: atingidosCruzeiro, corSelo: "bg-blue-600" },
+          { id: "temporada", nome: "Temporada", Icone: Anchor, selo: naBr || null, corSelo: "bg-teal-600" },
+        ]} />
 
         {erro && <p className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm">Não foi possível carregar o calendário agora. Os links de busca continuam funcionando.</p>}
 

@@ -203,9 +203,9 @@ const AlertsPanel = () => {
   };
 
   const ungroup = async (g: Group) => {
-    if (!confirm(`Desagrupar a viagem "${g.name}"? Os alertas continuam salvos em "Sem viagem".`)) return;
+    if (!confirm(`Desfazer a viagem "${g.name}"? Os alertas continuam salvos em "Sem viagem".`)) return;
     const { error } = await supabase.from("flight_alerts").update({ trip_name: null }).in("id", g.alerts.map((a) => a.id));
-    toast(error ? { title: "Erro ao desagrupar", variant: "destructive" } : { title: "Viagem desagrupada" });
+    toast(error ? { title: "Erro ao desfazer a viagem", variant: "destructive" } : { title: "Viagem desfeita" });
     if (filter === g.key) setFilter("all");
     refresh();
   };
@@ -454,7 +454,7 @@ const AlertsPanel = () => {
             </Button>
             {modo === "viagem" && g.name && <>
               <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => openRename(g)}><Pencil className="w-4 h-4 mr-1" aria-hidden />Renomear</Button>
-              <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => ungroup(g)}><Ungroup className="w-4 h-4 mr-1" aria-hidden />Desagrupar</Button>
+              <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => ungroup(g)}><Ungroup className="w-4 h-4 mr-1" aria-hidden />Desfazer viagem</Button>
               <Button size="sm" variant="destructive" className="flex-1 sm:flex-none" onClick={() => deleteGroup(g)}><Trash2 className="w-4 h-4 mr-1" aria-hidden />Excluir grupo</Button>
             </>}
           </div>

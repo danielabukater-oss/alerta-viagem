@@ -1026,7 +1026,7 @@ export default function Hoteis() {
             </>}
           </>
         )}
-        <ComoFunciona />
+        {(!user || aba === "buscar") && <ComoFunciona />}
       </main>
       <footer className="border-t border-border/50 py-6 px-4 text-center text-xs text-muted-foreground">
         Mapa e dados de hotéis © OpenStreetMap. Preços de referência; confirme o valor final no site do hotel.
