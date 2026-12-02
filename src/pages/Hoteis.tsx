@@ -11,6 +11,7 @@ import { hoteisVisiveis } from "@/lib/features";
 import { buscarPrecosLocal, combinacoes, linkBookingHotel, ofertasBooking, type ObsBooking } from "@/lib/hotelBuscaLocal";
 import HotelMap from "@/components/HotelMap";
 import CampoNumero from "@/components/CampoNumero";
+import CriancasIdades, { idadesOk } from "@/components/CriancasIdades";
 import HotelAlertsPanel, { useHotelAlerts } from "@/components/HotelAlertsPanel";
 import HotelBestOffers, { contarOfertasHotel, ofertasDeHotel } from "@/components/HotelBestOffers";
 import { AbasSecao, encerrado, situacaoPreco } from "@/components/PriceVisuals";
@@ -636,9 +637,11 @@ function BuscarPrecos({ hotel, userId, viagens, onSalvou }: { hotel: HotelRow; u
   const valido = modo === "exact"
     ? !!checkIn && !!checkOut && checkOut > checkIn
     : !!de && !!ate && ate >= de && nMin >= 1 && nMax >= nMin;
+  const podeBuscar = valido && idadesOk(idades);
 
   const buscar = async () => {
     if (!valido) return toast.error("Confira as datas.");
+    if (!idadesOk(idades)) return toast.error("Escolha a idade de cada criança.");
     setBuscando(true);
     setRes(null);
     try {
@@ -686,6 +689,7 @@ function BuscarPrecos({ hotel, userId, viagens, onSalvou }: { hotel: HotelRow; u
 
   const salvarAlerta = async () => {
     if (!valido) return toast.error("Confira as datas.");
+    if (!idadesOk(idades)) return toast.error("Escolha a idade de cada criança.");
     const trip = viagemSel === NOVA ? novaViagem.trim() || null : viagemSel === NENHUMA ? null : viagemSel;
     const linha = {
       user_id: userId, hotel_id: hotel.id, trip_name: trip, search_mode: modo,
@@ -779,21 +783,13 @@ function BuscarPrecos({ hotel, userId, viagens, onSalvou }: { hotel: HotelRow; u
           <p className="col-span-2 text-[11px] text-muted-foreground">São testadas até 6 combinações de datas; cada oferta mostra as datas exatas.</p>
         </div>
       )}
-      <div className="grid grid-cols-3 gap-2">
-        <div><Label className="text-xs" htmlFor="h-adultos">Adultos</Label><CampoNumero id="h-adultos" min={1} max={16} value={adultos} onChange={setAdultos} /></div>
-        <div><Label className="text-xs" htmlFor="h-criancas">Crianças</Label><CampoNumero id="h-criancas" min={0} max={8} value={idades.length} onChange={(n) => setIdades((v) => Array.from({ length: n }, (_, i) => v[i] ?? 8))} /></div>
-        <div><Label className="text-xs" htmlFor="h-quartos">Quartos</Label><CampoNumero id="h-quartos" min={1} max={8} value={quartos} onChange={setQuartos} /></div>
-      </div>
-      {!!idades.length && (
-        <div className="flex flex-wrap gap-2">
-          {idades.map((v, i) => (
-            <div key={i} className="w-20">
-              <Label className="text-xs">Idade {i + 1}</Label>
-              <CampoNumero aria-label={`Idade da criança ${i + 1}`} botoes={false} min={0} max={17} value={v} onChange={(n) => setIdades((a) => a.map((x, j) => (j === i ? n : x)))} />
-            </div>
-          ))}
+      <div className="space-y-3 rounded-lg border bg-muted/30 p-3">
+        <div className="grid grid-cols-2 gap-3">
+          <div><Label className="text-xs" htmlFor="h-adultos">Adultos</Label><CampoNumero id="h-adultos" min={1} max={16} value={adultos} onChange={setAdultos} /></div>
+          <div><Label className="text-xs" htmlFor="h-quartos">Quartos</Label><CampoNumero id="h-quartos" min={1} max={8} value={quartos} onChange={setQuartos} /></div>
         </div>
-      )}
+        <CriancasIdades id="h-criancas" idades={idades} onChange={setIdades} momento="no check-in" />
+      </div>
       <div className="grid grid-cols-2 gap-2">
         <div>
           <Label className="text-xs">Alvo por</Label>
@@ -805,7 +801,7 @@ function BuscarPrecos({ hotel, userId, viagens, onSalvou }: { hotel: HotelRow; u
         <div><Label className="text-xs" htmlFor="h-alvo">Valor-alvo (R$)</Label><Input id="h-alvo" inputMode="decimal" placeholder="opcional" value={alvo} onChange={(e) => setAlvo(e.target.value.replace(/[^\d]/g, ""))} /></div>
       </div>
 
-      <Button className="w-full text-base font-bold" size="lg" disabled={buscando || !valido} onClick={buscar}>
+      <Button className="w-full text-base font-bold" size="lg" disabled={buscando || !podeBuscar} onClick={buscar}>
         <Search className="mr-2 h-5 w-5" /> {buscando ? "Buscando…" : "BUSCAR AGORA"}
       </Button>
 
@@ -882,7 +878,7 @@ function BuscarPrecos({ hotel, userId, viagens, onSalvou }: { hotel: HotelRow; u
           </div>
         </div>
         <p className="text-[11px] text-muted-foreground">O alerta usa as datas, hóspedes e o valor-alvo informados acima. Depois de "monitorar até", ele é pausado sozinho.</p>
-        <Button className="w-full" variant="secondary" disabled={!valido} onClick={salvarAlerta}>Salvar alerta</Button>
+        <Button className="w-full" variant="secondary" disabled={!podeBuscar} onClick={salvarAlerta}>Salvar alerta</Button>
       </Secao>
     </Secao>
   );

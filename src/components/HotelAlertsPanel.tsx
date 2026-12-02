@@ -4,6 +4,7 @@ import { BedDouble, ChevronDown, Copy, ExternalLink, FolderInput, FolderOpen, Fo
 import { LineChart, Line, ResponsiveContainer, Tooltip, YAxis, ReferenceLine } from "recharts";
 import { Badge } from "@/components/ui/badge";
 import CampoNumero from "@/components/CampoNumero";
+import CriancasIdades, { idadesOk } from "@/components/CriancasIdades";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -98,7 +99,7 @@ function groupAlerts(alerts: HotelAlert[]): Group[] {
 }
 
 type DialogState = { mode: "rename"; group: Group } | { mode: "move"; alert: HotelAlert } | null;
-type EditState = { alert: HotelAlert; check_in: string; check_out: string; depart_from: string; depart_to: string; nights_min: number; nights_max: number; adults: number; ages: string; rooms: number; target_type: "diaria" | "total"; target_price: string; frequency: "6h" | "12h" | "24h"; site: string } | null;
+type EditState = { alert: HotelAlert; check_in: string; check_out: string; depart_from: string; depart_to: string; nights_min: number; nights_max: number; adults: number; ages: number[]; rooms: number; target_type: "diaria" | "total"; target_price: string; frequency: "6h" | "12h" | "24h"; site: string } | null;
 
 const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, url: string) => Promise<void> }) => {
   const { user } = useAuth();
@@ -323,15 +324,15 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
 
   const openEdit = (a: HotelAlert) => setEdit({
     alert: a, check_in: a.check_in ?? "", check_out: a.check_out ?? "", depart_from: a.depart_from ?? "", depart_to: a.depart_to ?? "",
-    nights_min: a.nights_min ?? 2, nights_max: a.nights_max ?? 4, adults: a.adults, ages: a.children_ages.join(", "), rooms: a.rooms,
+    nights_min: a.nights_min ?? 2, nights_max: a.nights_max ?? 4, adults: a.adults, ages: [...a.children_ages], rooms: a.rooms,
     target_type: a.target_type, target_price: a.target_price ? String(a.target_price) : "", frequency: a.frequency, site: a.hotels?.official_url ?? "",
   });
 
   const saveEdit = async () => {
     if (!edit) return;
     const a = edit.alert;
-    const ages = edit.ages.split(/[,;\s]+/).filter(Boolean).map(Number);
-    if (ages.some((x) => !(x >= 0 && x <= 17))) return toast({ title: "Idade de criança deve ser de 0 a 17", variant: "destructive" });
+    const ages = edit.ages;
+    if (!idadesOk(ages)) return toast({ title: "Escolha a idade de cada criança", variant: "destructive" });
     const exact = a.search_mode === "exact";
     if (exact && !(edit.check_in && edit.check_out > edit.check_in)) return toast({ title: "Confira as datas", variant: "destructive" });
     if (!exact && !(edit.depart_from && edit.depart_to >= edit.depart_from && edit.nights_max >= edit.nights_min)) return toast({ title: "Confira o intervalo", variant: "destructive" });
@@ -643,11 +644,11 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
                   <div><Label className="text-xs">Noites máx.</Label><CampoNumero aria-label="Noites máx." min={1} max={60} value={edit.nights_max} onChange={(n) => setEdit((x) => (x ? { ...x, nights_max: n } : x))} /></div>
                 </div>
               )}
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              <div className="grid grid-cols-2 gap-2">
                 <div><Label className="text-xs">Adultos</Label><CampoNumero aria-label="Adultos" min={1} max={16} value={edit.adults} onChange={(n) => setEdit((x) => (x ? { ...x, adults: n } : x))} /></div>
                 <div><Label className="text-xs">Quartos</Label><CampoNumero aria-label="Quartos" min={1} max={8} value={edit.rooms} onChange={(n) => setEdit((x) => (x ? { ...x, rooms: n } : x))} /></div>
-                <div><Label className="text-xs">Idades (ex.: 5, 9)</Label><Input value={edit.ages} onChange={(e) => setEdit({ ...edit, ages: e.target.value })} /></div>
               </div>
+              <CriancasIdades id="hedit-criancas" idades={edit.ages} onChange={(v) => setEdit((x) => (x ? { ...x, ages: v } : x))} momento="no check-in" />
               <div className="grid grid-cols-3 gap-2">
                 <div>
                   <Label className="text-xs">Alvo por</Label>

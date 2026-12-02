@@ -4,12 +4,15 @@
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Anchor, Bell, Tag, CalendarDays, ChevronDown, ExternalLink, Layers, List, MapPin, Pause, Play, Search, Ship, SlidersHorizontal, Trash2, Ungroup, Users, X } from "lucide-react";
+import { Anchor, Bell, Tag, CalendarDays, ChevronDown, ExternalLink, FolderInput, FolderOpen, FolderPlus, Layers, List, MapPin, Pause, Pencil, Play, Search, Ship, SlidersHorizontal, Trash2, Ungroup, Users, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import CampoNumero from "@/components/CampoNumero";
+import CriancasIdades, { idadesOk } from "@/components/CriancasIdades";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Badge } from "@/components/ui/badge";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import SiteHeader from "@/components/SiteHeader";
 import AuthDialog from "@/components/AuthDialog";
 import ProfileDialog from "@/components/ProfileDialog";
@@ -39,6 +42,7 @@ import {
   linksDeBusca,
   melhorPreco,
   nomeMes,
+  norm,
   ordenarPorPreco,
   resumoHistorico,
   situacaoAlerta,
@@ -220,7 +224,7 @@ function DialogoAlerta({ pedido, viagens, pax, precoAtual, onFechar, onSalvar }:
           <div><Label htmlFor="a-ate">Monitorar até</Label><Input id="a-ate" type="date" min={hojeSP()} value={ate} onChange={(e) => setAte(e.target.value)} />
             <p className="mt-0.5 text-[11px] text-muted-foreground">Depois dessa data o alerta fica como encerrado (não some).</p></div>
           <div>
-            <Label htmlFor="a-viagem">Grupo (opcional)</Label>
+            <Label htmlFor="a-viagem">Viagem (opcional)</Label>
             <Input id="a-viagem" list="viagens-cruzeiro" placeholder="Ex.: Férias janeiro, Europa 2027" value={viagem} onChange={(e) => setViagem(e.target.value)} />
             <datalist id="viagens-cruzeiro">{viagens.map((v) => <option key={v} value={v} />)}</datalist>
           </div>
@@ -251,78 +255,166 @@ function avaliarAlertas(itens: Monitorado[], saidas: Saida[], precos: Preco[], h
     const encerrado = !!m.monitor_until && m.monitor_until < hoje;
     if (m.sailing_id) {
       const s = porId.get(m.sailing_id);
-      return { m, saida: s ?? null, preco: s ? ultimoPreco(precos, s.id) : null, qtd: s ? 1 : 0, encerrado };
+      return { m, saida: s ?? null, preco: s ? ultimoPreco(precos, s.id) : null, qtd: s ? 1 : 0, encerrado, casa: s ? [s] : [] };
     }
     const f = { ...FILTROS_PADRAO, ...m.search } as FiltrosBusca;
     const casa = filtrarPorPreco(filtrarSaidas(saidas, f, hoje).filter((s) => s.kind !== "escala"), precos, f.precoMax, f.moedaMax);
     // Melhor preço na moeda do alerta (para comparar com o alvo); se não houver, o melhor geral.
     const naMoeda = casa.filter((s) => ultimoPreco(precos, s.id)?.currency === m.currency);
     const melhor = melhorPreco(naMoeda.length ? naMoeda : casa, precos);
-    return { m, saida: melhor?.saida ?? null, preco: melhor?.preco ?? null, qtd: casa.length, encerrado };
+    return { m, saida: melhor?.saida ?? null, preco: melhor?.preco ?? null, qtd: casa.length, encerrado, casa: ordenarPorPreco(casa, precos) };
   });
 }
 
-type AgrupaAlertas = "viagem" | "situacao" | "lista";
+const SEM_VIAGEM = "__sem_viagem__";
+const STATUS_TXT: Record<Monitorado["status"], string> = { ativo: "Ativo", pausado: "Pausado", atingido: "Alvo atingido" };
+type Avaliado = ReturnType<typeof avaliarAlertas>[number];
+type Grupo = { chave: string; titulo: string; nome: string | null; itens: Avaliado[] };
+type ResultadoBusca = { em: string; ofertas: { saida: Saida; preco: Preco }[]; qtd: number };
+type Caixa = { titulo: string; texto: string; acao: string; perigo?: boolean; rodar: () => Promise<void> } | null;
+type DialogoGrupo = { modo: "renomear"; grupo: Grupo } | { modo: "mover"; ids: string[]; rotulo: string } | { modo: "nova" } | null;
 
-function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar }: { itens: Monitorado[]; saidas: Saida[]; precos: Preco[]; onMudou: () => void; onBuscar: () => void }) {
-  const [modo, setModo] = useState<AgrupaAlertas>(() => {
-    try { return (localStorage.getItem("cruzeiros-agrupar-alertas") as AgrupaAlertas) || "viagem"; } catch { return "viagem"; }
-  });
+function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }: {
+  itens: Monitorado[]; saidas: Saida[]; precos: Preco[]; onMudou: () => void; onBuscar: () => void;
+  /** Recarrega saídas e preços do banco e devolve os dados novos. */
+  onRecarregar: () => Promise<{ saidas: Saida[]; precos: Preco[] }>;
+}) {
+  const [modo, setModoState] = useState<ModoAgrupar>(() => lerPreferencia("cruzeiros-agrupar-alertas", "viagem"));
+  const setModo = (v: ModoAgrupar) => { setModoState(v); gravarPreferencia("cruzeiros-agrupar-alertas", v); };
+  const [ordem, setOrdem] = useState<"data" | "preco">("data");
+  const [filtro, setFiltro] = useState<string>("todas");
+  const [fechados, setFechados] = useState<Record<string, boolean>>({});
   const [sel, setSel] = useState<Set<string>>(new Set());
-  const mudarModo = (v: AgrupaAlertas) => { setModo(v); try { localStorage.setItem("cruzeiros-agrupar-alertas", v); } catch { /* ignora */ } };
+  const [buscando, setBuscando] = useState<Set<string>>(new Set());
+  const [resultados, setResultados] = useState<Record<string, ResultadoBusca>>({});
+  const [linksAbertos, setLinksAbertos] = useState<string | null>(null);
+  const [caixa, setCaixa] = useState<Caixa>(null);
+  const [dlg, setDlg] = useState<DialogoGrupo>(null);
+  const [nomeTxt, setNomeTxt] = useState("");
+  const [destino, setDestino] = useState<string>(SEM_VIAGEM);
+  const [novaSel, setNovaSel] = useState<Set<string>>(new Set());
+  const [editando, setEditando] = useState<Monitorado | null>(null);
   const hoje = hojeSP();
-  const viagens = [...new Set(itens.map((i) => i.trip_name).filter(Boolean) as string[])];
-
+  const viagens = useMemo(() => [...new Set(itens.map((i) => i.trip_name).filter(Boolean) as string[])].sort((a, b) => a.localeCompare(b, "pt-BR")), [itens]);
   const avaliado = useMemo(() => avaliarAlertas(itens, saidas, precos, hoje), [itens, precos, saidas, hoje]);
+  const ativos = itens.filter((m) => m.status !== "pausado").length;
+  const sitDe = (a: Avaliado) => (a.encerrado ? "sem_preco" : situacaoAlerta(a.preco, a.m.target_price, a.m.target_basis, a.m.currency, a.m.adults + a.m.children_ages.length, a.m.cabins));
+  const nomeUsado = (n: string, exceto?: string | null) => viagens.some((v) => v.toLocaleLowerCase("pt-BR") === n.toLocaleLowerCase("pt-BR") && v !== exceto);
 
   const atualizar = async (ids: string[], campos: Record<string, unknown>, ok: string) => {
     const { error } = await db.from("cruise_alerts").update(campos).in("id", ids);
-    if (error) return toast.error("Não foi possível salvar.");
+    if (error) { toast.error(error.message.includes("Limite") ? "Limite de 30 alertas de cruzeiro." : "Não foi possível salvar."); return false; }
     toast.success(ok);
-    setSel(new Set());
     onMudou();
-  };
-  const excluir = async (m: Monitorado) => {
-    if (!confirm(`Excluir o alerta "${m.label}"?`)) return;
-    const { error } = await db.from("cruise_alerts").delete().eq("id", m.id);
-    if (error) return toast.error("Não foi possível excluir.");
-    setSel((x) => { const n = new Set(x); n.delete(m.id); return n; });
-    toast.success("Alerta excluído");
-    onMudou();
-  };
-  const editarAlvo = (m: Monitorado) => {
-    const v = prompt(`Avisar abaixo de quanto (por ${m.target_basis}, em ${m.currency})? Vazio = sem alvo.`, m.target_price ? String(m.target_price) : "");
-    if (v === null) return;
-    const n = v.trim() ? lerValor(v) : null;
-    if (v.trim() && n === null) return toast.error("Valor inválido. Ex.: 1.500 ou 1500,00");
-    atualizar([m.id], { target_price: n, status: m.status === "atingido" ? "ativo" : m.status }, "Alvo atualizado");
-  };
-  const editarPeriodo = (m: Monitorado) => {
-    const v = prompt("Monitorar até (AAAA-MM-DD). Vazio = sem data final.", m.monitor_until ?? "");
-    if (v === null) return;
-    if (v.trim() && !/^\d{4}-\d{2}-\d{2}$/.test(v.trim())) return toast.error("Use o formato AAAA-MM-DD, ex.: 2027-02-28");
-    atualizar([m.id], { monitor_until: v.trim() || null }, "Período atualizado");
-  };
-  const mover = (m: Monitorado) => {
-    const nome = prompt(`Mover "${m.label}" para qual grupo? (vazio = sem grupo)\nGrupos: ${viagens.join(", ") || "nenhum"}`, m.trip_name ?? "");
-    if (nome === null) return;
-    atualizar([m.id], { trip_name: nome.trim() || null }, "Movido");
-  };
-  const agruparSelecionados = () => {
-    const nome = prompt(`Nome do grupo para ${sel.size} alerta(s):`, viagens[0] ?? "");
-    if (nome?.trim()) atualizar([...sel], { trip_name: nome.trim() }, "Agrupado");
+    return true;
   };
 
-  const cartao = (a: (typeof avaliado)[number]) => {
-    const { m, saida, preco, qtd, encerrado } = a;
-    const pax = m.adults + m.children_ages.length;
-    const sit = encerrado ? "sem_preco" : situacaoAlerta(preco, m.target_price, m.target_basis, m.currency, pax, m.cabins);
-    const cor = COR_SITUACAO[sit];
-    const cmp = compararAlvo(preco, m.target_price, m.target_basis, m.currency, pax, m.cabins);
+  // "Buscar agora": recarrega os preços mais recentes, recalcula e salva o melhor preço de cada alerta escolhido.
+  const buscarAgora = async (lista: Monitorado[]) => {
+    if (!lista.length) return;
+    const ids = lista.map((m) => m.id);
+    setBuscando(new Set(ids));
+    try {
+      const dados = await onRecarregar();
+      const agora = new Date().toISOString();
+      const novos: Record<string, ResultadoBusca> = {};
+      for (const m of lista) {
+        const [a] = avaliarAlertas([m], dados.saidas, dados.precos, hoje);
+        const ofertas = a.casa.filter((s) => s.embark_date >= hoje).map((s) => ({ saida: s, preco: ultimoPreco(dados.precos, s.id) })).filter((o): o is { saida: Saida; preco: Preco } => !!o.preco).slice(0, 5);
+        novos[m.id] = { em: agora, ofertas, qtd: a.qtd };
+        await db.from("cruise_alerts").update({ last_price: a.preco?.price ?? null, last_price_currency: a.preco?.currency ?? null, last_checked_at: agora }).eq("id", m.id);
+      }
+      setResultados((r) => ({ ...r, ...novos }));
+      toast.success(lista.length > 1 ? `${lista.length} alertas atualizados com os preços mais recentes.` : "Alerta atualizado com os preços mais recentes.");
+      onMudou();
+    } catch {
+      toast.error("Não foi possível buscar agora. Tente de novo em instantes.");
+    } finally {
+      setBuscando(new Set());
+    }
+  };
+
+  const excluir = (lista: Monitorado[]) => setCaixa({
+    titulo: lista.length > 1 ? `Excluir ${lista.length} alertas` : "Excluir alerta", perigo: true, acao: "Excluir",
+    texto: lista.length > 1 ? `Excluir ${lista.length} alertas? Esta ação não pode ser desfeita.` : `Excluir o alerta "${lista[0].label}"?`,
+    rodar: async () => {
+      const { error } = await db.from("cruise_alerts").delete().in("id", lista.map((m) => m.id));
+      if (error) return void toast.error("Não foi possível excluir.");
+      toast.success(lista.length > 1 ? "Alertas excluídos" : "Alerta excluído");
+      setSel(new Set());
+      onMudou();
+    },
+  });
+
+  const salvarDialogo = async () => {
+    if (!dlg) return;
+    if (dlg.modo === "nova") {
+      const nome = nomeTxt.trim().slice(0, 60);
+      if (!nome) return void toast.error("Dê um nome para a viagem.");
+      if (nomeUsado(nome)) return void toast.error("Já existe uma viagem com esse nome.");
+      if (!novaSel.size) return void toast.error("Escolha ao menos 1 alerta.");
+      if (await atualizar([...novaSel], { trip_name: nome }, `Viagem "${nome}" criada`)) setDlg(null);
+      return;
+    }
+    if (dlg.modo === "renomear") {
+      const nome = nomeTxt.trim().slice(0, 60);
+      if (!nome) return void toast.error("Dê um nome para a viagem.");
+      const ids = dlg.grupo.itens.map((a) => a.m.id);
+      if (nomeUsado(nome, dlg.grupo.nome)) {
+        const existente = viagens.find((v) => v.toLocaleLowerCase("pt-BR") === nome.toLocaleLowerCase("pt-BR"))!;
+        setCaixa({ titulo: "Juntar viagens?", acao: "Juntar", texto: `Já existe a viagem "${existente}". Juntar "${dlg.grupo.nome}" com ela?`,
+          rodar: async () => { if (await atualizar(ids, { trip_name: existente }, `Viagens juntadas em "${existente}"`)) setDlg(null); } });
+        return;
+      }
+      if (await atualizar(ids, { trip_name: nome }, "Viagem renomeada")) { if (filtro === dlg.grupo.chave) setFiltro(nome); setDlg(null); }
+      return;
+    }
+    const nome = destino === "__nova__" ? nomeTxt.trim().slice(0, 60) : destino === SEM_VIAGEM ? null : destino;
+    if (destino === "__nova__" && !nome) return void toast.error("Dê um nome para a nova viagem.");
+    if (await atualizar(dlg.ids, { trip_name: nome }, nome ? `Movido para "${nome}"` : "Movido para Sem viagem")) { setSel(new Set()); setDlg(null); }
+  };
+
+  const abrirMover = (ids: string[], rotulo: string, atual: string | null) => { setDestino(atual ?? SEM_VIAGEM); setNomeTxt(""); setDlg({ modo: "mover", ids, rotulo }); };
+
+  // Grupos conforme o modo (Viagem / Situação / Porto de saída / Lista).
+  const ordenar = (l: Avaliado[]) => ordem === "preco"
+    ? [...l].sort((x, y) => (x.preco ? 0 : 1) - (y.preco ? 0 : 1) || (x.preco?.price ?? 0) - (y.preco?.price ?? 0))
+    : [...l].sort((x, y) => (x.saida?.embark_date ?? "9").localeCompare(y.saida?.embark_date ?? "9"));
+  const ordemSit = ["atingido", "perto", "acima", "sem_alvo", "nao_comparavel", "sem_preco"] as const;
+  const portoDe = (a: Avaliado) => a.saida?.embark_port ?? "Sem saída encontrada";
+  const grupos: Grupo[] = (
+    modo === "lista" ? [{ chave: "todos", titulo: "Todos os alertas", nome: null, itens: avaliado }]
+    : modo === "situacao" ? ordemSit.map((k) => ({ chave: k, titulo: COR_SITUACAO[k].rotulo, nome: null, itens: avaliado.filter((a) => sitDe(a) === k) }))
+    : modo === "destino" ? [...new Set(avaliado.map(portoDe))].sort().map((p) => ({ chave: p, titulo: `Saindo de ${p}`, nome: null, itens: avaliado.filter((a) => portoDe(a) === p) }))
+    : [...viagens.map((v) => ({ chave: v, titulo: v, nome: v as string | null, itens: avaliado.filter((a) => a.m.trip_name === v) })),
+       { chave: SEM_VIAGEM, titulo: "Sem viagem", nome: null, itens: avaliado.filter((a) => !a.m.trip_name) }]
+  ).filter((g) => g.itens.length).map((g) => ({ ...g, itens: ordenar(g.itens) }));
+  const visiveis = modo === "viagem" && filtro !== "todas" ? grupos.filter((g) => g.chave === filtro) : grupos;
+
+  if (!itens.length) {
     return (
-      <li key={m.id} className={`space-y-2 rounded-lg border-2 p-3 text-sm ${cor.cartao} ${m.status === "pausado" || encerrado ? "opacity-60" : ""}`}>
+      <div className="rounded-lg border border-dashed p-6 text-center text-sm">
+        <Bell className="mx-auto mb-2 h-8 w-8 text-primary" aria-hidden />
+        <p className="font-medium">Nenhum alerta ainda</p>
+        <p className="mt-1 text-muted-foreground">Faça uma busca e toque em "Criar alerta" num cruzeiro ou em "Alertar esta busca".</p>
+        <Button className="mt-3" onClick={onBuscar}><Search className="mr-1 h-4 w-4" aria-hidden />Buscar cruzeiros</Button>
+      </div>
+    );
+  }
+
+  const cartao = (a: Avaliado) => {
+    const { m, saida, preco, qtd, encerrado } = a;
+    const sit = sitDe(a);
+    const cor = COR_SITUACAO[sit];
+    const cmp = compararAlvo(preco, m.target_price, m.target_basis, m.currency, m.adults + m.children_ages.length, m.cabins);
+    const res = resultados[m.id];
+    const rodando = buscando.has(m.id);
+    const pax = { adultos: m.adults, criancas: m.children_ages.length };
+    const links = m.sailing_id && saida ? linksDaSaida(saida, pax) : linksDeBusca({ ...FILTROS_PADRAO, ...m.search } as FiltrosBusca, pax);
+    return (
+      <li key={m.id} className={`space-y-2 rounded-lg border-2 p-3 text-sm ${cor.cartao} ${m.status === "pausado" || encerrado ? "opacity-70" : ""}`}>
         <div className="flex items-start gap-2">
-          <input type="checkbox" aria-label={`Selecionar ${m.label}`} className="mt-1 h-4 w-4" checked={sel.has(m.id)} onChange={(e) => {
+          <input type="checkbox" aria-label={`Selecionar ${m.label}`} className="mt-1 h-4 w-4 shrink-0" checked={sel.has(m.id)} onChange={(e) => {
             const n = new Set(sel); if (e.target.checked) n.add(m.id); else n.delete(m.id); setSel(n);
           }} />
           <div className="min-w-0 flex-1">
@@ -338,84 +430,246 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar }: { itens: Moni
           <span>Alvo: <b className="text-foreground">{m.target_price ? `${fmtPreco(m.target_price, m.currency)} / ${m.target_basis}` : "—"}</b></span>
           <span>Até: <b className="text-foreground">{m.monitor_until ? fmtData(m.monitor_until) : "sem data"}</b></span>
           {!m.sailing_id && <span className="col-span-2">{qtd} saída(s) combinam · melhor: {saida ? `${saida.ship}, ${saida.embark_port} ${fmtData(saida.embark_date)}` : "—"}</span>}
-          {m.sailing_id && saida && <span className="col-span-2">{saida.embark_port} {fmtData(saida.embark_date)} → {saida.disembark_port ?? "?"}{saida.nights ? ` · ${saida.nights} noites` : ""}</span>}
-          <span className="col-span-2">{m.adults} adulto(s){m.children_ages.length ? ` + ${m.children_ages.length} criança(s)` : ""} · {m.cabins} cabine(s){modo !== "viagem" && m.trip_name ? ` · Grupo: ${m.trip_name}` : ""}</span>
-          {preco && <span className="col-span-2">Fonte: {preco.source} · {dataHora(preco.observed_at)} · próxima checagem: domingo</span>}
+          {m.sailing_id && saida && <span className="col-span-2">{saida.ship} · {saida.embark_port} {fmtData(saida.embark_date)} → {saida.disembark_port ?? "?"}{saida.nights ? ` · ${saida.nights} noites` : ""}</span>}
+          <span className="col-span-2">{m.adults} adulto(s){m.children_ages.length ? ` + ${m.children_ages.length} criança(s) (${m.children_ages.join(", ")} anos)` : ""} · {m.cabins} cabine(s){modo !== "viagem" && m.trip_name ? ` · Viagem: ${m.trip_name}` : ""}</span>
+          <span className="col-span-2">{preco ? `Fonte: ${preco.source} · preço de ${dataHora(preco.observed_at)}` : "Ainda sem preço confirmado"}{m.last_checked_at ? ` · conferido ${dataHora(m.last_checked_at)}` : ""}</span>
         </div>
         <div className="flex flex-wrap gap-1">
-          <Button size="sm" variant="outline" onClick={() => editarAlvo(m)}>Alvo</Button>
-          <Button size="sm" variant="outline" onClick={() => editarPeriodo(m)}><CalendarDays className="mr-1 h-3.5 w-3.5" aria-hidden />Período</Button>
-          <Button size="sm" variant="outline" onClick={() => mover(m)}>Mover</Button>
+          <Button size="sm" disabled={rodando || buscando.size > 0} onClick={() => buscarAgora([m])}>
+            <Search className="mr-1 h-3.5 w-3.5" aria-hidden />{rodando ? "Buscando…" : "Buscar agora"}
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => setEditando(m)}><Pencil className="mr-1 h-3.5 w-3.5" aria-hidden />Editar</Button>
+          <Button size="sm" variant="outline" onClick={() => abrirMover([m.id], m.label, m.trip_name)}><FolderInput className="mr-1 h-3.5 w-3.5" aria-hidden />Mover</Button>
           <Button size="sm" variant="outline" onClick={() => atualizar([m.id], { status: m.status === "pausado" ? "ativo" : "pausado" }, m.status === "pausado" ? "Reativado" : "Pausado")}>
             {m.status === "pausado" ? <><Play className="mr-1 h-3.5 w-3.5" aria-hidden />Reativar</> : <><Pause className="mr-1 h-3.5 w-3.5" aria-hidden />Pausar</>}
           </Button>
-          <Button size="sm" variant="ghost" aria-label="Excluir" onClick={() => excluir(m)}><Trash2 className="h-4 w-4" aria-hidden /></Button>
+          <Button size="sm" variant="ghost" aria-label="Excluir alerta" onClick={() => excluir([m])}><Trash2 className="h-4 w-4" aria-hidden /></Button>
         </div>
+        {res && (
+          <div className="space-y-1 rounded-md border bg-background p-2 text-xs">
+            <p className="font-medium">Busca de {dataHora(res.em)}: {res.qtd} saída(s) combinam{res.ofertas.length ? ", as mais baratas com preço:" : ", nenhuma com preço confirmado ainda."}</p>
+            <ul className="space-y-1">
+              {res.ofertas.map(({ saida: s, preco: p }) => (
+                <li key={s.id} className="flex items-center justify-between gap-2 rounded border px-2 py-1">
+                  <span className="min-w-0">{s.ship} · {s.embark_port} {fmtData(s.embark_date)}{s.nights ? ` · ${s.nights} noites` : ""}<span className="block text-[11px] text-muted-foreground">{p.source} · {dataHora(p.observed_at)}</span></span>
+                  {p.source_url ? <a href={p.source_url} target="_blank" rel="noopener noreferrer" className="shrink-0 font-semibold text-blue-700 underline">{fmtPreco(p.price, p.currency)}</a> : <b className="shrink-0">{fmtPreco(p.price, p.currency)}</b>}
+                </li>
+              ))}
+            </ul>
+            <button type="button" className="text-blue-700 underline" onClick={() => setLinksAbertos(linksAbertos === m.id ? null : m.id)}>{linksAbertos === m.id ? "Fechar links" : "Conferir o preço de agora nos sites"}</button>
+            {linksAbertos === m.id && <LinksLista links={links} />}
+          </div>
+        )}
       </li>
     );
   };
 
-  const ordemSit = { atingido: 0, perto: 1, acima: 2, sem_alvo: 3, nao_comparavel: 4, sem_preco: 5 } as const;
-  const grupos: { chave: string; titulo: string | null; itens: typeof avaliado }[] =
-    modo === "lista" ? [{ chave: "todos", titulo: null, itens: avaliado }]
-    : modo === "viagem" ? agruparPorViagem(itens).map((g) => ({ chave: g.chave, titulo: g.nome ?? "Sem grupo", itens: avaliado.filter((a) => (a.m.trip_name ?? null) === g.nome) }))
-    : (Object.keys(ordemSit) as (keyof typeof ordemSit)[]).map((k) => ({
-        chave: k, titulo: COR_SITUACAO[k].rotulo,
-        itens: avaliado.filter((a) => (a.encerrado ? "sem_preco" : situacaoAlerta(a.preco, a.m.target_price, a.m.target_basis, a.m.currency, a.m.adults + a.m.children_ages.length, a.m.cabins)) === k),
-      })).filter((g) => g.itens.length);
-
-  if (!itens.length) {
+  const renderGrupo = (g: Grupo) => {
+    const fechado = !!fechados[g.chave];
+    const comPreco = g.itens.filter((a) => a.preco).sort((x, y) => (x.preco!.currency === "BRL" ? 0 : 1) - (y.preco!.currency === "BRL" ? 0 : 1) || x.preco!.price - y.preco!.price);
+    const menor = comPreco[0];
+    const nAtivos = g.itens.filter((a) => a.m.status !== "pausado").length;
+    const nPausados = g.itens.length - nAtivos;
+    const ms = g.itens.map((a) => a.m);
+    const rodando = ms.some((m) => buscando.has(m.id));
     return (
-      <div className="rounded-lg border border-dashed p-6 text-center text-sm">
-        <Bell className="mx-auto mb-2 h-8 w-8 text-primary" aria-hidden />
-        <p className="font-medium">Nenhum alerta ainda</p>
-        <p className="mt-1 text-muted-foreground">Faça uma busca e toque em "Criar alerta" num cruzeiro ou em "Alertar esta busca".</p>
-        <Button className="mt-3" onClick={onBuscar}><Search className="mr-1 h-4 w-4" aria-hidden />Buscar cruzeiros</Button>
-      </div>
+      <section key={g.chave} className="min-w-0 rounded-xl border border-border/60 bg-card/40">
+        <div className="space-y-3 p-3">
+          <button type="button" className="flex w-full items-start justify-between gap-3 text-left" aria-expanded={!fechado} onClick={() => setFechados((f) => ({ ...f, [g.chave]: !fechado }))}>
+            <div className="min-w-0 space-y-1">
+              <h3 className="flex flex-wrap items-center gap-2 text-base font-semibold">
+                <FolderOpen className="h-5 w-5 shrink-0 text-primary" aria-hidden /><span className="break-words">{g.titulo}</span>
+                <Badge variant="secondary">{g.itens.length} alerta(s)</Badge>
+              </h3>
+              <p className="text-sm text-muted-foreground">{menor ? <>Menor preço: <strong className="text-foreground">{fmtPreco(menor.preco!.price, menor.preco!.currency)}</strong> / pessoa · {menor.m.label}</> : "Ainda sem preço"}</p>
+              <p className="text-xs text-muted-foreground">{[nAtivos && `${nAtivos} ativo(s)`, nPausados && `${nPausados} pausado(s)`].filter(Boolean).join(" · ")}</p>
+            </div>
+            <ChevronDown className={`mt-1 h-5 w-5 shrink-0 transition-transform ${fechado ? "" : "rotate-180"}`} aria-hidden />
+          </button>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" className="min-w-[140px] flex-1 sm:flex-none" disabled={buscando.size > 0} onClick={() => buscarAgora(ms)}>
+              <Search className="mr-1 h-4 w-4" aria-hidden />{rodando ? "Buscando…" : "Buscar agora"}
+            </Button>
+            <Button size="sm" variant="outline" className="flex-1 sm:flex-none" disabled={!nAtivos} onClick={() => atualizar(ms.filter((m) => m.status !== "pausado").map((m) => m.id), { status: "pausado" }, "Alertas pausados")}><Pause className="mr-1 h-4 w-4" aria-hidden />Pausar todos</Button>
+            <Button size="sm" variant="outline" className="flex-1 sm:flex-none" disabled={!nPausados} onClick={() => atualizar(ms.filter((m) => m.status === "pausado").map((m) => m.id), { status: "ativo" }, "Alertas reativados")}><Play className="mr-1 h-4 w-4" aria-hidden />Reativar todos</Button>
+            {modo === "viagem" && g.nome && <>
+              <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => { setNomeTxt(g.nome ?? ""); setDlg({ modo: "renomear", grupo: g }); }}><Pencil className="mr-1 h-4 w-4" aria-hidden />Renomear</Button>
+              <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => setCaixa({ titulo: "Desfazer viagem", acao: "Desfazer viagem", texto: `Desfazer a viagem "${g.nome}"? Os alertas continuam salvos em "Sem viagem".`,
+                rodar: async () => { if (await atualizar(ms.map((m) => m.id), { trip_name: null }, "Viagem desfeita") && filtro === g.chave) setFiltro("todas"); } })}><Ungroup className="mr-1 h-4 w-4" aria-hidden />Desfazer viagem</Button>
+              <Button size="sm" variant="destructive" className="flex-1 sm:flex-none" onClick={() => excluir(ms)}><Trash2 className="mr-1 h-4 w-4" aria-hidden />Excluir grupo</Button>
+            </>}
+          </div>
+        </div>
+        {!fechado && <ul className="grid gap-3 p-2 pt-0">{g.itens.map(cartao)}</ul>}
+      </section>
     );
-  }
+  };
+
+  const selecionados = itens.filter((m) => sel.has(m.id));
   return (
-    <div className="space-y-3">
+    <section className="min-w-0 space-y-4" aria-labelledby="meus-alertas-cruzeiro">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-xs text-muted-foreground">Agrupar por</span>
-        <Segmentado rotulo="Agrupar alertas" valor={modo} onChange={(v) => mudarModo(v as AgrupaAlertas)}
-          opcoes={[{ id: "viagem", nome: "Grupo/viagem" }, { id: "situacao", nome: "Situação do preço" }, { id: "lista", nome: "Lista" }]} />
+        <div>
+          <h2 id="meus-alertas-cruzeiro" className="flex items-center gap-2 text-xl font-bold"><Ship className="h-6 w-6 text-primary" aria-hidden />Meus alertas de cruzeiro</h2>
+          <p className="text-sm text-muted-foreground">O robô atualiza os preços todo domingo; "Buscar agora" pega os mais recentes na hora.</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button size="sm" onClick={() => { setNomeTxt(""); setNovaSel(new Set()); setDlg({ modo: "nova" }); }}><FolderPlus className="mr-1 h-4 w-4" aria-hidden />Nova viagem</Button>
+          <Badge variant="secondary" className="px-3 py-1">{ativos}/30 ativos</Badge>
+        </div>
       </div>
-      <div className="flex flex-wrap gap-2 text-[11px]">
-        {(["atingido", "perto", "acima", "sem_alvo", "sem_preco"] as const).map((k) => (
-          <span key={k} className={`rounded border-2 px-1.5 ${COR_SITUACAO[k].cartao} ${COR_SITUACAO[k].texto}`}>{COR_SITUACAO[k].rotulo}</span>
-        ))}
+
+      <div className="space-y-2 rounded-xl border bg-card/60 p-3">
+        <ChaveAgrupar modo={modo} onChange={setModo} rotuloDestino="Porto de saída" />
+        <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-muted-foreground">Ordenar</span>
+          <Segmentado rotulo="Ordenar alertas" valor={ordem} onChange={(v) => setOrdem(v as "data" | "preco")} opcoes={[{ id: "data", nome: "Data de embarque" }, { id: "preco", nome: "Menor preço" }]} />
+        </div>
+        <div className="flex flex-wrap gap-2 text-[11px]">
+          {(["atingido", "perto", "acima", "sem_alvo", "sem_preco"] as const).map((k) => (
+            <span key={k} className={`rounded border-2 px-1.5 ${COR_SITUACAO[k].cartao} ${COR_SITUACAO[k].texto}`}>{COR_SITUACAO[k].rotulo}</span>
+          ))}
+        </div>
       </div>
+
+      {modo === "viagem" && grupos.length > 1 && (
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Filtrar por viagem">
+          {[{ k: "todas", l: "Todas" }, ...grupos.map((g) => ({ k: g.chave, l: g.titulo }))].map((o) => (
+            <Button key={o.k} size="sm" variant={filtro === o.k ? "default" : "outline"} aria-pressed={filtro === o.k} onClick={() => setFiltro(o.k)} className="max-w-full truncate">{o.l}</Button>
+          ))}
+        </div>
+      )}
+
       {sel.size > 0 && (
-        <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-md bg-primary/10 p-2 text-sm">
-          <span>{sel.size} selecionado(s)</span>
-          <Button size="sm" onClick={agruparSelecionados}><Layers className="mr-1 h-4 w-4" aria-hidden />Agrupar</Button>
-          <Button size="sm" variant="outline" onClick={() => atualizar([...sel], { trip_name: null }, "Desagrupado")}><Ungroup className="mr-1 h-4 w-4" aria-hidden />Tirar do grupo</Button>
+        <div className="sticky top-14 z-10 flex flex-wrap items-center gap-2 rounded-lg border bg-primary/10 p-2 text-sm shadow-sm backdrop-blur">
+          <span className="font-medium">{sel.size} selecionado(s)</span>
+          <Button size="sm" disabled={buscando.size > 0} onClick={() => buscarAgora(selecionados)}><Search className="mr-1 h-4 w-4" aria-hidden />Buscar agora</Button>
+          <Button size="sm" variant="outline" onClick={() => abrirMover([...sel], `${sel.size} alerta(s)`, null)}><FolderInput className="mr-1 h-4 w-4" aria-hidden />Mover para viagem</Button>
+          <Button size="sm" variant="outline" onClick={() => atualizar([...sel], { status: "pausado" }, "Pausados").then((ok) => ok && setSel(new Set()))}><Pause className="mr-1 h-4 w-4" aria-hidden />Pausar</Button>
+          <Button size="sm" variant="outline" onClick={() => atualizar([...sel], { status: "ativo" }, "Reativados").then((ok) => ok && setSel(new Set()))}><Play className="mr-1 h-4 w-4" aria-hidden />Reativar</Button>
+          <Button size="sm" variant="ghost" aria-label="Excluir selecionados" onClick={() => excluir(selecionados)}><Trash2 className="h-4 w-4" aria-hidden /></Button>
+          <Button size="sm" variant="ghost" onClick={() => setSel(new Set(avaliado.map((a) => a.m.id)))}>Todos</Button>
           <Button size="sm" variant="ghost" aria-label="Limpar seleção" onClick={() => setSel(new Set())}><X className="h-4 w-4" aria-hidden /></Button>
         </div>
       )}
-      {grupos.map((g) => (
-        <div key={g.chave} className={g.titulo ? "space-y-2 rounded-lg border bg-muted/30 p-2" : "space-y-2"}>
-          {g.titulo && (
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="font-semibold">{g.titulo} <span className="text-xs font-normal text-muted-foreground">· {g.itens.length}</span></p>
-              {modo === "viagem" && g.chave !== "__sem_grupo__" && (
-                <div className="flex gap-1">
-                  <Button size="sm" variant="outline" onClick={() => {
-                    const nome = prompt("Novo nome do grupo:", g.titulo ?? "");
-                    if (nome?.trim()) atualizar(g.itens.map((a) => a.m.id), { trip_name: nome.trim() }, "Grupo renomeado");
-                  }}>Renomear</Button>
-                  <Button size="sm" variant="outline" onClick={() => confirm(`Desfazer o grupo "${g.titulo}"? Os alertas continuam salvos.`) && atualizar(g.itens.map((a) => a.m.id), { trip_name: null }, "Grupo desfeito")}>
-                    <Ungroup className="mr-1 h-4 w-4" aria-hidden />Desfazer grupo
-                  </Button>
-                </div>
-              )}
+
+      <div className="space-y-4">{visiveis.map(renderGrupo)}</div>
+
+      <Dialog open={!!dlg} onOpenChange={(o) => !o && setDlg(null)}>
+        <DialogContent className="max-h-[90vh] max-w-md overflow-y-auto">
+          <DialogHeader><DialogTitle>{dlg?.modo === "nova" ? "Nova viagem" : dlg?.modo === "renomear" ? "Renomear viagem" : `Mover ${dlg?.modo === "mover" ? dlg.rotulo : ""}`}</DialogTitle></DialogHeader>
+          <form className="space-y-3 text-sm" onSubmit={(e) => { e.preventDefault(); void salvarDialogo(); }}>
+            {dlg?.modo === "mover" && (
+              <div className="space-y-1">
+                <Label htmlFor="c-mover">Para a viagem</Label>
+                <select id="c-mover" className="h-10 w-full rounded-md border bg-background px-2" value={destino} onChange={(e) => setDestino(e.target.value)}>
+                  <option value={SEM_VIAGEM}>Sem viagem</option>
+                  {viagens.map((v) => <option key={v} value={v}>{v}</option>)}
+                  <option value="__nova__">+ Nova viagem</option>
+                </select>
+              </div>
+            )}
+            {(dlg?.modo !== "mover" || destino === "__nova__") && (
+              <div className="space-y-1">
+                <Label htmlFor="c-nome-viagem">Nome da viagem</Label>
+                <Input id="c-nome-viagem" maxLength={60} placeholder="Ex.: Férias de janeiro" value={nomeTxt} onChange={(e) => setNomeTxt(e.target.value)} autoFocus />
+              </div>
+            )}
+            {dlg?.modo === "nova" && (
+              <fieldset className="space-y-2">
+                <legend className="mb-1 font-medium">Alertas que entram nela</legend>
+                {itens.map((m) => (
+                  <label key={m.id} className="flex cursor-pointer items-start gap-2 rounded-md border p-2">
+                    <input type="checkbox" className="mt-0.5 h-4 w-4" checked={novaSel.has(m.id)} onChange={(e) => { const n = new Set(novaSel); if (e.target.checked) n.add(m.id); else n.delete(m.id); setNovaSel(n); }} />
+                    <span className="min-w-0"><span className="block font-medium">{m.label}</span><span className="block text-xs text-muted-foreground">{m.trip_name ? `Viagem: ${m.trip_name}` : "Sem viagem"}</span></span>
+                  </label>
+                ))}
+              </fieldset>
+            )}
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" onClick={() => setDlg(null)}>Cancelar</Button>
+              <Button type="submit">{dlg?.modo === "nova" ? "Criar viagem" : "Salvar"}</Button>
             </div>
-          )}
-          <ul className="space-y-2">{g.itens.map(cartao)}</ul>
-        </div>
-      ))}
-    </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {editando && <EditarAlertaCruzeiro m={editando} viagens={viagens} onFechar={() => setEditando(null)} onSalvar={async (campos) => { if (await atualizar([editando.id], campos, "Alerta atualizado")) setEditando(null); }} />}
+
+      <AlertDialog open={!!caixa} onOpenChange={(o) => !o && setCaixa(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{caixa?.titulo}</AlertDialogTitle>
+            <AlertDialogDescription>{caixa?.texto}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction className={caixa?.perigo ? "bg-destructive text-destructive-foreground hover:bg-destructive/90" : ""} onClick={() => { const c = caixa; setCaixa(null); void c?.rodar(); }}>{caixa?.acao}</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </section>
+  );
+}
+
+/** Editar um alerta de cruzeiro: nome, alvo (valor, base, moeda), monitorar até, viagem e passageiros. */
+function EditarAlertaCruzeiro({ m, viagens, onFechar, onSalvar }: {
+  m: Monitorado; viagens: string[]; onFechar: () => void; onSalvar: (campos: Record<string, unknown>) => Promise<void>;
+}) {
+  const [nome, setNome] = useState(m.label);
+  const [alvo, setAlvo] = useState(m.target_price ? String(m.target_price).replace(".", ",") : "");
+  const [base, setBase] = useState(m.target_basis);
+  const [moeda, setMoeda] = useState(m.currency);
+  const [ate, setAte] = useState(m.monitor_until ?? "");
+  const [viagem, setViagem] = useState(m.trip_name ?? "");
+  const [adultos, setAdultos] = useState(m.adults);
+  const [cabines, setCabines] = useState(m.cabins);
+  const [idades, setIdades] = useState<number[]>([...m.children_ages]);
+  const salvar = async () => {
+    const valor = alvo.trim() ? lerValor(alvo) : null;
+    if (alvo.trim() && valor === null) return void toast.error("Preço-alvo inválido. Ex.: 1.500 ou 1500,00");
+    if (!idadesOk(idades)) return void toast.error("Escolha a idade de cada criança.");
+    await onSalvar({
+      label: nome.trim() || m.label, target_price: valor, target_basis: base, currency: moeda, monitor_until: ate || null,
+      trip_name: viagem.trim().slice(0, 60) || null, adults: adultos, cabins: cabines, children_ages: idades,
+      ...(m.status === "atingido" ? { status: "ativo" } : {}),
+    });
+  };
+  return (
+    <Dialog open onOpenChange={(o) => !o && onFechar()}>
+      <DialogContent className="max-h-[92vh] max-w-md overflow-y-auto">
+        <DialogHeader><DialogTitle className="flex items-center gap-2"><Pencil className="h-5 w-5 text-primary" aria-hidden />Editar alerta</DialogTitle></DialogHeader>
+        <form className="space-y-3 text-sm" onSubmit={(e) => { e.preventDefault(); void salvar(); }}>
+          <div><Label htmlFor="e-nome">Nome do alerta</Label><Input id="e-nome" value={nome} onChange={(e) => setNome(e.target.value)} /></div>
+          <div className="grid grid-cols-3 gap-2">
+            <div><Label htmlFor="e-alvo">Avisar abaixo de</Label><Input id="e-alvo" inputMode="decimal" placeholder="opcional" value={alvo} onChange={(e) => setAlvo(e.target.value)} /></div>
+            <div><Label htmlFor="e-base">Por</Label>
+              <select id="e-base" className="h-10 w-full rounded-md border bg-background px-2" value={base} onChange={(e) => setBase(e.target.value as Monitorado["target_basis"])}>
+                <option value="pessoa">pessoa</option><option value="cabine">cabine</option><option value="total">total</option>
+              </select></div>
+            <div><Label htmlFor="e-moeda">Moeda</Label>
+              <select id="e-moeda" className="h-10 w-full rounded-md border bg-background px-2" value={moeda} onChange={(e) => setMoeda(e.target.value)}>
+                <option>BRL</option><option>USD</option><option>EUR</option>
+              </select></div>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <div><Label htmlFor="e-ate">Monitorar até</Label><Input id="e-ate" type="date" value={ate} onChange={(e) => setAte(e.target.value)} /></div>
+            <div><Label htmlFor="e-viagem">Viagem</Label><Input id="e-viagem" list="e-viagens" placeholder="Sem viagem" value={viagem} onChange={(e) => setViagem(e.target.value)} />
+              <datalist id="e-viagens">{viagens.map((v) => <option key={v} value={v} />)}</datalist></div>
+          </div>
+          <div className="space-y-3 rounded-lg border bg-muted/30 p-3">
+            <div className="grid grid-cols-2 gap-3">
+              <div><Label htmlFor="e-ad" className="text-xs">Adultos</Label><CampoNumero id="e-ad" min={1} max={12} value={adultos} onChange={setAdultos} /></div>
+              <div><Label htmlFor="e-cab" className="text-xs">Cabines</Label><CampoNumero id="e-cab" min={1} max={6} value={cabines} onChange={setCabines} /></div>
+            </div>
+            <CriancasIdades id="e-criancas" idades={idades} onChange={setIdades} momento="no dia do embarque" />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={onFechar}>Cancelar</Button>
+            <Button type="submit">Salvar</Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -619,10 +873,8 @@ export default function Cruzeiros() {
   const [aplicado, setAplicado] = useState<{ f: FiltrosBusca; em: string } | null>(null);
   const [agrupar, setAgrupar] = useState<Agrupamento>("mes");
   const [ordem, setOrdem] = useState<"data" | "preco">("data");
-  const [adultosTxt, setAdultosTxt] = useState("2");
-  const [cabinesTxt, setCabinesTxt] = useState("1");
-  const adultos = Math.min(12, Math.max(1, Number(adultosTxt) || 1));
-  const cabines = Math.min(6, Math.max(1, Number(cabinesTxt) || 1));
+  const [adultos, setAdultos] = useState(2);
+  const [cabines, setCabines] = useState(1);
   const [idades, setIdades] = useState<number[]>([]);
   const [tipoCabine, setTipoCabine] = useState<Monitorado["cabin_type"]>("qualquer");
   const [pedido, setPedido] = useState<PedidoAlerta | null>(null);
@@ -630,8 +882,20 @@ export default function Cruzeiros() {
 
   const hoje = hojeSP();
   const portosConhecidos = useMemo(() => [...new Set([...PORTOS_BRASIL, ...saidas.flatMap((s) => [s.embark_port, s.disembark_port ?? "", ...s.itinerary])].filter(Boolean))].sort(), [saidas]);
-  const naviosConhecidos = useMemo(() => [...new Set(saidas.map((s) => s.ship))].sort(), [saidas]);
+  // Companhias e navios com saídas futuras (com a quantidade), para as listas da busca.
+  const futuras = useMemo(() => saidas.filter((s) => s.kind !== "escala" && s.embark_date >= hojeSP()), [saidas]);
+  const naviosLista = useMemo(() => {
+    const m = new Map<string, { nome: string; cia: string; qtd: number }>();
+    for (const s of futuras) { const n = m.get(s.ship) ?? { nome: s.ship, cia: s.line, qtd: 0 }; n.qtd++; m.set(s.ship, n); }
+    return [...m.values()].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+  }, [futuras]);
+  const ciasComSaidas = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const s of futuras) m.set(s.line, (m.get(s.line) ?? 0) + 1);
+    return [...m.entries()].map(([nome, qtd]) => ({ nome, qtd })).sort((a, b) => b.qtd - a.qtd || a.nome.localeCompare(b.nome));
+  }, [futuras]);
   const companhias = useMemo(() => [...new Set(["MSC", "Costa", "Royal Caribbean", "Norwegian", "Celebrity", "Princess", "Carnival", "Disney", "Holland America", "Cunard", "Virgin Voyages", ...saidas.map((s) => s.line)])].sort(), [saidas]);
+  const ciasSemSaidas = useMemo(() => companhias.filter((c) => !ciasComSaidas.some((x) => norm(x.nome) === norm(c))), [companhias, ciasComSaidas]);
   const meses = useMemo(() => [...new Set(saidas.filter((s) => s.embark_date >= hoje).map((s) => s.embark_date.slice(0, 7)))].sort().slice(0, 8), [saidas, hoje]);
 
   const resultado = useMemo(() => {
@@ -671,6 +935,7 @@ export default function Cruzeiros() {
 
   const pedirAlerta = (s: Saida | null) => {
     if (!user) return setAuthOpen(true);
+    if (!idadesOk(idades)) return void toast.error("Escolha a idade de cada criança em Passageiros e cabines.");
     const ff = s ? null : aplicado?.f ?? montarFiltros();
     if (!s && !ff) return;
     setPedido({ saida: s, filtros: ff });
@@ -759,6 +1024,26 @@ export default function Cruzeiros() {
                 <Segmentado rotulo="Duração" valor={noites} onChange={(v) => escolherNoites(v as (typeof NOITES)[number]["id"])} opcoes={NOITES.map((n) => ({ id: n.id, nome: n.nome }))} />
               </div>
 
+              <div className="space-y-2">
+                <p className="flex items-center gap-1 text-sm font-semibold"><Ship className="h-4 w-4 text-primary" aria-hidden />Companhia e navio <span className="font-normal text-muted-foreground">(opcional)</span></p>
+                <div className="grid grid-cols-2 gap-2">
+                  <div><Label htmlFor="c-cia" className="text-xs">Companhia</Label>
+                    <select id="c-cia" className="h-10 w-full rounded-md border bg-background px-2 text-sm" value={f.companhia}
+                      onChange={(e) => setF((x) => ({ ...x, companhia: e.target.value, navio: x.navio && naviosLista.find((n) => n.nome === x.navio)?.cia !== e.target.value ? "" : x.navio }))}>
+                      <option value="">Todas</option>
+                      {ciasComSaidas.map((c) => <option key={c.nome} value={c.nome}>{c.nome} ({c.qtd})</option>)}
+                      {!!ciasSemSaidas.length && <optgroup label="Sem saídas cadastradas (só nos links)">{ciasSemSaidas.map((c) => <option key={c} value={c}>{c}</option>)}</optgroup>}
+                    </select></div>
+                  <div><Label htmlFor="c-navio" className="text-xs">Navio</Label>
+                    <select id="c-navio" className="h-10 w-full rounded-md border bg-background px-2 text-sm" value={f.navio}
+                      onChange={(e) => { const n = naviosLista.find((x) => x.nome === e.target.value); setF((x) => ({ ...x, navio: e.target.value, companhia: n ? n.cia : x.companhia })); }}>
+                      <option value="">{f.companhia ? `Todos da ${f.companhia}` : "Todos"}</option>
+                      {naviosLista.filter((n) => !f.companhia || n.cia === f.companhia).map((n) => <option key={n.nome} value={n.nome}>{n.nome}{f.companhia ? "" : ` · ${n.cia}`} ({n.qtd})</option>)}
+                    </select></div>
+                </div>
+                {(f.companhia || f.navio) && <button type="button" className="text-xs text-blue-700 underline" onClick={() => setF((x) => ({ ...x, companhia: "", navio: "" }))}>Limpar companhia e navio</button>}
+              </div>
+
               <div className="grid grid-cols-2 gap-2">
                 <div><Label htmlFor="c-max" className="text-xs">Preço até (por pessoa)</Label><Input id="c-max" inputMode="decimal" placeholder="opcional" value={precoMaxTxt} onChange={(e) => setPrecoMaxTxt(e.target.value)} /></div>
                 <div><Label htmlFor="c-moeda-max" className="text-xs">Moeda</Label>
@@ -768,7 +1053,7 @@ export default function Cruzeiros() {
               </div>
 
               <button type="button" className="flex w-full items-center justify-between rounded-md bg-muted px-3 py-2 text-sm" aria-expanded={maisFiltros} onClick={() => setMaisFiltros(!maisFiltros)}>
-                <span className="flex items-center gap-1"><SlidersHorizontal className="h-4 w-4" aria-hidden />Mais filtros: porto, navio, passageiros</span>
+                <span className="flex items-center gap-1"><SlidersHorizontal className="h-4 w-4" aria-hidden />Mais filtros: porto, roteiro, passageiros</span>
                 <ChevronDown className={`h-4 w-4 transition-transform ${maisFiltros ? "rotate-180" : ""}`} aria-hidden />
               </button>
               {maisFiltros && (
@@ -778,12 +1063,6 @@ export default function Cruzeiros() {
                     <div><Label htmlFor="c-destino" className="text-xs">Passar por / terminar em</Label><Input id="c-destino" list="c-portos" placeholder="Ex.: Salvador, Lisboa" value={f.destino} onChange={(e) => set("destino", e.target.value)} /></div>
                     <div><Label htmlFor="c-excluir" className="text-xs">Evitar</Label><Input id="c-excluir" list="c-portos" placeholder="opcional" value={f.excluir} onChange={(e) => set("excluir", e.target.value)} /></div>
                     <datalist id="c-portos">{portosConhecidos.map((p) => <option key={p} value={p} />)}</datalist>
-                    <div className="grid grid-cols-2 gap-2">
-                      <div><Label htmlFor="c-cia" className="text-xs">Companhia</Label><Input id="c-cia" list="c-cias" placeholder="Todas" value={f.companhia} onChange={(e) => set("companhia", e.target.value)} />
-                        <datalist id="c-cias">{companhias.map((c) => <option key={c} value={c} />)}</datalist></div>
-                      <div><Label htmlFor="c-navio" className="text-xs">Navio</Label><Input id="c-navio" list="c-navios" placeholder="Todos" value={f.navio} onChange={(e) => set("navio", e.target.value)} />
-                        <datalist id="c-navios">{naviosConhecidos.map((c) => <option key={c} value={c} />)}</datalist></div>
-                    </div>
                   </div>
                   <div className="flex flex-wrap gap-1" role="group" aria-label="Tipo de roteiro">
                     {FILTROS_RAPIDOS.map((r) => (
@@ -793,24 +1072,15 @@ export default function Cruzeiros() {
                   </div>
                   <div className="space-y-2 rounded-md bg-muted/50 p-2">
                     <p className="flex items-center gap-1 text-sm font-medium"><Users className="h-4 w-4" aria-hidden />Passageiros e cabines</p>
-                    <div className="grid grid-cols-3 gap-2">
-                      <div><Label htmlFor="c-ad" className="text-xs">Adultos</Label><Input id="c-ad" type="number" inputMode="numeric" min={1} max={12} value={adultosTxt} onChange={(e) => setAdultosTxt(e.target.value)} onBlur={() => setAdultosTxt(String(adultos))} /></div>
-                      <div><Label htmlFor="c-cab" className="text-xs">Cabines</Label><Input id="c-cab" type="number" inputMode="numeric" min={1} max={6} value={cabinesTxt} onChange={(e) => setCabinesTxt(e.target.value)} onBlur={() => setCabinesTxt(String(cabines))} /></div>
-                      <div><Label htmlFor="c-tipo" className="text-xs">Cabine</Label>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div><Label htmlFor="c-ad" className="text-xs">Adultos</Label><CampoNumero id="c-ad" min={1} max={12} value={adultos} onChange={setAdultos} /></div>
+                      <div><Label htmlFor="c-cab" className="text-xs">Cabines</Label><CampoNumero id="c-cab" min={1} max={6} value={cabines} onChange={setCabines} /></div>
+                      <div className="col-span-2"><Label htmlFor="c-tipo" className="text-xs">Tipo de cabine</Label>
                         <select id="c-tipo" className="h-10 w-full rounded-md border bg-background px-2 text-sm" value={tipoCabine} onChange={(e) => setTipoCabine(e.target.value as Monitorado["cabin_type"])}>
-                          <option value="qualquer">qualquer</option><option value="interna">interna</option><option value="externa">externa</option><option value="varanda">varanda</option><option value="suite">suíte</option>
+                          <option value="qualquer">Qualquer</option><option value="interna">Interna</option><option value="externa">Externa (janela)</option><option value="varanda">Com varanda</option><option value="suite">Suíte</option>
                         </select></div>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2 text-sm">
-                      <span className="text-xs">Crianças (idade no embarque):</span>
-                      {idades.map((i, k) => (
-                        <span key={k} className="flex items-center gap-1">
-                          <CampoNumero aria-label={`Idade da criança ${k + 1}`} className="h-8 w-14" botoes={false} min={0} max={17} value={i} onChange={(n) => setIdades(idades.map((x, j) => (j === k ? n : x)))} />
-                          <button type="button" aria-label="Remover criança" onClick={() => setIdades(idades.filter((_, j) => j !== k))}><X className="h-3.5 w-3.5" aria-hidden /></button>
-                        </span>
-                      ))}
-                      {idades.length < 8 && <Button type="button" size="sm" variant="outline" onClick={() => setIdades([...idades, 8])}>+ criança</Button>}
-                    </div>
+                    <CriancasIdades id="c-criancas" idades={idades} onChange={setIdades} momento="no dia do embarque" />
                     {adultos + idades.length > cabines * 4 && <p className="text-xs text-amber-700">Mais de 4 pessoas por cabine costuma não ser permitido; aumente as cabines.</p>}
                   </div>
                 </div>
@@ -879,7 +1149,8 @@ export default function Cruzeiros() {
         )}
 
         {aba === "alertas" && (user ? (
-          <MeusAlertas itens={meus.data ?? []} saidas={saidas} precos={precos} onMudou={() => qc.invalidateQueries({ queryKey: ["cruise-alerts"] })} onBuscar={() => setAba("buscar")} />
+          <MeusAlertas itens={meus.data ?? []} saidas={saidas} precos={precos} onMudou={() => qc.invalidateQueries({ queryKey: ["cruise-alerts"] })} onBuscar={() => setAba("buscar")}
+            onRecarregar={async () => { const [sq, pq] = await Promise.all([saidasQ.refetch(), precosQ.refetch()]); return { saidas: sq.data ?? saidas, precos: pq.data ?? precos }; }} />
         ) : (
           <div className="rounded-lg border p-4 text-center text-sm">
             Para criar e ver alertas, <button type="button" className="text-blue-700 underline" onClick={() => setAuthOpen(true)}>entre na sua conta</button>.
