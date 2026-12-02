@@ -285,7 +285,6 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
   const [ordem, setOrdem] = useState<"data" | "preco">("data");
   const [filtro, setFiltro] = useState<string>("todas");
   const [fechados, setFechados] = useState<Record<string, boolean>>({});
-  const [sel, setSel] = useState<Set<string>>(new Set());
   const [buscando, setBuscando] = useState<Set<string>>(new Set());
   const [resultados, setResultados] = useState<Record<string, ResultadoBusca>>({});
   const [linksAbertos, setLinksAbertos] = useState<string | null>(null);
@@ -342,7 +341,6 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
       const { error } = await db.from("cruise_alerts").delete().in("id", lista.map((m) => m.id));
       if (error) return void toast.error("Não foi possível excluir.");
       toast.success(lista.length > 1 ? "Alertas excluídos" : "Alerta excluído");
-      setSel(new Set());
       onMudou();
     },
   });
@@ -372,7 +370,7 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
     }
     const nome = destino === "__nova__" ? nomeTxt.trim().slice(0, 60) : destino === SEM_VIAGEM ? null : destino;
     if (destino === "__nova__" && !nome) return void toast.error("Dê um nome para a nova viagem.");
-    if (await atualizar(dlg.ids, { trip_name: nome }, nome ? `Movido para "${nome}"` : "Movido para Sem viagem")) { setSel(new Set()); setDlg(null); }
+    if (await atualizar(dlg.ids, { trip_name: nome }, nome ? `Movido para "${nome}"` : "Movido para Sem viagem")) setDlg(null);
   };
 
   const abrirMover = (ids: string[], rotulo: string, atual: string | null) => { setDestino(atual ?? SEM_VIAGEM); setNomeTxt(""); setDlg({ modo: "mover", ids, rotulo }); };
@@ -414,9 +412,6 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
     return (
       <li key={m.id} className={`space-y-2 rounded-lg border-2 p-3 text-sm ${cor.cartao} ${m.status === "pausado" || encerrado ? "opacity-70" : ""}`}>
         <div className="flex items-start gap-2">
-          <input type="checkbox" aria-label={`Selecionar ${m.label}`} className="mt-1 h-4 w-4 shrink-0" checked={sel.has(m.id)} onChange={(e) => {
-            const n = new Set(sel); if (e.target.checked) n.add(m.id); else n.delete(m.id); setSel(n);
-          }} />
           <div className="min-w-0 flex-1">
             <p className="font-semibold leading-tight">{m.label}</p>
             <p className={`text-xs font-medium ${cor.texto}`}>
@@ -434,13 +429,14 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
           <span className="col-span-2">{m.adults} adulto(s){m.children_ages.length ? ` + ${m.children_ages.length} criança(s) (${m.children_ages.join(", ")} anos)` : ""} · {m.cabins} cabine(s){modo !== "viagem" && m.trip_name ? ` · Viagem: ${m.trip_name}` : ""}</span>
           <span className="col-span-2">{preco ? `Fonte: ${preco.source} · preço de ${dataHora(preco.observed_at)}` : "Ainda sem preço confirmado"}{m.last_checked_at ? ` · conferido ${dataHora(m.last_checked_at)}` : ""}</span>
         </div>
-        <div className="flex flex-wrap gap-1">
-          <Button size="sm" variant="outline" onClick={() => setEditando(m)}><Pencil className="mr-1 h-3.5 w-3.5" aria-hidden />Editar</Button>
-          <Button size="sm" variant="outline" onClick={() => abrirMover([m.id], m.label, m.trip_name)}><FolderInput className="mr-1 h-3.5 w-3.5" aria-hidden />Mover</Button>
-          <Button size="sm" variant="outline" onClick={() => atualizar([m.id], { status: m.status === "pausado" ? "ativo" : "pausado" }, m.status === "pausado" ? "Reativado" : "Pausado")}>
-            {m.status === "pausado" ? <><Play className="mr-1 h-3.5 w-3.5" aria-hidden />Reativar</> : <><Pause className="mr-1 h-3.5 w-3.5" aria-hidden />Pausar</>}
+        <div className="flex flex-wrap gap-2 border-t pt-2">
+          <Button size="sm" variant="outline" className="flex-1" onClick={() => abrirMover([m.id], m.label, m.trip_name)}><FolderInput className="mr-1 h-4 w-4 shrink-0" aria-hidden />Mover</Button>
+          <Button size="sm" variant="outline" className="flex-1" onClick={() => setEditando(m)}><Pencil className="mr-1 h-4 w-4" aria-hidden />Editar</Button>
+          <Button size="sm" variant="outline" className="flex-1" onClick={() => setEditando(m)}>Período</Button>
+          <Button size="sm" variant="outline" className="flex-1" onClick={() => atualizar([m.id], { status: m.status === "pausado" ? "ativo" : "pausado" }, m.status === "pausado" ? "Reativado" : "Pausado")}>
+            {m.status === "pausado" ? <><Play className="mr-1 h-4 w-4" aria-hidden />Reativar</> : <><Pause className="mr-1 h-4 w-4" aria-hidden />Pausar</>}
           </Button>
-          <Button size="sm" variant="ghost" aria-label="Excluir alerta" onClick={() => excluir([m])}><Trash2 className="h-4 w-4" aria-hidden /></Button>
+          <Button size="sm" variant="outline" className="text-destructive hover:text-destructive" aria-label="Excluir alerta" onClick={() => excluir([m])}><Trash2 className="h-4 w-4" aria-hidden /></Button>
         </div>
         {res && (
           <div className="space-y-1 rounded-md border bg-background p-2 text-xs">
@@ -485,7 +481,7 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
           </button>
           <div className="flex flex-wrap gap-2">
             <Button size="sm" className="min-w-[140px] flex-1 sm:flex-none" disabled={buscando.size > 0} onClick={() => buscarAgora(ms)}>
-              <Search className="mr-1 h-4 w-4" aria-hidden />{rodando ? "Buscando…" : `Buscar agora (${g.itens.length})`}
+              <Search className="mr-1 h-4 w-4" aria-hidden />{rodando ? "Buscando…" : "Buscar agora"}
             </Button>
             <Button size="sm" variant="outline" className="flex-1 sm:flex-none" disabled={!nAtivos} onClick={() => atualizar(ms.filter((m) => m.status !== "pausado").map((m) => m.id), { status: "pausado" }, "Alertas pausados")}><Pause className="mr-1 h-4 w-4" aria-hidden />Pausar todos</Button>
             <Button size="sm" variant="outline" className="flex-1 sm:flex-none" disabled={!nPausados} onClick={() => atualizar(ms.filter((m) => m.status === "pausado").map((m) => m.id), { status: "ativo" }, "Alertas reativados")}><Play className="mr-1 h-4 w-4" aria-hidden />Reativar todos</Button>
@@ -502,7 +498,6 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
     );
   };
 
-  const selecionados = itens.filter((m) => sel.has(m.id));
   return (
     <section className="min-w-0 space-y-4" aria-labelledby="meus-alertas-cruzeiro">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -536,17 +531,6 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
         </div>
       )}
 
-      {sel.size > 0 && (
-        <div className="sticky top-14 z-10 flex flex-wrap items-center gap-2 rounded-lg border bg-primary/10 p-2 text-sm shadow-sm backdrop-blur">
-          <span className="font-medium">{sel.size} selecionado(s)</span>
-          <Button size="sm" variant="outline" onClick={() => abrirMover([...sel], `${sel.size} alerta(s)`, null)}><FolderInput className="mr-1 h-4 w-4" aria-hidden />Mover para viagem</Button>
-          <Button size="sm" variant="outline" onClick={() => atualizar([...sel], { status: "pausado" }, "Pausados").then((ok) => ok && setSel(new Set()))}><Pause className="mr-1 h-4 w-4" aria-hidden />Pausar</Button>
-          <Button size="sm" variant="outline" onClick={() => atualizar([...sel], { status: "ativo" }, "Reativados").then((ok) => ok && setSel(new Set()))}><Play className="mr-1 h-4 w-4" aria-hidden />Reativar</Button>
-          <Button size="sm" variant="ghost" aria-label="Excluir selecionados" onClick={() => excluir(selecionados)}><Trash2 className="h-4 w-4" aria-hidden /></Button>
-          <Button size="sm" variant="ghost" onClick={() => setSel(new Set(avaliado.map((a) => a.m.id)))}>Todos</Button>
-          <Button size="sm" variant="ghost" aria-label="Limpar seleção" onClick={() => setSel(new Set())}><X className="h-4 w-4" aria-hidden /></Button>
-        </div>
-      )}
 
       <div className="space-y-4">{visiveis.map(renderGrupo)}</div>
 
