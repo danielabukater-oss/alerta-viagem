@@ -1,6 +1,7 @@
 // Busca de hotéis 100% gratuita, executada no NAVEGADOR:
 // - Photon (komoot, OpenStreetMap, tolerante a erros) + Nominatim para o nome (Nominatim máx. 1 req/s).
 // - Se o nome não aparece, procura o lugar (praia/bairro) e lista hospedagens com nome parecido ao redor.
+// - Link colado da Booking/TripAdvisor vira hotel direto (nome, cidade, código do TripAdvisor).
 // - Overpass para hotéis dentro de um raio (o servidor Supabase é bloqueado pelo Overpass,
 //   por isso esta chamada fica no navegador), com fallback de endpoints e, por último, Nominatim.
 
@@ -21,12 +22,13 @@ export interface OsmHotel {
 }
 
 export const RAIOS = [
-  { metros: 100, rotulo: "1 quadra (~100 m)" },
-  { metros: 200, rotulo: "2 quadras (~200 m)" },
-  { metros: 300, rotulo: "3 quadras (~300 m)" },
+  { metros: 300, rotulo: "300 m" },
+  { metros: 500, rotulo: "500 m" },
+  { metros: 1000, rotulo: "1 km" },
+  { metros: 2000, rotulo: "2 km" },
 ] as const;
 
-export const RAIO_MAXIMO = 300;
+export const RAIO_MAXIMO = 2000;
 
 const NOMINATIM = "https://nominatim.openstreetmap.org";
 const OVERPASS_ENDPOINTS = [
@@ -34,7 +36,13 @@ const OVERPASS_ENDPOINTS = [
   "https://overpass.kumi.systems/api/interpreter",
   "https://overpass.private.coffee/api/interpreter",
 ];
-const HOTEL_TYPES = ["hotel", "motel", "guest_house", "hostel", "apartment"];
+const HOTEL_TYPES = ["hotel", "motel", "guest_house", "hostel", "apartment", "chalet"];
+
+/** Hospedagens do OSM ao redor de um ponto: tourism=hotel/pousada/... + leisure=resort. */
+function consultaHospedagens(raio: number, lat: number, lon: number, filtroNome = ""): string {
+  const around = `(around:${raio},${lat.toFixed(6)},${lon.toFixed(6)})`;
+  return `(nwr${around}[tourism~"^(${HOTEL_TYPES.join("|")})$"]${filtroNome};nwr${around}[leisure=resort]${filtroNome};);`;
+}
 
 // ---------- utilidades ----------
 
@@ -172,7 +180,7 @@ export function regexSemAcento(palavra: string): string {
   return semAcento(palavra).split("").map((ch) => ACENTOS[ch] ?? ch).join("");
 }
 
-const TIPOS_HOSPEDAGEM = new Set([...HOTEL_TYPES, "chalet", "camp_site", "hospedagem"]);
+const TIPOS_HOSPEDAGEM = new Set([...HOTEL_TYPES, "resort", "camp_site", "hospedagem"]);
 const ehHospedagem = (h: OsmHotel) => !!h.kind && TIPOS_HOSPEDAGEM.has(h.kind);
 
 interface PhotonFeature {
@@ -182,7 +190,7 @@ interface PhotonFeature {
 
 async function photonBuscar(termo: string, signal?: AbortSignal, soHospedagem = false): Promise<OsmHotel[]> {
   const filtro = soHospedagem ? "&osm_tag=tourism" : "";
-  const r = await fetch(`${PHOTON}?q=${encodeURIComponent(termo)}&limit=10${filtro}`, { signal });
+  const r = await fetch(`${PHOTON}?q=${encodeURIComponent(termo)}&limit=20${filtro}`, { signal });
   if (!r.ok) throw new Error(`Photon respondeu ${r.status}`);
   const j = (await r.json()) as { features?: PhotonFeature[] };
   return (j.features || [])
@@ -222,10 +230,7 @@ async function localizarLugar(termo: string, signal?: AbortSignal): Promise<{ la
 /** Hospedagens num raio (até 5 km) cujo nome contém alguma das palavras (sem acento). */
 async function overpassPorNome(lat: number, lon: number, raio: number, palavras: string[], signal?: AbortSignal): Promise<OsmHotel[]> {
   const filtroNome = palavras.length ? `[name~"${palavras.map(regexSemAcento).join("|")}",i]` : "";
-  const query =
-    `[out:json][timeout:25];` +
-    `nwr(around:${raio},${lat.toFixed(6)},${lon.toFixed(6)})[tourism~"^(${HOTEL_TYPES.join("|")})$"]${filtroNome};` +
-    `out center tags 60;`;
+  const query = `[out:json][timeout:25];` + consultaHospedagens(raio, lat, lon, filtroNome) + `out center tags 150;`;
   for (const ep of OVERPASS_ENDPOINTS) {
     if (signal?.aborted) return [];
     try {
@@ -238,7 +243,7 @@ async function overpassPorNome(lat: number, lon: number, raio: number, palavras:
           return {
             osm_type: e.type, osm_id: e.id, name: tags.name, lat: p.lat, lon: p.lon,
             address: enderecoDasTags(tags), city: tags["addr:city"] || null, country: tags["addr:country"] || null,
-            website: siteDasTags(tags), kind: tags.tourism || null, distance: distanciaMetros(lat, lon, p.lat, p.lon),
+            website: siteDasTags(tags), kind: tags.tourism || (tags.leisure === "resort" ? "resort" : null), distance: distanciaMetros(lat, lon, p.lat, p.lon),
           };
         })
         .filter((h): h is OsmHotel => !!h)
@@ -267,6 +272,8 @@ export interface ResultadoBusca {
   regiao: string | null;
   /** true se algum resultado é hospedagem com nome parecido com o digitado. */
   achou: boolean;
+  /** Ponto para "ver mais hospedagens perto": o lugar digitado ou o 1º resultado. */
+  centro?: { lat: number; lon: number; nome: string } | null;
 }
 
 /**
@@ -294,9 +301,19 @@ export async function buscarHotelInteligente(q: string, signal?: AbortSignal): P
   for (const t of tentativas) if (t.status === "fulfilled") for (const h of t.value) if (!mapa.has(chave(h))) mapa.set(chave(h), h);
   const ordenar = (lista: OsmHotel[]) =>
     lista.sort((a, b) => Number(ehHospedagem(b)) - Number(ehHospedagem(a)) || semelhanca(termo, b.name) - semelhanca(termo, a.name));
-  const diretos = ordenar([...mapa.values()]).slice(0, 10);
+  // Lugares (cidade, bairro, praia) não são hotéis: viram o "centro" para listar hospedagens ao redor.
+  const todosDiretos = ordenar([...mapa.values()]);
+  const ehLugar = (h: OsmHotel) => !ehHospedagem(h) && ["city", "town", "village", "suburb", "neighbourhood", "beach", "island", "hamlet", "quarter", "municipality", "administrative", "locality", "bay"].includes(h.kind ?? "");
+  const lugarDigitado = todosDiretos.find(ehLugar) ?? null;
+  const diretos = todosDiretos.filter((h) => ehHospedagem(h) || semelhanca(termo, h.name) >= 0.5).slice(0, 15);
   const bons = diretos.filter((h) => ehHospedagem(h) && semelhanca(termo, h.name) >= 0.5);
-  if (bons.length || chaves.length < 2) return { hoteis: diretos, regiao: null, achou: bons.length > 0 };
+  const centroDe = (h: OsmHotel | null | undefined) => (h ? { lat: h.lat, lon: h.lon, nome: h.city || h.name } : null);
+  if (!bons.length && lugarDigitado) {
+    // A pessoa digitou um lugar ("Ubatuba", "Copacabana"): lista as hospedagens dele.
+    const todos = await overpassPorNome(lugarDigitado.lat, lugarDigitado.lon, 3000, [], signal);
+    if (todos.length) return { hoteis: todos.slice(0, 60), regiao: lugarDigitado.name, achou: false, centro: centroDe(lugarDigitado) };
+  }
+  if (bons.length || chaves.length < 2) return { hoteis: diretos, regiao: null, achou: bons.length > 0, centro: centroDe(bons[0] ?? lugarDigitado ?? diretos[0]) };
 
   // Região: tenta "nome = primeiras palavras" + "lugar = resto", do lugar mais específico ao mais amplo.
   for (let k = 1; k < chaves.length; k++) {
@@ -306,11 +323,50 @@ export async function buscarHotelInteligente(q: string, signal?: AbortSignal): P
     const lugar = await localizarLugar(lugarTxt, signal).catch(() => null);
     if (!lugar) continue;
     const porNome = await overpassPorNome(lugar.lat, lugar.lon, 5000, nome, signal);
-    if (porNome.length) return { hoteis: porNome.slice(0, 15), regiao: lugar.nome, achou: true };
+    if (porNome.length) return { hoteis: porNome.slice(0, 20), regiao: lugar.nome, achou: true, centro: lugar };
     const todos = await overpassPorNome(lugar.lat, lugar.lon, 3000, [], signal);
-    if (todos.length) return { hoteis: todos.slice(0, 30), regiao: lugar.nome, achou: false };
+    if (todos.length) return { hoteis: todos.slice(0, 60), regiao: lugar.nome, achou: false, centro: lugar };
   }
-  return { hoteis: diretos, regiao: null, achou: false };
+  return { hoteis: diretos, regiao: null, achou: false, centro: centroDe(diretos[0]) };
+}
+
+/** "Ver mais hospedagens": todas as hospedagens do OSM num raio (padrão 3 km), da mais perto à mais longe. */
+export async function hospedagensPerto(lat: number, lon: number, raio = 3000, signal?: AbortSignal): Promise<OsmHotel[]> {
+  return overpassPorNome(lat, lon, raio, [], signal);
+}
+
+// ---------- Link colado (Booking / TripAdvisor) ----------
+
+export interface HotelDoLink {
+  fonte: "Booking.com" | "TripAdvisor";
+  nome: string;
+  cidade: string | null;
+  pais: string | null;
+  booking_url: string | null;
+  tripadvisor_key: string | null;
+}
+
+const titulo = (s: string) => s.replace(/\s+/g, " ").trim().replace(/\b\p{L}/gu, (c) => c.toUpperCase());
+
+/** Reconhece o link de um hotel na Booking ou no TripAdvisor e tira dele o nome (e a cidade, no TripAdvisor). */
+export function interpretarLink(texto: string): HotelDoLink | null {
+  const t = texto.trim();
+  const bk = t.match(/^https?:\/\/(?:www\.|m\.)?booking\.com\/hotel\/([a-z]{2})\/([^/?#.]+)(?:\.[a-z-]+)?\.html/i);
+  if (bk) {
+    const pais = bk[1].toLowerCase();
+    return {
+      fonte: "Booking.com", nome: titulo(decodeURIComponent(bk[2]).replace(/-/g, " ")), cidade: null, pais: pais === "br" ? "Brasil" : pais.toUpperCase(),
+      booking_url: `https://www.booking.com/hotel/${pais}/${bk[2]}.html`, tripadvisor_key: null,
+    };
+  }
+  const ta = t.match(/^https?:\/\/(?:www\.)?tripadvisor\.[a-z.]+\/Hotel_Review-g(\d+)-d(\d+)-Reviews-(?:or\d+-)?([^.?#]+)\.html/i);
+  if (ta) {
+    const [nomeSlug, ...resto] = ta[3].split("-");
+    const lugar = resto.join(" ").replace(/_/g, " ");
+    const cidade = lugar.replace(/\s+(State|Province|Region|District|County)\s+of\s+.*$/i, "").trim() || null;
+    return { fonte: "TripAdvisor", nome: nomeSlug.replace(/_/g, " ").trim(), cidade, pais: null, booking_url: null, tripadvisor_key: `g${ta[1]}-d${ta[2]}` };
+  }
+  return null;
 }
 
 /** Coordenadas aproximadas de um lugar digitado (para hotel adicionado manualmente). */
@@ -377,13 +433,10 @@ export interface ResultadoRaio {
   avisos: string[];
 }
 
-/** Lista hotéis dentro do raio (máx. 300 m) ao redor do ponto escolhido no mapa. */
+/** Lista hotéis dentro do raio (máx. 2 km) ao redor do ponto escolhido no mapa. */
 export async function buscarHoteisNoRaio(lat: number, lon: number, raioPedido: number): Promise<ResultadoRaio> {
   const raio = Math.min(Math.max(raioPedido, 50), RAIO_MAXIMO);
-  const query =
-    `[out:json][timeout:25];` +
-    `nwr(around:${raio},${lat.toFixed(6)},${lon.toFixed(6)})[tourism~"^(${HOTEL_TYPES.join("|")})$"];` +
-    `out center tags;`;
+  const query = `[out:json][timeout:25];` + consultaHospedagens(raio, lat, lon) + `out center tags;`;
   const avisos: string[] = [];
   for (const ep of OVERPASS_ENDPOINTS) {
     try {
@@ -403,7 +456,7 @@ export async function buscarHoteisNoRaio(lat: number, lon: number, raioPedido: n
             city: tags["addr:city"] || null,
             country: tags["addr:country"] || null,
             website: siteDasTags(tags),
-            kind: tags.tourism || null,
+            kind: tags.tourism || (tags.leisure === "resort" ? "resort" : null),
             distance: distanciaMetros(lat, lon, p.lat, p.lon),
           };
         })

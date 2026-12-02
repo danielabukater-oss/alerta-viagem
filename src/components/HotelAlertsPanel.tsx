@@ -33,7 +33,7 @@ export type HotelAlert = {
   notify_channel: string | null; frequency: "6h" | "12h" | "24h"; status: string; fail_count: number; last_error: string | null;
   last_checked_at: string | null; next_check_at: string | null; last_price: number | null; last_promo_text: string | null;
   last_result: { ofertas?: Oferta[]; erros?: { fonte: string; erro: string }[] } | null;
-  hotels: { id: string; name: string; city: string | null; official_url: string | null; official_status: string } | null;
+  hotels: { id: string; name: string; city: string | null; official_url: string | null; official_status: string; tripadvisor_key?: string | null } | null;
   monitor_until?: string | null;
 };
 type Hist = { alert_id: string; price_total: number | null; price_night?: number | null; source?: string | null; url?: string | null; check_in?: string | null; check_out?: string | null; checked_at: string };
@@ -66,7 +66,7 @@ export function useHotelAlerts() {
     queryKey: ["hotel-alerts", user?.id],
     enabled: !!user,
     queryFn: async () => {
-      const { data: alerts, error } = await db.from("hotel_alerts").select("*, hotels(id, name, city, official_url, official_status)").order("created_at", { ascending: true });
+      const { data: alerts, error } = await db.from("hotel_alerts").select("*, hotels(id, name, city, official_url, official_status, tripadvisor_key)").order("created_at", { ascending: true });
       if (error) throw error;
       const ids = (alerts ?? []).map((a: HotelAlert) => a.id);
       let hist: Hist[] = [];
@@ -356,7 +356,13 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
   const renderAlert = (a: HotelAlert) => {
     const series = (data?.hist ?? []).filter((h) => h.alert_id === a.id && h.price_total != null).map((h) => ({ price: Number(h.price_total), t: h.checked_at }));
     const st = statusInfo[a.status] ?? statusInfo.active;
-    const ofertas = (a.last_result?.ofertas ?? []) as Oferta[];
+    // Ofertas da última verificação + preço da Booking do robô diário (últimos 3 dias, a observação mais nova por datas).
+    const desde = Date.now() - 3 * 864e5;
+    const booking = new Map<string, Oferta>();
+    for (const h of (data?.hist ?? []).filter((h) => h.alert_id === a.id && h.source === "Booking.com" && h.price_total != null && h.check_in && h.check_out && Date.parse(h.checked_at) >= desde)) {
+      booking.set(`${h.check_in}|${h.check_out}`, { source: `Booking.com (robô diário, ${fmtDT(h.checked_at)})`, tipo: "ota_api", price_total: Number(h.price_total), price_night: h.price_night != null ? Number(h.price_night) : null, url: h.url ?? null, promo_text: null, check_in: h.check_in!, check_out: h.check_out! });
+    }
+    const ofertas = [...((a.last_result?.ofertas ?? []) as Oferta[]), ...booking.values()];
     const comPreco = ofertas.filter((o) => o.price_total != null).sort((x, y) => x.price_total! - y.price_total!);
     const outras = ofertas.filter((o) => o.price_total == null);
     const isOpen = !!openOffers[a.id];
@@ -398,6 +404,11 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
             <div><p className="text-muted-foreground">Próxima verificação</p><p>{a.status === "active" ? fmtDT(a.next_check_at) : "—"}</p></div>
           </div>
           {a.last_error && <p className="text-xs text-destructive">Motivo: {a.last_error}</p>}
+          {a.hotels && !a.hotels.tripadvisor_key && (
+            <p className="text-xs rounded bg-amber-50 p-2 text-amber-900">
+              Sem preço automático: falta o link do TripAdvisor deste hotel. Em Buscar → Meus hotéis, toque em "Achar no TripAdvisor" e cole o link.
+            </p>
+          )}
           {a.last_promo_text && <p className="text-xs rounded bg-amber-100 text-amber-900 p-2 dark:bg-amber-900/30 dark:text-amber-100">Promoção no site oficial: {a.last_promo_text}</p>}
 
           <div className="rounded-lg bg-muted/40 p-1">
@@ -427,7 +438,7 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
             <div className="rounded-lg border border-border/50">
               <Button type="button" variant="ghost" className="w-full flex items-center justify-between px-3 py-2 text-sm font-semibold"
                 aria-expanded={isOpen} onClick={() => setOpenOffers((o) => ({ ...o, [a.id]: !isOpen }))}>
-                Ofertas da última verificação
+                Ofertas recentes ({comPreco.length} com preço)
                 <ChevronDown className={`w-4 h-4 transition-transform ${isOpen ? "rotate-180" : ""}`} aria-hidden />
               </Button>
               {isOpen && (
