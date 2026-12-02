@@ -139,3 +139,27 @@ test("revisão: estimativa por cabine/total nunca marca atingido automaticamente
   const c = compararAlvo(preco({ price: 500 }), 3000, "cabine", "BRL", 4, 1)!;
   assert.ok(c.comparavel && c.valor === 2000 && c.estimado && !c.atingido);
 });
+
+test("destino flexível: várias regiões ao mesmo tempo (Brasil + Mediterrâneo)", () => {
+  const nap = saida({ id: "n", embark_date: "2027-03-07", disembark_port: "Naples", disembark_country: "Itália", kind: "reposicionamento", brazil_role: null, region: "internacional" });
+  const car = saida({ id: "c", embark_date: "2027-03-07", embark_port: "Miami", embark_country: "EUA", disembark_port: "Miami", disembark_country: "EUA", brazil_role: null, region: "internacional" });
+  const br = saida({ id: "b", embark_date: "2027-01-10" });
+  const r = filtrarSaidas([nap, car, br], { ...FILTROS_PADRAO, regioes: ["brasil", "mediterraneo"] }, HOJE).map((s) => s.id);
+  assert.deepEqual(r, ["b", "n"]);
+});
+
+test("preço: filtra por máximo na moeda, ordena (R$ antes de US$) e acha o melhor", async () => {
+  const { filtrarPorPreco, ordenarPorPreco, melhorPreco, agruparSaidas, situacaoAlerta } = await import("../src/lib/cruzeiros");
+  const a = saida({ id: "a", embark_date: "2027-01-10" }), b = saida({ id: "b", embark_date: "2027-02-10" }), c = saida({ id: "c", embark_date: "2027-03-10" });
+  const ps = [preco({ sailing_id: "a", price: 900 }), preco({ sailing_id: "b", price: 300, currency: "USD" }), preco({ sailing_id: "c", price: 700 })];
+  assert.deepEqual(filtrarPorPreco([a, b, c], ps, 800, "BRL").map((s) => s.id), ["c"]);
+  assert.deepEqual(ordenarPorPreco([a, b, c], ps).map((s) => s.id), ["c", "a", "b"]);
+  assert.equal(melhorPreco([a, b, c], ps)!.saida.id, "c");
+  assert.deepEqual(agruparSaidas([a, b, c], "navio").map((g) => g.itens.length), [3]);
+  assert.deepEqual(agruparSaidas([a, b, c], "mes").map((g) => g.chave), ["2027-01", "2027-02", "2027-03"]);
+  assert.equal(situacaoAlerta(ps[0], 1000, "pessoa", "BRL", 2, 1), "atingido");
+  assert.equal(situacaoAlerta(ps[0], 850, "pessoa", "BRL", 2, 1), "perto");
+  assert.equal(situacaoAlerta(ps[0], 500, "pessoa", "BRL", 2, 1), "acima");
+  assert.equal(situacaoAlerta(null, 500, "pessoa", "BRL", 2, 1), "sem_preco");
+  assert.equal(situacaoAlerta(ps[1], 500, "pessoa", "BRL", 2, 1), "nao_comparavel");
+});

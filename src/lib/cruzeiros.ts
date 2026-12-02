@@ -110,6 +110,11 @@ export interface FiltrosBusca {
   companhia: string;
   navio: string;
   rapido: FiltroRapido;
+  /** Destino flexível: várias regiões ao mesmo tempo (ex.: América do Sul + Mediterrâneo). Vazio = usa `regiao`. */
+  regioes?: RegiaoId[];
+  /** Preço máximo "a partir de" por pessoa (na moeda indicada). */
+  precoMax?: number | null;
+  moedaMax?: string;
 }
 
 export const FILTROS_PADRAO: FiltrosBusca = {
@@ -134,16 +139,21 @@ const PAIS_REGIAO: Record<string, RegiaoId> = {
 };
 export const regiaoDoPais = (pais: string | null | undefined): RegiaoId | null => PAIS_REGIAO[norm(pais)] ?? null;
 
+/** A saída pertence à região? (Brasil = toca o Brasil; América do Sul inclui Brasil; demais pelo país de embarque/desembarque.) */
+export function casaRegiao(s: Saida, r: RegiaoId): boolean {
+  if (r === "mundo") return true;
+  if (r === "brasil") return !!s.brazil_role;
+  if (r === "america_do_sul") return s.region === "brasil" || s.region === "america_do_sul";
+  return regiaoDoPais(s.embark_country) === r || regiaoDoPais(s.disembark_country) === r;
+}
+
 /** Aplica os filtros às saídas cadastradas (calendário), inclusive escalas de navios estrangeiros. */
 export function filtrarSaidas(saidas: Saida[], f: FiltrosBusca, hoje: string): Saida[] {
   return saidas
     .filter((s) => s.embark_date >= hoje) // só embarques/escalas futuros (dá para reservar ou ver o navio)
     .filter((s) => {
-      if (f.regiao !== "mundo") {
-        if (f.regiao === "brasil" && !s.brazil_role) return false;
-        if (f.regiao === "america_do_sul" && !(s.region === "brasil" || s.region === "america_do_sul")) return false;
-        if (!["brasil", "america_do_sul"].includes(f.regiao) && regiaoDoPais(s.embark_country) !== f.regiao && regiaoDoPais(s.disembark_country) !== f.regiao) return false;
-      }
+      const regs = f.regioes?.length ? f.regioes : [f.regiao];
+      if (!regs.some((r) => casaRegiao(s, r))) return false;
       if (f.porto && !contem(s.embark_port, f.porto)) return false;
       if (f.destino && !(contem(s.disembark_port, f.destino) || s.itinerary.some((p) => contem(p, f.destino)))) return false;
       if (f.excluir && [...s.itinerary, s.disembark_port ?? ""].some((p) => norm(p).includes(norm(f.excluir)))) return false;
@@ -380,6 +390,8 @@ export interface Monitorado {
   last_price: number | null;
   last_price_currency: string | null;
   last_checked_at: string | null;
+  /** Até quando monitorar (depois disso o alerta aparece como encerrado). */
+  monitor_until?: string | null;
   created_at: string;
 }
 
@@ -405,3 +417,87 @@ export function situacaoNavio(n: Navio, hoje: string): "a_caminho" | "no_brasil"
   if (n.season_end && hoje > n.season_end) return "foi_embora";
   return "no_brasil";
 }
+
+// ---------------- Visualização: preço, ordenação, agrupamento e cores ----------------
+
+/** Mantém só saídas com preço "a partir de" ≤ máximo na moeda pedida (sem preço ou outra moeda saem). */
+export function filtrarPorPreco(saidas: Saida[], precos: Preco[], max: number | null | undefined, moeda = "BRL"): Saida[] {
+  if (!max) return saidas;
+  return saidas.filter((s) => {
+    const p = ultimoPreco(precos, s.id);
+    return !!p && p.currency === moeda && p.price <= max;
+  });
+}
+
+/** Ordena por menor preço: reais primeiro, depois dólar, depois sem preço; empate pela data. */
+export function ordenarPorPreco(saidas: Saida[], precos: Preco[]): Saida[] {
+  const ordemMoeda = (m?: string) => (m === "BRL" ? 0 : m ? 1 : 2);
+  return [...saidas].sort((a, b) => {
+    const pa = ultimoPreco(precos, a.id), pb = ultimoPreco(precos, b.id);
+    return ordemMoeda(pa?.currency) - ordemMoeda(pb?.currency) || (pa?.price ?? 0) - (pb?.price ?? 0) || a.embark_date.localeCompare(b.embark_date);
+  });
+}
+
+/** Menor preço entre as saídas (prefere reais). */
+export function melhorPreco(saidas: Saida[], precos: Preco[]): { saida: Saida; preco: Preco } | null {
+  const s = ordenarPorPreco(saidas.filter((x) => ultimoPreco(precos, x.id)), precos)[0];
+  return s ? { saida: s, preco: ultimoPreco(precos, s.id)! } : null;
+}
+
+export type Agrupamento = "mes" | "navio" | "porto" | "regiao" | "nenhum";
+export const AGRUPAMENTOS: { id: Agrupamento; nome: string }[] = [
+  { id: "mes", nome: "Mês" }, { id: "navio", nome: "Navio" }, { id: "porto", nome: "Porto" }, { id: "regiao", nome: "Destino" }, { id: "nenhum", nome: "Lista" },
+];
+
+const regiaoDaSaida = (s: Saida): string => {
+  const destino = regiaoDoPais(s.disembark_country);
+  if (destino && destino !== "brasil") return REGIOES.find((r) => r.id === destino)?.nome ?? "Outros";
+  if (s.kind === "escala") return "Escalas no Brasil";
+  return s.region === "america_do_sul" || (!!s.disembark_country && !ehBrasil(s.disembark_country)) ? "América do Sul" : "Brasil";
+};
+
+/** Agrupa mantendo a ordem de entrada. */
+export function agruparSaidas(saidas: Saida[], por: Agrupamento): { chave: string; titulo: string; itens: Saida[] }[] {
+  if (por === "nenhum") return [{ chave: "todos", titulo: "", itens: saidas }];
+  const mapa = new Map<string, Saida[]>();
+  for (const s of saidas) {
+    const k = por === "mes" ? s.embark_date.slice(0, 7) : por === "navio" ? `${s.ship} · ${s.line}` : por === "porto" ? s.embark_port : regiaoDaSaida(s);
+    if (!mapa.has(k)) mapa.set(k, []);
+    mapa.get(k)!.push(s);
+  }
+  const grupos = [...mapa.entries()].map(([chave, itens]) => ({ chave, titulo: por === "mes" ? nomeMesTitulo(chave) : chave, itens }));
+  return por === "mes" ? grupos.sort((a, b) => a.chave.localeCompare(b.chave)) : grupos.sort((a, b) => b.itens.length - a.itens.length || a.chave.localeCompare(b.chave));
+}
+
+/** Cores por tipo de cruzeiro (borda do cartão e selo). */
+export const COR_TIPO: Record<Tipo, { borda: string; selo: string }> = {
+  temporada: { borda: "border-l-emerald-500", selo: "bg-emerald-100 text-emerald-900" },
+  reposicionamento: { borda: "border-l-violet-500", selo: "bg-violet-100 text-violet-900" },
+  internacional: { borda: "border-l-sky-500", selo: "bg-sky-100 text-sky-900" },
+  escala: { borda: "border-l-slate-400", selo: "bg-slate-100 text-slate-700" },
+};
+
+/** Cores das regiões (chips do destino flexível). */
+export const COR_REGIAO: Record<RegiaoId, string> = {
+  brasil: "bg-green-600", america_do_sul: "bg-teal-600", caribe: "bg-cyan-600", eua_canada: "bg-blue-600", mediterraneo: "bg-indigo-600",
+  norte_europa: "bg-slate-600", asia: "bg-rose-600", oriente_medio: "bg-amber-600", oceania: "bg-sky-700", africa: "bg-orange-600", mundo: "bg-gray-700",
+};
+
+export type SituacaoAlerta = "atingido" | "perto" | "acima" | "sem_preco" | "sem_alvo" | "nao_comparavel";
+/** Situação do alerta: atingido (≤ alvo), perto (até 10% acima), acima, sem preço, sem alvo, ou moeda diferente. */
+export function situacaoAlerta(preco: Preco | null, alvo: number | null, base: "pessoa" | "cabine" | "total", moeda: string, pax: number, cabines: number): SituacaoAlerta {
+  if (!preco) return "sem_preco";
+  if (!alvo) return "sem_alvo";
+  const c = compararAlvo(preco, alvo, base, moeda, pax, cabines);
+  if (!c || !c.comparavel) return "nao_comparavel";
+  if (c.diferenca <= 0) return "atingido";
+  return c.pct <= 10 ? "perto" : "acima";
+}
+export const COR_SITUACAO: Record<SituacaoAlerta, { cartao: string; texto: string; rotulo: string }> = {
+  atingido: { cartao: "border-green-500 bg-green-50", texto: "text-green-800", rotulo: "Alvo atingido" },
+  perto: { cartao: "border-amber-400 bg-amber-50", texto: "text-amber-800", rotulo: "Perto do alvo" },
+  acima: { cartao: "border-red-300 bg-red-50/50", texto: "text-red-800", rotulo: "Acima do alvo" },
+  sem_preco: { cartao: "border-slate-200", texto: "text-slate-600", rotulo: "Aguardando preço" },
+  sem_alvo: { cartao: "border-blue-200 bg-blue-50/40", texto: "text-blue-800", rotulo: "Sem alvo definido" },
+  nao_comparavel: { cartao: "border-slate-200", texto: "text-slate-600", rotulo: "Moeda diferente do alvo" },
+};

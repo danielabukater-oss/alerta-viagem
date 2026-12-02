@@ -113,3 +113,6 @@ drop trigger if exists cruise_alerts_limit on public.cruise_alerts;
 create trigger cruise_alerts_limit before insert on public.cruise_alerts
   for each row execute function public.cruise_alerts_limit();
 revoke all on function public.cruise_alerts_limit() from public, anon, authenticated;
+
+-- 02/12/2026: período de monitoramento do alerta.
+alter table public.cruise_alerts add column if not exists monitor_until date;
