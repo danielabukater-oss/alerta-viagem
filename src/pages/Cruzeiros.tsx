@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Anchor, Bell, Tag, CalendarDays, ChevronDown, ExternalLink, Layers, List, MapPin, Pause, Play, Search, Ship, SlidersHorizontal, Trash2, Ungroup, Users, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import CampoNumero from "@/components/CampoNumero";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -804,7 +805,7 @@ export default function Cruzeiros() {
                       <span className="text-xs">Crianças (idade no embarque):</span>
                       {idades.map((i, k) => (
                         <span key={k} className="flex items-center gap-1">
-                          <Input aria-label={`Idade da criança ${k + 1}`} className="h-8 w-14" type="number" min={0} max={17} value={i} onChange={(e) => setIdades(idades.map((x, j) => (j === k ? Math.min(17, Math.max(0, Number(e.target.value) || 0)) : x)))} />
+                          <CampoNumero aria-label={`Idade da criança ${k + 1}`} className="h-8 w-14" botoes={false} min={0} max={17} value={i} onChange={(n) => setIdades(idades.map((x, j) => (j === k ? n : x)))} />
                           <button type="button" aria-label="Remover criança" onClick={() => setIdades(idades.filter((_, j) => j !== k))}><X className="h-3.5 w-3.5" aria-hidden /></button>
                         </span>
                       ))}

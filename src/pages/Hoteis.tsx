@@ -10,6 +10,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { hoteisVisiveis } from "@/lib/features";
 import { buscarPrecosLocal, combinacoes, linkBookingHotel, ofertasBooking, type ObsBooking } from "@/lib/hotelBuscaLocal";
 import HotelMap from "@/components/HotelMap";
+import CampoNumero from "@/components/CampoNumero";
 import HotelAlertsPanel, { useHotelAlerts } from "@/components/HotelAlertsPanel";
 import HotelBestOffers, { contarOfertasHotel, ofertasDeHotel } from "@/components/HotelBestOffers";
 import { AbasSecao, encerrado, situacaoPreco } from "@/components/PriceVisuals";
@@ -762,13 +763,16 @@ function BuscarPrecos({ hotel, userId, viagens, onSalvou }: { hotel: HotelRow; u
         <div className="grid grid-cols-2 gap-2">
           <div><Label className="text-xs">Check-in</Label><Input type="date" min={hoje} value={checkIn} onChange={(e) => setCheckIn(e.target.value)} /></div>
           <div><Label className="text-xs">Check-out</Label><Input type="date" min={checkIn || hoje} value={checkOut} onChange={(e) => setCheckOut(e.target.value)} /></div>
+          {!!checkIn && !!checkOut && checkOut <= checkIn && <p className="col-span-2 text-[11px] text-destructive">O check-out precisa ser depois do check-in.</p>}
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-2">
           <div><Label className="text-xs">Check-in a partir de</Label><Input type="date" min={hoje} value={de} onChange={(e) => setDe(e.target.value)} /></div>
           <div><Label className="text-xs">Check-in até</Label><Input type="date" min={de || hoje} value={ate} onChange={(e) => setAte(e.target.value)} /></div>
-          <div><Label className="text-xs">Noites mín.</Label><Input type="number" min={1} max={60} value={nMin} onChange={(e) => setNMin(Number(e.target.value) || 1)} /></div>
-          <div><Label className="text-xs">Noites máx.</Label><Input type="number" min={1} max={60} value={nMax} onChange={(e) => setNMax(Number(e.target.value) || 1)} /></div>
+          {!!de && !!ate && ate < de && <p className="col-span-2 text-[11px] text-destructive">"Check-in até" precisa ser igual ou depois de "a partir de".</p>}
+          <div><Label className="text-xs" htmlFor="h-nmin">Noites mín.</Label><CampoNumero id="h-nmin" min={1} max={60} value={nMin} onChange={setNMin} /></div>
+          <div><Label className="text-xs" htmlFor="h-nmax">Noites máx.</Label><CampoNumero id="h-nmax" min={1} max={60} value={nMax} onChange={setNMax} /></div>
+          {nMax < nMin && <p className="col-span-2 text-[11px] text-destructive">As noites máx. precisam ser iguais ou maiores que as mín.</p>}
           <label className="col-span-2 flex items-center gap-2 text-xs">
             <input type="checkbox" checked={fds} onChange={(e) => setFds(e.target.checked)} /> Priorizar check-in na sexta/sábado
           </label>
@@ -776,19 +780,16 @@ function BuscarPrecos({ hotel, userId, viagens, onSalvou }: { hotel: HotelRow; u
         </div>
       )}
       <div className="grid grid-cols-3 gap-2">
-        <div><Label className="text-xs">Adultos</Label><Input type="number" min={1} max={16} value={adultos} onChange={(e) => setAdultos(Math.max(1, Number(e.target.value) || 1))} /></div>
-        <div><Label className="text-xs">Crianças</Label><Input type="number" min={0} max={8} value={idades.length} onChange={(e) => {
-          const n = Math.min(8, Math.max(0, Number(e.target.value) || 0));
-          setIdades((v) => Array.from({ length: n }, (_, i) => v[i] ?? 8));
-        }} /></div>
-        <div><Label className="text-xs">Quartos</Label><Input type="number" min={1} max={8} value={quartos} onChange={(e) => setQuartos(Math.max(1, Number(e.target.value) || 1))} /></div>
+        <div><Label className="text-xs" htmlFor="h-adultos">Adultos</Label><CampoNumero id="h-adultos" min={1} max={16} value={adultos} onChange={setAdultos} /></div>
+        <div><Label className="text-xs" htmlFor="h-criancas">Crianças</Label><CampoNumero id="h-criancas" min={0} max={8} value={idades.length} onChange={(n) => setIdades((v) => Array.from({ length: n }, (_, i) => v[i] ?? 8))} /></div>
+        <div><Label className="text-xs" htmlFor="h-quartos">Quartos</Label><CampoNumero id="h-quartos" min={1} max={8} value={quartos} onChange={setQuartos} /></div>
       </div>
       {!!idades.length && (
         <div className="flex flex-wrap gap-2">
           {idades.map((v, i) => (
             <div key={i} className="w-20">
               <Label className="text-xs">Idade {i + 1}</Label>
-              <Input type="number" min={0} max={17} value={v} onChange={(e) => setIdades((a) => a.map((x, j) => (j === i ? Math.min(17, Math.max(0, Number(e.target.value) || 0)) : x)))} />
+              <CampoNumero aria-label={`Idade da criança ${i + 1}`} botoes={false} min={0} max={17} value={v} onChange={(n) => setIdades((a) => a.map((x, j) => (j === i ? n : x)))} />
             </div>
           ))}
         </div>
@@ -801,7 +802,7 @@ function BuscarPrecos({ hotel, userId, viagens, onSalvou }: { hotel: HotelRow; u
             <option value="total">Total</option>
           </select>
         </div>
-        <div><Label className="text-xs">Valor-alvo (R$)</Label><Input type="number" min={1} value={alvo} onChange={(e) => setAlvo(e.target.value)} /></div>
+        <div><Label className="text-xs" htmlFor="h-alvo">Valor-alvo (R$)</Label><Input id="h-alvo" inputMode="decimal" placeholder="opcional" value={alvo} onChange={(e) => setAlvo(e.target.value.replace(/[^\d]/g, ""))} /></div>
       </div>
 
       <Button className="w-full text-base font-bold" size="lg" disabled={buscando || !valido} onClick={buscar}>

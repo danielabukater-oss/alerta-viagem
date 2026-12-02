@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { BedDouble, ChevronDown, Copy, ExternalLink, FolderInput, FolderOpen, FolderPlus, Loader2, Pause, Pencil, Play, Search, Trash2, Ungroup } from "lucide-react";
 import { LineChart, Line, ResponsiveContainer, Tooltip, YAxis, ReferenceLine } from "recharts";
 import { Badge } from "@/components/ui/badge";
+import CampoNumero from "@/components/CampoNumero";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -638,13 +639,13 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
                 <div className="grid grid-cols-2 gap-2">
                   <div><Label className="text-xs">Check-in a partir de</Label><Input type="date" value={edit.depart_from} onChange={(e) => setEdit({ ...edit, depart_from: e.target.value })} /></div>
                   <div><Label className="text-xs">Check-in até</Label><Input type="date" value={edit.depart_to} onChange={(e) => setEdit({ ...edit, depart_to: e.target.value })} /></div>
-                  <div><Label className="text-xs">Noites mín.</Label><Input type="number" min={1} max={60} value={edit.nights_min} onChange={(e) => setEdit({ ...edit, nights_min: Number(e.target.value) || 1 })} /></div>
-                  <div><Label className="text-xs">Noites máx.</Label><Input type="number" min={1} max={60} value={edit.nights_max} onChange={(e) => setEdit({ ...edit, nights_max: Number(e.target.value) || 1 })} /></div>
+                  <div><Label className="text-xs">Noites mín.</Label><CampoNumero aria-label="Noites mín." min={1} max={60} value={edit.nights_min} onChange={(n) => setEdit((x) => (x ? { ...x, nights_min: n } : x))} /></div>
+                  <div><Label className="text-xs">Noites máx.</Label><CampoNumero aria-label="Noites máx." min={1} max={60} value={edit.nights_max} onChange={(n) => setEdit((x) => (x ? { ...x, nights_max: n } : x))} /></div>
                 </div>
               )}
-              <div className="grid grid-cols-3 gap-2">
-                <div><Label className="text-xs">Adultos</Label><Input type="number" min={1} max={16} value={edit.adults} onChange={(e) => setEdit({ ...edit, adults: Math.max(1, Number(e.target.value) || 1) })} /></div>
-                <div><Label className="text-xs">Quartos</Label><Input type="number" min={1} max={8} value={edit.rooms} onChange={(e) => setEdit({ ...edit, rooms: Math.max(1, Number(e.target.value) || 1) })} /></div>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                <div><Label className="text-xs">Adultos</Label><CampoNumero aria-label="Adultos" min={1} max={16} value={edit.adults} onChange={(n) => setEdit((x) => (x ? { ...x, adults: n } : x))} /></div>
+                <div><Label className="text-xs">Quartos</Label><CampoNumero aria-label="Quartos" min={1} max={8} value={edit.rooms} onChange={(n) => setEdit((x) => (x ? { ...x, rooms: n } : x))} /></div>
                 <div><Label className="text-xs">Idades (ex.: 5, 9)</Label><Input value={edit.ages} onChange={(e) => setEdit({ ...edit, ages: e.target.value })} /></div>
               </div>
               <div className="grid grid-cols-3 gap-2">
@@ -655,7 +656,7 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
                     <SelectContent><SelectItem value="diaria">Diária</SelectItem><SelectItem value="total">Total</SelectItem></SelectContent>
                   </Select>
                 </div>
-                <div><Label className="text-xs">Valor (R$)</Label><Input type="number" min={1} value={edit.target_price} onChange={(e) => setEdit({ ...edit, target_price: e.target.value })} /></div>
+                <div><Label className="text-xs">Valor (R$)</Label><Input inputMode="decimal" placeholder="opcional" value={edit.target_price} onChange={(e) => setEdit({ ...edit, target_price: e.target.value.replace(/[^\d]/g, "") })} /></div>
                 <div>
                   <Label className="text-xs">Frequência</Label>
                   <Select value={edit.frequency} onValueChange={(v: string) => setEdit({ ...edit, frequency: v as "6h" | "12h" | "24h" })}>
