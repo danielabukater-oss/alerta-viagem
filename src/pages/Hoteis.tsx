@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
 import { hoteisVisiveis } from "@/lib/features";
-import { buscarPrecosLocal, combinacoes } from "@/lib/hotelBuscaLocal";
+import { buscarPrecosLocal, combinacoes, linkBookingHotel, ofertasBooking, type ObsBooking } from "@/lib/hotelBuscaLocal";
 import HotelMap from "@/components/HotelMap";
 import HotelAlertsPanel from "@/components/HotelAlertsPanel";
 import SiteHeader from "@/components/SiteHeader";
@@ -48,6 +48,10 @@ interface HotelRow {
   official_reason: string | null;
   official_source: string | null;
   booking_engine: string | null;
+  booking_url?: string | null;
+  booking_name?: string | null;
+  booking_status?: string | null;
+  booking_checked_at?: string | null;
 }
 
 interface Oferta {
@@ -362,6 +366,7 @@ function CardHotel({ hotel, ativo, onAtivar, onAtualizar, onRemover }: {
   const [editando, setEditando] = useState(false);
   const [site, setSite] = useState(hotel.official_url || "");
   const [ta, setTa] = useState(hotel.tripadvisor_key || "");
+  const [bk, setBk] = useState(hotel.booking_url || "");
   const [verificando, setVerificando] = useState(false);
   const [verMotivo, setVerMotivo] = useState(false);
   const selo = SELO[hotel.official_status] || SELO.nao_verificado;
@@ -385,9 +390,11 @@ function CardHotel({ hotel, ativo, onAtivar, onAtualizar, onRemover }: {
     const url = site.trim();
     const key = ta.trim() ? extrairTripadvisorKey(ta) : null;
     if (ta.trim() && !key) return toast.error("Link do TripAdvisor sem o código gNNN-dNNN.");
+    const bkUrl = bk.trim();
+    if (bkUrl && !/^https?:\/\/(www\.)?booking\.com\/hotel\//i.test(bkUrl)) return toast.error("Cole o link da página do hotel na Booking (booking.com/hotel/...).");
     const { error } = await db
       .from("hotels")
-      .update({ official_url: url || null, official_source: url ? "usuario" : null, tripadvisor_key: key, official_status: "nao_verificado", official_reason: null })
+      .update({ official_url: url || null, official_source: url ? "usuario" : null, tripadvisor_key: key, official_status: "nao_verificado", official_reason: null, booking_url: bkUrl || null, ...(bkUrl !== (hotel.booking_url || "") ? { booking_status: null, booking_name: null } : {}) })
       .eq("id", hotel.id);
     if (error) return toast.error(error.message);
     setEditando(false);
@@ -425,6 +432,19 @@ function CardHotel({ hotel, ativo, onAtivar, onAtualizar, onRemover }: {
           <span className="text-muted-foreground">vazio — o robô vai procurar</span>
         )}
       </p>
+      <p className="mt-1 text-xs">
+        Booking:{" "}
+        {hotel.booking_status === "confirmado" ? (
+          <span className="text-green-700">preço monitorado{hotel.booking_name ? ` (${hotel.booking_name})` : ""}</span>
+        ) : hotel.booking_status === "nao_encontrado" ? (
+          <span className="text-amber-700">não achei este hotel na Booking — cole o link dele em "Editar site / Booking"</span>
+        ) : hotel.booking_status === "sem_disponibilidade" ? (
+          <span className="text-amber-700">sem quartos à venda nas datas do alerta</span>
+        ) : (
+          <span className="text-muted-foreground">{hotel.booking_url ? "link salvo — conferência na próxima rodada do robô" : "o robô procura todo dia; colar o link da Booking deixa mais certo"}</span>
+        )}
+        {hotel.booking_checked_at && <span className="text-muted-foreground"> · {new Date(hotel.booking_checked_at).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</span>}
+      </p>
       {hotel.official_reason && (
         <button type="button" className="mt-1 text-xs text-muted-foreground underline" onClick={() => setVerMotivo(!verMotivo)}>
           {verMotivo ? "Ocultar motivo" : "Ver motivo"}
@@ -436,6 +456,8 @@ function CardHotel({ hotel, ativo, onAtivar, onAtualizar, onRemover }: {
         <div className="mt-2 space-y-2">
           <Label className="text-xs">Site oficial</Label>
           <Input value={site} onChange={(e) => setSite(e.target.value)} placeholder="https://www.hotel.com.br" />
+          <Label className="text-xs">Link do hotel na Booking (recomendado: o robô usa para trazer o preço da Booking)</Label>
+          <Input value={bk} onChange={(e) => setBk(e.target.value)} placeholder="https://www.booking.com/hotel/br/nome-do-hotel.html" />
           <Label className="text-xs">Link do hotel no TripAdvisor (opcional, só para o backup de preços)</Label>
           <Input value={ta} onChange={(e) => setTa(e.target.value)} placeholder="https://www.tripadvisor.com.br/Hotel_Review-g303506-d299108-…" />
           {hotel.official_status === "nao_confirmado" && (
@@ -451,7 +473,7 @@ function CardHotel({ hotel, ativo, onAtivar, onAtualizar, onRemover }: {
           {!hotel.official_url && (
             <Button size="sm" variant="outline" disabled={verificando} onClick={() => verificar("")}>Procurar site oficial</Button>
           )}
-          <Button size="sm" variant="outline" onClick={() => setEditando(true)}>Editar site</Button>
+          <Button size="sm" variant="outline" onClick={() => setEditando(true)}>Editar site / Booking</Button>
           {hotel.official_url && (
             <Button size="sm" variant="outline" disabled={verificando} onClick={() => verificar(hotel.official_url || "")}>
               {verificando ? "Validando…" : "Validar de novo"}
@@ -520,6 +542,22 @@ function BuscarPrecos({ hotel, userId, viagens, onSalvou }: { hotel: HotelRow; u
           : combinacoes(de, ate, nMin, nMax, fds);
         resposta = await buscarPrecosLocal(hotel, datas, { adults: adultos, children_ages: idades, rooms: quartos });
         toast.info("Busca feita direto no navegador (servidor de hotéis indisponível).");
+      }
+      // Booking.com: preço verificado pelo robô (últimos 3 dias) + link direto do hotel com as datas.
+      const datasPedido = resposta.combinacoes?.length ? resposta.combinacoes : modo === "exact" ? [{ check_in: checkIn, check_out: checkOut }] : combinacoes(de, ate, nMin, nMax, fds);
+      const { data: alertasHotel } = await db.from("hotel_alerts").select("id").eq("hotel_id", hotel.id);
+      const ids = (alertasHotel ?? []).map((a: { id: string }) => a.id);
+      if (ids.length) {
+        const { data: obs } = await db.from("hotel_price_history").select("check_in, check_out, price_total, price_night, currency, url, checked_at")
+          .in("alert_id", ids).eq("source", "Booking.com").gte("checked_at", new Date(Date.now() - 3 * 86400000).toISOString());
+        const extra = ofertasBooking((obs ?? []) as ObsBooking[], datasPedido);
+        if (extra.length) {
+          resposta = { ...resposta, ofertas: [...extra, ...resposta.ofertas], fontes: [...resposta.fontes, "Booking.com (robô diário)"] };
+        }
+      }
+      if (hotel.booking_url && datasPedido[0]) {
+        const url = linkBookingHotel(hotel.booking_url, { ...datasPedido[0], adults: adultos, children_ages: idades, rooms: quartos });
+        if (url) resposta = { ...resposta, ofertas: [...resposta.ofertas, { source: "Booking.com — página do hotel (confira o preço)", tipo: "busca_externa", price_total: null, price_night: null, currency: "BRL", url, promo_text: null, checked_at: new Date().toISOString(), check_in: datasPedido[0].check_in, check_out: datasPedido[0].check_out }] };
       }
       setRes(resposta);
     } catch (e) {

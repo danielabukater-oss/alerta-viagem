@@ -149,3 +149,33 @@ export async function buscarPrecosLocal(hotel: HotelLocal, datas: { check_in: st
   fontes.push("Links de busca externa");
   return { combinacoes: datas, ofertas, fontes, erros, checked_at: agora };
 }
+
+// ---------------- Booking.com (referência de preço) ----------------
+// Preço da Booking vem do robô diário (conector oficial Booking.com), gravado em hotel_price_history
+// com source "Booking.com". Aqui só montamos o link direto e juntamos as observações recentes.
+
+/** Link direto do hotel na Booking com datas e ocupação (formato dos links da própria Booking). */
+export function linkBookingHotel(bookingUrl: string, p: PedidoLocal): string | null {
+  const m = bookingUrl.trim().match(/^https?:\/\/(?:www\.)?booking\.com\/hotel\/[a-z]{2}\/[^/?#]+\.html/i);
+  if (!m) return null;
+  const base = m[0].replace(/\.[a-z]{2}(?:-[a-z]{2})?\.html$/i, ".html");
+  const q = new URLSearchParams({ checkin: p.check_in, checkout: p.check_out, group_adults: String(p.adults), group_children: String(p.children_ages.length), no_rooms: String(p.rooms), selected_currency: "BRL" });
+  return `${base}?${q.toString()}${p.children_ages.map((i) => `&age=${i}`).join("")}`;
+}
+
+export interface ObsBooking { check_in: string; check_out: string; price_total: number | null; price_night: number | null; currency: string; url: string | null; checked_at: string }
+
+/** Observações da Booking (últimos 3 dias) que batem com as datas pedidas viram ofertas com preço. */
+export function ofertasBooking(obs: ObsBooking[], datas: { check_in: string; check_out: string }[], agora = Date.now()): OfertaLocal[] {
+  const chaves = new Set(datas.map((d) => `${d.check_in}|${d.check_out}`));
+  const recentes = obs.filter((o) => o.price_total && agora - Date.parse(o.checked_at) <= 3 * 86400000 && chaves.has(`${o.check_in}|${o.check_out}`));
+  const maisNova = new Map<string, ObsBooking>();
+  for (const o of recentes) {
+    const k = `${o.check_in}|${o.check_out}`;
+    if (!maisNova.has(k) || maisNova.get(k)!.checked_at < o.checked_at) maisNova.set(k, o);
+  }
+  return [...maisNova.values()].map((o) => ({
+    source: "Booking.com (verificado pelo robô)", tipo: "ota_api" as const, price_total: o.price_total, price_night: o.price_night,
+    currency: o.currency, url: o.url, promo_text: null, checked_at: o.checked_at, check_in: o.check_in, check_out: o.check_out,
+  }));
+}

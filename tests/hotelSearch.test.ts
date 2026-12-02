@@ -148,3 +148,27 @@ test("busca no navegador: com TripAdvisor usa o Xotelo e calcula o total pelas n
   assert.equal(ota?.price_night, 300);
   assert.equal(ota?.price_total, 900);
 });
+
+test("Booking: link direto do hotel com datas/ocupação e só aceita página de hotel", async () => {
+  const { linkBookingHotel } = await import("../src/lib/hotelBuscaLocal");
+  const p = { check_in: "2027-02-08", check_out: "2027-02-10", adults: 2, children_ages: [5], rooms: 1 };
+  const u = linkBookingHotel("https://www.booking.com/hotel/br/chamonix-plaza.pt-br.html?aid=1&label=x", p)!;
+  assert.ok(u.startsWith("https://www.booking.com/hotel/br/chamonix-plaza.html?checkin=2027-02-08&checkout=2027-02-10&group_adults=2&group_children=1"));
+  assert.ok(u.endsWith("&age=5"));
+  assert.equal(linkBookingHotel("https://www.booking.com/searchresults.html?ss=x", p), null);
+});
+
+test("Booking: ofertas do robô só para as mesmas datas e dos últimos 3 dias, a mais nova por data", async () => {
+  const { ofertasBooking } = await import("../src/lib/hotelBuscaLocal");
+  const agora = Date.parse("2026-12-02T12:00:00Z");
+  const o = (ci: string, co: string, v: number, quando: string) => ({ check_in: ci, check_out: co, price_total: v, price_night: v / 2, currency: "BRL", url: "u", checked_at: quando });
+  const r = ofertasBooking([
+    o("2027-02-08", "2027-02-10", 500, "2026-12-01T10:00:00Z"),
+    o("2027-02-08", "2027-02-10", 480, "2026-12-02T10:00:00Z"),
+    o("2027-02-08", "2027-02-10", 300, "2026-11-20T10:00:00Z"),
+    o("2027-03-01", "2027-03-03", 200, "2026-12-02T10:00:00Z"),
+  ], [{ check_in: "2027-02-08", check_out: "2027-02-10" }], agora);
+  assert.equal(r.length, 1);
+  assert.equal(r[0].price_total, 480);
+  assert.equal(r[0].tipo, "ota_api");
+});
