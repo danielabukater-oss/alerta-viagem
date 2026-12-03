@@ -250,10 +250,14 @@ function resumoFiltros(f: Partial<FiltrosBusca> | null | undefined): string {
 // ---------------- Meus alertas ----------------
 
 // Preço atual de cada alerta: a saída escolhida, ou a melhor saída que combina com a busca salva.
+/** Alerta de UMA saída cuja saída sumiu do calendário (sailing_id virou null e não há busca salva). */
+const saidaRemovida = (m: Monitorado) => !m.sailing_id && !Object.keys(m.search ?? {}).length;
+
 function avaliarAlertas(itens: Monitorado[], saidas: Saida[], precos: Preco[], hoje: string) {
   const porId = new Map(saidas.map((s) => [s.id, s]));
   return itens.map((m) => {
     const encerrado = !!m.monitor_until && m.monitor_until < hoje;
+    if (saidaRemovida(m)) return { m, saida: null, preco: null, qtd: 0, encerrado, casa: [] as Saida[] };
     if (m.sailing_id) {
       const s = porId.get(m.sailing_id);
       return { m, saida: s ?? null, preco: s ? ultimoPreco(precos, s.id) : null, qtd: s ? 1 : 0, encerrado, casa: s ? [s] : [] };
@@ -302,6 +306,11 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
   const nomeUsado = (n: string, exceto?: string | null) => viagens.some((v) => v.toLocaleLowerCase("pt-BR") === n.toLocaleLowerCase("pt-BR") && v !== exceto);
 
   const atualizar = async (ids: string[], campos: Record<string, unknown>, ok: string) => {
+    // "europa 2027" e "Europa 2027" são a mesma viagem: reaproveita a grafia que já existe.
+    if (typeof campos.trip_name === "string") {
+      const igual = viagens.find((v) => v.toLocaleLowerCase("pt-BR") === (campos.trip_name as string).toLocaleLowerCase("pt-BR"));
+      if (igual) campos = { ...campos, trip_name: igual };
+    }
     const { error } = await db.from("cruise_alerts").update(campos).in("id", ids);
     if (error) { toast.error(error.message.includes("Limite") ? "Limite de 30 alertas de cruzeiro." : "Não foi possível salvar."); return false; }
     toast.success(ok);
@@ -322,7 +331,8 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
         const [a] = avaliarAlertas([m], dados.saidas, dados.precos, hoje);
         const ofertas = a.casa.filter((s) => s.embark_date >= hoje).map((s) => ({ saida: s, preco: ultimoPreco(dados.precos, s.id) })).filter((o): o is { saida: Saida; preco: Preco } => !!o.preco).slice(0, 5);
         novos[m.id] = { em: agora, ofertas, qtd: a.qtd };
-        await db.from("cruise_alerts").update({ last_price: a.preco?.price ?? null, last_price_currency: a.preco?.currency ?? null, last_checked_at: agora }).eq("id", m.id);
+        const { error } = await db.from("cruise_alerts").update({ last_price: a.preco?.price ?? null, last_price_currency: a.preco?.currency ?? null, last_checked_at: agora }).eq("id", m.id);
+        if (error) throw error;
       }
       setResultados((r) => ({ ...r, ...novos }));
       toast.success(lista.length > 1 ? `${lista.length} alertas atualizados com os preços mais recentes.` : "Alerta atualizado com os preços mais recentes.");
@@ -377,7 +387,7 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
 
   // Grupos conforme o modo (Viagem / Situação / Porto de saída / Lista).
   const ordenar = (l: Avaliado[]) => ordem === "preco"
-    ? [...l].sort((x, y) => (x.preco ? 0 : 1) - (y.preco ? 0 : 1) || (x.preco?.price ?? 0) - (y.preco?.price ?? 0))
+    ? [...l].sort((x, y) => (x.preco ? 0 : 1) - (y.preco ? 0 : 1) || (x.preco?.currency === "BRL" ? 0 : 1) - (y.preco?.currency === "BRL" ? 0 : 1) || (x.preco?.price ?? 0) - (y.preco?.price ?? 0))
     : [...l].sort((x, y) => (x.saida?.embark_date ?? "9").localeCompare(y.saida?.embark_date ?? "9"));
   const ordemSit = ["atingido", "perto", "acima", "sem_alvo", "nao_comparavel", "sem_preco"] as const;
   const portoDe = (a: Avaliado) => a.saida?.embark_port ?? "Sem saída encontrada";
@@ -388,7 +398,9 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
     : [...viagens.map((v) => ({ chave: v, titulo: v, nome: v as string | null, itens: avaliado.filter((a) => a.m.trip_name === v) })),
        { chave: SEM_VIAGEM, titulo: "Sem viagem", nome: null, itens: avaliado.filter((a) => !a.m.trip_name) }]
   ).filter((g) => g.itens.length).map((g) => ({ ...g, itens: ordenar(g.itens) }));
-  const visiveis = modo === "viagem" && filtro !== "todas" ? grupos.filter((g) => g.chave === filtro) : grupos;
+  // Se a viagem filtrada sumiu (excluída, juntada, esvaziada), volta para "Todas".
+  const filtroEf = grupos.some((g) => g.chave === filtro) ? filtro : "todas";
+  const visiveis = modo === "viagem" && filtroEf !== "todas" ? grupos.filter((g) => g.chave === filtroEf) : grupos;
 
   if (!itens.length) {
     return (
@@ -424,7 +436,8 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
         <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
           <span>Alvo: <b className="text-foreground">{m.target_price ? `${fmtPreco(m.target_price, m.currency)} / ${m.target_basis}` : "—"}</b></span>
           <span>Até: <b className="text-foreground">{m.monitor_until ? fmtData(m.monitor_until) : "sem data"}</b></span>
-          {!m.sailing_id && <span className="col-span-2">{qtd} saída(s) combinam · melhor: {saida ? `${saida.ship}, ${saida.embark_port} ${fmtData(saida.embark_date)}` : "—"}</span>}
+          {saidaRemovida(m) && <span className="col-span-2 font-medium text-amber-800">Esta saída saiu do calendário (mudou ou foi cancelada). Exclua o alerta ou crie outro.</span>}
+          {!m.sailing_id && !saidaRemovida(m) && <span className="col-span-2">{qtd} saída(s) combinam · melhor: {saida ? `${saida.ship}, ${saida.embark_port} ${fmtData(saida.embark_date)}` : "—"}</span>}
           {m.sailing_id && saida && <span className="col-span-2">{saida.ship} · {saida.embark_port} {fmtData(saida.embark_date)} → {saida.disembark_port ?? "?"}{saida.nights ? ` · ${saida.nights} noites` : ""}</span>}
           <span className="col-span-2">{m.adults} adulto(s){m.children_ages.length ? ` + ${m.children_ages.length} criança(s) (${m.children_ages.join(", ")} anos)` : ""} · {m.cabins} cabine(s){modo !== "viagem" && m.trip_name ? ` · Viagem: ${m.trip_name}` : ""}</span>
           <span className="col-span-2">{preco ? `Fonte: ${preco.source} · preço de ${dataHora(preco.observed_at)}` : "Ainda sem preço confirmado"}{m.last_checked_at ? ` · conferido ${dataHora(m.last_checked_at)}` : ""}</span>
@@ -526,7 +539,7 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
       {modo === "viagem" && grupos.length > 1 && (
         <div className="flex flex-wrap gap-2" role="group" aria-label="Filtrar por viagem">
           {[{ k: "todas", l: "Todas" }, ...grupos.map((g) => ({ k: g.chave, l: g.titulo }))].map((o) => (
-            <Button key={o.k} size="sm" variant={filtro === o.k ? "default" : "outline"} aria-pressed={filtro === o.k} onClick={() => setFiltro(o.k)} className="max-w-full truncate">{o.l}</Button>
+            <Button key={o.k} size="sm" variant={filtroEf === o.k ? "default" : "outline"} aria-pressed={filtroEf === o.k} onClick={() => setFiltro(o.k)} className="max-w-full truncate">{o.l}</Button>
           ))}
         </div>
       )}
@@ -608,6 +621,7 @@ function EditarAlertaCruzeiro({ m, viagens, onFechar, onSalvar }: {
     const valor = alvo.trim() ? lerValor(alvo) : null;
     if (alvo.trim() && valor === null) return void toast.error("Preço-alvo inválido. Ex.: 1.500 ou 1500,00");
     if (!idadesOk(idades)) return void toast.error("Escolha a idade de cada criança.");
+    if (ate && ate < hojeSP()) return void toast.error("\"Monitorar até\" já passou. Escolha uma data a partir de hoje.");
     await onSalvar({
       label: nome.trim() || m.label, target_price: valor, target_basis: base, currency: moeda, monitor_until: ate || null,
       trip_name: viagem.trim().slice(0, 60) || null, adults: adultos, cabins: cabines, children_ages: idades,
@@ -632,7 +646,7 @@ function EditarAlertaCruzeiro({ m, viagens, onFechar, onSalvar }: {
               </select></div>
           </div>
           <div className="grid grid-cols-2 gap-2">
-            <div><Label htmlFor="e-ate">Monitorar até</Label><Input id="e-ate" type="date" value={ate} onChange={(e) => setAte(e.target.value)} /></div>
+            <div><Label htmlFor="e-ate">Monitorar até</Label><Input id="e-ate" type="date" min={hojeSP()} value={ate} onChange={(e) => setAte(e.target.value)} /></div>
             <div><Label htmlFor="e-viagem">Viagem</Label><Input id="e-viagem" list="e-viagens" placeholder="Sem viagem" value={viagem} onChange={(e) => setViagem(e.target.value)} />
               <datalist id="e-viagens">{viagens.map((v) => <option key={v} value={v} />)}</datalist></div>
           </div>
@@ -662,7 +676,7 @@ function ofertasDosAlertas(itens: Monitorado[], saidas: Saida[], precos: Preco[]
   const porId = new Map(saidas.map((s) => [s.id, s]));
   const out: OfertaCruzeiro[] = [];
   for (const m of itens) {
-    if (m.status === "pausado" || (m.monitor_until && m.monitor_until < hoje)) continue;
+    if (m.status === "pausado" || (m.monitor_until && m.monitor_until < hoje) || saidaRemovida(m)) continue;
     const candidatas = m.sailing_id
       ? [porId.get(m.sailing_id)].filter(Boolean) as Saida[]
       : (() => { const f = { ...FILTROS_PADRAO, ...m.search } as FiltrosBusca; return filtrarPorPreco(filtrarSaidas(saidas, f, hoje), precos, f.precoMax, f.moedaMax); })();
@@ -916,7 +930,7 @@ export default function Cruzeiros() {
   const pedirAlerta = (s: Saida | null) => {
     if (!user) return setAuthOpen(true);
     if (!idadesOk(idades)) return void toast.error("Escolha a idade de cada criança em Passageiros e cabines.");
-    const ff = s ? null : aplicado?.f ?? montarFiltros();
+    const ff = s ? null : montarFiltros(); // sempre o que está na tela agora
     if (!s && !ff) return;
     setPedido({ saida: s, filtros: ff });
   };
@@ -924,10 +938,12 @@ export default function Cruzeiros() {
   const salvarAlerta = async (d: { alvo: number | null; base: Monitorado["target_basis"]; moeda: string; viagem: string | null; ate: string | null; nome: string }) => {
     if (!user || !pedido) return;
     const s = pedido.saida;
-    const ult = s ? ultimoPreco(precos, s.id) : melhor?.preco ?? null;
+    const ult = s ? ultimoPreco(precos, s.id)
+      : pedido.filtros ? melhorPreco(filtrarPorPreco(filtrarSaidas(saidas, pedido.filtros, hoje).filter((x) => x.kind !== "escala"), precos, pedido.filtros.precoMax, pedido.filtros.moedaMax), precos)?.preco ?? null : null;
     const { error } = await db.from("cruise_alerts").insert({
       user_id: user.id, sailing_id: s?.id ?? null, label: d.nome, search: pedido.filtros ?? {}, adults: adultos, children_ages: idades, cabins: cabines,
-      cabin_type: tipoCabine, target_price: d.alvo, target_basis: d.base, currency: d.moeda, trip_name: d.viagem, monitor_until: d.ate,
+      cabin_type: tipoCabine, target_price: d.alvo, target_basis: d.base, currency: d.moeda, monitor_until: d.ate,
+      trip_name: d.viagem ? ((meus.data ?? []).map((x) => x.trip_name).find((v) => v && v.toLocaleLowerCase("pt-BR") === d.viagem!.toLocaleLowerCase("pt-BR")) ?? d.viagem) : null,
       last_price: ult?.price ?? null, last_price_currency: ult?.currency ?? null, last_checked_at: ult ? ult.observed_at : null,
     });
     if (error) return void toast.error(error.message.includes("Limite") ? "Limite de 30 alertas de cruzeiro." : "Não foi possível salvar o alerta.");
@@ -942,7 +958,7 @@ export default function Cruzeiros() {
   const ofertasCruzeiro = useMemo(() => ofertasDosAlertas(meus.data ?? [], saidas, precos, hoje), [meus.data, saidas, precos, hoje]);
   const atingidosCruzeiro = useMemo(() => avaliarAlertas(meus.data ?? [], saidas, precos, hoje).filter((a) => !a.encerrado && a.m.status !== "pausado"
     && situacaoAlerta(a.preco, a.m.target_price, a.m.target_basis, a.m.currency, a.m.adults + a.m.children_ages.length, a.m.cabins) === "atingido").length, [meus.data, saidas, precos, hoje]);
-  const erro = navios.error || saidasQ.error;
+  const erro = navios.error || saidasQ.error || precosQ.error;
 
   return (
     <div className="min-h-screen bg-background">
@@ -988,7 +1004,7 @@ export default function Cruzeiros() {
                   {meses.map((m) => (
                     <button key={m} type="button" aria-pressed={f.de === `${m}-01` && f.ate === fimDoMes(m)} onClick={() => periodoRapido(`${m}-01`, fimDoMes(m))}
                       className={`rounded-full border px-3 py-1 text-xs ${f.de === `${m}-01` && f.ate === fimDoMes(m) ? "border-primary bg-primary text-primary-foreground" : ""}`}>
-                      {nomeMes(m).replace(" de ", "/").replace(/^(\w{3})\w*/, "$1")}
+                      {`${nomeMes(m).slice(0, 3)}/${m.slice(0, 4)}`}
                     </button>
                   ))}
                   <button type="button" className="rounded-full border px-3 py-1 text-xs" onClick={() => periodoRapido("", "")}>Qualquer data</button>
@@ -1105,7 +1121,7 @@ export default function Cruzeiros() {
                   return (
                     <div key={g.chave} className="space-y-2">
                       {g.titulo && (
-                        <div className="sticky top-0 z-10 flex items-center justify-between gap-2 rounded-md bg-sky-50 px-3 py-1.5 text-sm text-sky-950 shadow-sm">
+                        <div className="sticky top-16 z-10 flex items-center justify-between gap-2 rounded-md bg-sky-50 px-3 py-1.5 text-sm text-sky-950 shadow-sm">
                           <span className="font-semibold">{g.titulo} <span className="font-normal">· {g.itens.length}</span></span>
                           {mg && <span className="text-xs">desde <b>{fmtPreco(mg.preco.price, mg.preco.currency)}</b></span>}
                         </div>
@@ -1124,9 +1140,17 @@ export default function Cruzeiros() {
           </>
         )}
 
-        {aba === "alertas" && (user ? (
+        {aba === "alertas" && (user ? meus.isLoading ? (
+          <p className="text-sm text-muted-foreground">Carregando seus alertas…</p>
+        ) : meus.isError ? (
+          <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm">Não foi possível carregar seus alertas. <button type="button" className="underline" onClick={() => meus.refetch()}>Tentar de novo</button></div>
+        ) : (
           <MeusAlertas itens={meus.data ?? []} saidas={saidas} precos={precos} onMudou={() => qc.invalidateQueries({ queryKey: ["cruise-alerts"] })} onBuscar={() => setAba("buscar")}
-            onRecarregar={async () => { const [sq, pq] = await Promise.all([saidasQ.refetch(), precosQ.refetch()]); return { saidas: sq.data ?? saidas, precos: pq.data ?? precos }; }} />
+            onRecarregar={async () => {
+              const [sq, pq] = await Promise.all([saidasQ.refetch(), precosQ.refetch()]);
+              if (sq.isError || pq.isError) throw new Error("sem conexão");
+              return { saidas: sq.data ?? saidas, precos: pq.data ?? precos };
+            }} />
         ) : (
           <div className="rounded-lg border p-4 text-center text-sm">
             Para criar e ver alertas, <button type="button" className="text-blue-700 underline" onClick={() => setAuthOpen(true)}>entre na sua conta</button>.
@@ -1149,7 +1173,8 @@ export default function Cruzeiros() {
       </main>
       {pedido && (
         <DialogoAlerta key={pedido.saida?.id ?? "busca"} pedido={pedido} viagens={[...new Set((meus.data ?? []).map((m) => m.trip_name).filter(Boolean) as string[])]}
-          pax={{ adultos, idades, cabines, tipo: tipoCabine }} precoAtual={pedido.saida ? ultimoPreco(precos, pedido.saida.id) : melhor?.preco ?? null}
+          pax={{ adultos, idades, cabines, tipo: tipoCabine }} precoAtual={pedido.saida ? ultimoPreco(precos, pedido.saida.id)
+            : pedido.filtros ? melhorPreco(filtrarPorPreco(filtrarSaidas(saidas, pedido.filtros, hoje).filter((x) => x.kind !== "escala"), precos, pedido.filtros.precoMax, pedido.filtros.moedaMax), precos)?.preco ?? null : null}
           onFechar={() => setPedido(null)} onSalvar={salvarAlerta} />
       )}
       <AuthDialog open={authOpen} onOpenChange={setAuthOpen} />

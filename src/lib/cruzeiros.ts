@@ -280,13 +280,18 @@ export function linksDeBusca(f: FiltrosBusca, pax: { adultos: number; criancas: 
   // Sem data final: último dia do mês da data inicial (nunca antes dela).
   const ate = f.ate || (de ? new Date(Date.UTC(Number(de.slice(0, 4)), Number(de.slice(5, 7)), 0)).toISOString().slice(0, 10) : "");
   const temDatas = !!de && !!ate;
-  const nomeRegiao = REGIOES.find((r) => r.id === f.regiao)?.nome ?? "";
+  // A busca usa várias regiões (f.regioes); f.regiao fica só para alertas antigos.
+  const regs: RegiaoId[] = f.regioes?.length ? f.regioes : [f.regiao ?? "brasil"];
+  const temReg = (...ids: RegiaoId[]) => regs.some((r) => ids.includes(r));
+  // Filtros de site que aceitam UMA região: só quando todas as marcadas dão o mesmo código.
+  const unico = (mapa: Partial<Record<RegiaoId, string>>) => { const c = [...new Set(regs.map((r) => mapa[r]))]; return c.length === 1 ? c[0] : undefined; };
+  const nomeRegiao = regs.map((r) => REGIOES.find((x) => x.id === r)?.nome ?? "").filter(Boolean).join(" ");
   const mesTexto = de ? nomeMes(de.slice(0, 7)) : "";
   const termos = ["cruzeiro", f.companhia, f.navio, f.porto ? `saindo de ${f.porto}` : "", f.destino, f.porto ? "" : nomeRegiao, mesTexto, f.noitesMin ? `${f.noitesMin} noites` : ""]
     .filter(Boolean).join(" ");
 
   // MSC Brasil (verificado): área América do Sul + datas + passageiros.
-  if (["brasil", "america_do_sul"].includes(f.regiao) || !f.regiao || f.regiao === "mundo") {
+  if (temReg("brasil", "america_do_sul", "mundo")) {
     const p = new URLSearchParams();
     p.set("area", "SOA");
     if (temDatas) {
@@ -298,7 +303,7 @@ export function linksDeBusca(f: FiltrosBusca, pax: { adultos: number; criancas: 
     out.push({ fonte: "MSC Cruzeiros (Brasil)", url: `https://www.msccruzeiros.com.br/Search-Result?${p.toString()}`, tipo: "filtrado" });
   }
   // MSC internacional (verificado): datas e noites.
-  if (!["brasil", "america_do_sul"].includes(f.regiao)) {
+  if (regs.some((r) => r !== "brasil" && r !== "america_do_sul")) {
     const p = new URLSearchParams();
     if (f.noitesMin && f.noitesMax) p.set("nights", Array.from({ length: Math.min(f.noitesMax - f.noitesMin + 1, 21) }, (_, i) => f.noitesMin! + i).join(","));
     if (temDatas) {
@@ -310,17 +315,20 @@ export function linksDeBusca(f: FiltrosBusca, pax: { adultos: number; criancas: 
   // Celebrity (verificado): destino, noites, datas.
   {
     const partes: string[] = [];
-    if (CELEBRITY_REGIAO[f.regiao]) partes.push(`destination:${CELEBRITY_REGIAO[f.regiao]}`);
+    const cel = unico(CELEBRITY_REGIAO);
+    if (cel) partes.push(`destination:${cel}`);
     if (f.noitesMin || f.noitesMax) partes.push(`nights:${f.noitesMin ?? 1}~${f.noitesMax ?? 30}`);
     if (temDatas) partes.push(`startDate:${de}~${ate}`);
     out.push({ fonte: "Celebrity Cruises", url: `https://www.celebritycruises.com/cruises${partes.length ? `?search=${partes.join("|")}` : ""}`, tipo: partes.length ? "filtrado" : "pagina" });
   }
   // Norwegian (verificado: só destino).
-  out.push({ fonte: "Norwegian Cruise Line", url: NCL_REGIAO[f.regiao] ? `https://www.ncl.com/vacations?destinations=${NCL_REGIAO[f.regiao]}` : "https://www.ncl.com/vacations", tipo: NCL_REGIAO[f.regiao] ? "filtrado" : "pagina" });
+  const ncl = unico(NCL_REGIAO);
+  out.push({ fonte: "Norwegian Cruise Line", url: ncl ? `https://www.ncl.com/vacations?destinations=${ncl}` : "https://www.ncl.com/vacations", tipo: ncl ? "filtrado" : "pagina" });
   // Holland America (verificado): destino, duração, datas — codificação exata do site.
   {
     const partes: string[] = [];
-    if (HAL_REGIAO[f.regiao]) partes.push(`destinationIds:(${HAL_REGIAO[f.regiao]})`);
+    const hal = unico(HAL_REGIAO);
+    if (hal) partes.push(`destinationIds:(${hal})`);
     if (f.noitesMin || f.noitesMax) partes.push(`duration:%5B${f.noitesMin ?? 1}%20-%20${f.noitesMax ?? "*"}%5D`);
     if (temDatas) partes.push(`departDate:%5B${de}T00%3A00%3A00.000Z%20TO%20${ate}T00%3A00%3A00.000Z%5D`);
     out.push({ fonte: "Holland America", url: `https://www.hollandamerica.com/en/us/find-a-cruise${partes.length ? `?${partes.join("&")}` : ""}`, tipo: partes.length ? "filtrado" : "pagina" });
@@ -336,7 +344,7 @@ export function linksDeBusca(f: FiltrosBusca, pax: { adultos: number; criancas: 
   for (const p of PAGINAS) out.push({ fonte: p.fonte, url: p.url, tipo: "pagina" });
   // Vacations To Go (ofertas/descontos; pedido do Daniel): ticker de ofertas + região.
   out.push({ fonte: "Vacations To Go — ofertas (90-Day Ticker)", url: LINKS_VTG.ticker, tipo: "pagina" });
-  if (["brasil", "america_do_sul", "mundo"].includes(f.regiao)) {
+  if (temReg("brasil", "america_do_sul", "mundo")) {
     out.push({ fonte: "Vacations To Go — América do Sul", url: LINKS_VTG.americaDoSul, tipo: "pagina" });
     out.push({ fonte: "Vacations To Go — saídas do Brasil", url: LINKS_VTG.brasil, tipo: "pagina" });
   }
@@ -490,7 +498,8 @@ export function situacaoAlerta(preco: Preco | null, alvo: number | null, base: "
   if (!alvo) return "sem_alvo";
   const c = compararAlvo(preco, alvo, base, moeda, pax, cabines);
   if (!c || !c.comparavel) return "nao_comparavel";
-  if (c.diferenca <= 0) return "atingido";
+  // Por cabine/total é estimativa (a fonte publica "por pessoa"): nunca conta como atingido.
+  if (c.diferenca <= 0) return c.estimado ? "perto" : "atingido";
   return c.pct <= 10 ? "perto" : "acima";
 }
 export const COR_SITUACAO: Record<SituacaoAlerta, { cartao: string; texto: string; rotulo: string }> = {
