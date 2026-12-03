@@ -3,8 +3,11 @@
 // preço: item sem preço aparece como "sem preço ainda"; cruzeiro é estimado = preço por pessoa × passageiros).
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
-import { BedDouble, Bell, CheckSquare, ExternalLink, Plane, Ship, Square, Wallet } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { BedDouble, Bell, CalendarDays, CheckSquare, ChevronDown, Clock, Pause, Play, Trash2, ExternalLink, Lightbulb, Plane, Ship, Square, Tag, Wallet } from "lucide-react";
+import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import SiteHeader from "@/components/SiteHeader";
 import AuthDialog from "@/components/AuthDialog";
@@ -13,7 +16,7 @@ import HeroSecao from "@/components/HeroSecao";
 import CampoNumero from "@/components/CampoNumero";
 import { useFlightAlerts, destLabel, departOf } from "@/components/AlertsPanel";
 import { obsDoAlerta, useHotelAlerts } from "@/components/HotelAlertsPanel";
-import { encerrado, lerPreferencia, gravarPreferencia } from "@/components/PriceVisuals";
+import { ChaveAgrupar, Segmentado, encerrado, lerPreferencia, gravarPreferencia, type ModoAgrupar } from "@/components/PriceVisuals";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import type { Monitorado } from "@/lib/cruzeiros";
@@ -35,17 +38,27 @@ interface Item {
   porPessoa: boolean; // passagem: multiplica pela quantidade de pessoas escolhida
   pessoas: number; // cruzeiro: passageiros do alerta
   alvo: number | null;
+  noAlvo: boolean; // preço atual dentro do alvo do alerta
+  inicio: string | null; // 1º dia (AAAA-MM-DD)
+  fim: string | null; // último dia
+  flex: boolean; // datas flexíveis: período aproximado
+  duracao: string | null; // "10 dias", "4 noites"
   data: string | null; // para ordenar
   pagina: { rota: string; chave: string };
+  pausado: boolean; // pausado pela pessoa (dá para reativar)
 }
 
+const somaDias = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+const difDias = (a: string, b: string) => Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 864e5);
 const fmtData = (d: string | null | undefined) => (d ? new Date(`${d.slice(0, 10)}T12:00:00`).toLocaleDateString("pt-BR") : "—");
 const dinheiro = (v: number, moeda = "BRL") => v.toLocaleString("pt-BR", { style: "currency", currency: moeda, maximumFractionDigits: 0 });
 
-const COR_TIPO: Record<Tipo, { nome: string; cls: string; Icone: typeof Plane }> = {
-  passagem: { nome: "Passagem", cls: "bg-blue-100 text-blue-900", Icone: Plane },
-  hotel: { nome: "Hotel", cls: "bg-amber-100 text-amber-900", Icone: BedDouble },
-  cruzeiro: { nome: "Cruzeiro", cls: "bg-teal-100 text-teal-900", Icone: Ship },
+const PLURAL: Record<Tipo, string> = { passagem: "Passagens", hotel: "Hotéis", cruzeiro: "Cruzeiros" };
+// Cores por categoria (iguais às dos sites: azul passagens, laranja hotéis, verde-água cruzeiros).
+const COR_TIPO: Record<Tipo, { nome: string; cls: string; Icone: typeof Plane; borda: string; fundo: string; bola: string; chipOn: string }> = {
+  passagem: { nome: "Passagem", cls: "bg-blue-100 text-blue-900", Icone: Plane, borda: "border-l-blue-500", fundo: "bg-blue-50/60", bola: "bg-gradient-to-br from-blue-500 to-violet-600", chipOn: "bg-blue-600 text-white border-blue-600" },
+  hotel: { nome: "Hotel", cls: "bg-amber-100 text-amber-900", Icone: BedDouble, borda: "border-l-amber-500", fundo: "bg-amber-50/60", bola: "bg-gradient-to-br from-amber-500 to-rose-500", chipOn: "bg-amber-500 text-white border-amber-500" },
+  cruzeiro: { nome: "Cruzeiro", cls: "bg-teal-100 text-teal-900", Icone: Ship, borda: "border-l-teal-500", fundo: "bg-teal-50/60", bola: "bg-gradient-to-br from-sky-500 to-teal-600", chipOn: "bg-teal-600 text-white border-teal-600" },
 };
 
 export default function MeusAlertas() {
@@ -57,6 +70,13 @@ export default function MeusAlertas() {
   const [pessoasPassagem, setPessoasPassagem] = useState<Record<string, number>>({});
   const [soAtivos, setSoAtivosState] = useState(() => lerPreferencia("meus-alertas-so-ativos", "sim") === "sim");
   const setSoAtivos = (v: boolean) => { setSoAtivosState(v); gravarPreferencia("meus-alertas-so-ativos", v ? "sim" : "nao"); };
+  const [modo, setModoState] = useState<ModoAgrupar>(() => lerPreferencia("meus-alertas-agrupar", "viagem"));
+  const setModo = (v: ModoAgrupar) => { setModoState(v); gravarPreferencia("meus-alertas-agrupar", v); };
+  const [ordem, setOrdem] = useState<"data" | "menor" | "maior">("data");
+  const [tipos, setTipos] = useState<Set<Tipo>>(new Set(["passagem", "hotel", "cruzeiro"]));
+  const [busca, setBusca] = useState("");
+  const [soComPreco, setSoComPreco] = useState(false);
+  const [fechados, setFechados] = useState<Record<string, boolean>>({});
 
   const voos = useFlightAlerts();
   const hoteis = useHotelAlerts();
@@ -69,6 +89,17 @@ export default function MeusAlertas() {
     },
   });
 
+  // Datas das saídas dos cruzeiros (tabela pública do calendário) para saber o período e as noites.
+  const idsSaidas = (cruzeiros.data ?? []).map((m) => m.sailing_id).filter(Boolean) as string[];
+  const saidasCruzeiro = useQuery({
+    queryKey: ["cruise-sailings-alertas", idsSaidas.join(",")], enabled: idsSaidas.length > 0,
+    queryFn: async () => {
+      const { data, error } = await db.from("cruise_sailings").select("id, embark_date, disembark_date, nights").in("id", idsSaidas);
+      if (error) throw error;
+      return (data ?? []) as { id: string; embark_date: string; disembark_date: string | null; nights: number | null }[];
+    },
+  });
+
   const itens = useMemo<Item[]>(() => {
     const out: Item[] = [];
     for (const a of voos.data?.alerts ?? []) {
@@ -76,9 +107,13 @@ export default function MeusAlertas() {
       out.push({
         id: `passagem:${a.id}`, tipo: "passagem", titulo: `${a.origin} → ${destLabel(a)}`,
         detalhe: a.search_mode === "flexible" ? `Ida entre ${fmtData(a.depart_from)} e ${fmtData(a.depart_to)}${a.trip_days ? ` · ${a.trip_days} dias` : ""}` : `${fmtData(a.departure_date)}${a.return_date ? ` → ${fmtData(a.return_date)}` : " · só ida"}`,
-        viagem: a.trip_name ?? null, ativo: a.status === "active" && !encerrado(a.monitor_until),
+        viagem: a.trip_name ?? null, ativo: a.status === "active" && !encerrado(a.monitor_until), pausado: a.status !== "active",
         preco: a.last_price == null ? null : Number(a.last_price), moeda: "BRL", base: "por pessoa", porPessoa: true, pessoas: 1,
         alvo: a.target_price == null ? null : Number(a.target_price), data: ida ?? null, pagina: { rota: "/", chave: "passagens-aba" },
+        noAlvo: a.last_price != null && a.target_price != null && Number(a.last_price) <= Number(a.target_price),
+        ...(a.search_mode === "flexible"
+          ? { inicio: a.depart_from ?? null, fim: a.depart_from && a.trip_days ? somaDias(a.depart_from, a.trip_days) : a.depart_from ?? null, flex: true, duracao: a.trip_days ? `${a.trip_days} dias` : "só ida" }
+          : { inicio: a.departure_date ?? null, fim: a.return_date ?? a.departure_date ?? null, flex: false, duracao: a.return_date && a.departure_date ? `${difDias(a.departure_date, a.return_date) + 1} dias` : "só ida" }),
       });
     }
     const hist = hoteis.data?.hist ?? [];
@@ -88,37 +123,90 @@ export default function MeusAlertas() {
       const obs = hist.filter((h) => h.alert_id === a.id && h.price_total != null && Date.parse(h.checked_at) >= desde && obsDoAlerta(a, h.check_in, h.check_out)).map((h) => Number(h.price_total));
       const totais = [...obs, ...(a.last_price != null ? [Number(a.last_price)] : [])];
       const pax = a.adults + (a.children_ages?.length ?? 0);
+      const menor = totais.length ? Math.min(...totais) : null;
+      const noites = a.check_in && a.check_out ? Math.max(1, Math.round((Date.parse(a.check_out) - Date.parse(a.check_in)) / 864e5)) : null;
+      // Alvo por diária só dá para comparar com o total quando as datas são fixas (noites conhecidas).
+      const alvoTotal = a.target_price == null ? null : a.target_type === "total" ? Number(a.target_price) : noites ? Number(a.target_price) * noites : null;
       out.push({
+        noAlvo: menor != null && alvoTotal != null && menor <= alvoTotal,
+        ...(a.search_mode === "flexible"
+          ? { inicio: a.depart_from ?? null, fim: a.depart_from ? somaDias(a.depart_from, a.nights_max ?? a.nights_min ?? 1) : null, flex: true, duracao: `${a.nights_min}–${a.nights_max} noites` }
+          : { inicio: a.check_in ?? null, fim: a.check_out ?? null, flex: false, duracao: noites ? `${noites} noite${noites > 1 ? "s" : ""}` : null }),
         id: `hotel:${a.id}`, tipo: "hotel", titulo: a.hotels?.name ?? "Hotel",
         detalhe: `${a.search_mode === "flexible" ? `Check-in entre ${fmtData(a.depart_from)} e ${fmtData(a.depart_to)} · ${a.nights_min}–${a.nights_max} noites` : `${fmtData(a.check_in)} → ${fmtData(a.check_out)}`} · ${pax} pessoa(s) · ${a.rooms} quarto(s)`,
-        viagem: a.trip_name ?? null, ativo: a.status === "active" && !encerrado(a.monitor_until),
+        viagem: a.trip_name ?? null, ativo: a.status === "active" && !encerrado(a.monitor_until), pausado: a.status !== "active",
         preco: totais.length ? Math.min(...totais) : null, moeda: "BRL", base: "total da estadia", porPessoa: false, pessoas: pax,
         alvo: a.target_price == null ? null : Number(a.target_price), data: a.check_in ?? a.depart_from ?? null, pagina: { rota: "/hoteis", chave: "hoteis-aba" },
       });
     }
+    const porSaida = new Map((saidasCruzeiro.data ?? []).map((x) => [x.id, x]));
     for (const m of cruzeiros.data ?? []) {
+      const saida = m.sailing_id ? porSaida.get(m.sailing_id) : undefined;
       const pax = m.adults + (m.children_ages?.length ?? 0);
       out.push({
         id: `cruzeiro:${m.id}`, tipo: "cruzeiro", titulo: m.label,
         detalhe: `${m.adults} adulto(s)${m.children_ages?.length ? ` + ${m.children_ages.length} criança(s)` : ""} · ${m.cabins} cabine(s)`,
-        viagem: m.trip_name ?? null, ativo: m.status !== "pausado" && !encerrado(m.monitor_until),
+        viagem: m.trip_name ?? null, ativo: m.status !== "pausado" && !encerrado(m.monitor_until), pausado: m.status === "pausado",
         preco: m.last_price == null ? null : Number(m.last_price) * pax, moeda: m.last_price_currency ?? m.currency ?? "BRL",
         base: `estimado: preço por pessoa × ${pax}`, porPessoa: false, pessoas: pax,
-        alvo: null, data: null, pagina: { rota: "/cruzeiros", chave: "cruzeiros-aba" },
+        alvo: null, data: saida?.embark_date ?? null, pagina: { rota: "/cruzeiros", chave: "cruzeiros-aba" }, noAlvo: m.status === "atingido",
+        inicio: saida?.embark_date ?? null, fim: saida?.disembark_date ?? (saida?.embark_date && saida.nights ? somaDias(saida.embark_date, saida.nights) : null), flex: !m.sailing_id,
+        duracao: saida?.nights ? `${saida.nights} noites` : m.sailing_id ? null : "datas flexíveis",
       });
     }
     return out;
-  }, [voos.data, hoteis.data, cruzeiros.data]);
+  }, [voos.data, hoteis.data, cruzeiros.data, saidasCruzeiro.data]);
 
-  const visiveis = itens.filter((i) => !soAtivos || i.ativo);
-  const viagens = useMemo(() => {
-    const nomes = [...new Set(visiveis.map((i) => i.viagem).filter(Boolean) as string[])].sort((a, b) => a.localeCompare(b, "pt-BR"));
-    const ordem = (l: Item[]) => [...l].sort((a, b) => (a.data ?? "9").localeCompare(b.data ?? "9"));
-    return [
-      ...nomes.map((n) => ({ chave: n, nome: n, itens: ordem(visiveis.filter((i) => i.viagem === n)) })),
-      { chave: "__sem", nome: "Sem viagem", itens: ordem(visiveis.filter((i) => !i.viagem)) },
-    ].filter((g) => g.itens.length);
+  const norm = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const visiveis = itens.filter((i) => (!soAtivos || i.ativo) && tipos.has(i.tipo) && (!soComPreco || i.preco != null)
+    && (!busca.trim() || norm(`${i.titulo} ${i.detalhe} ${i.viagem ?? ""}`).includes(norm(busca.trim()))));
+
+  // Sugestão por preço: o mais barato (em reais) de cada categoria dentro de cada viagem.
+  const maisBaratos = useMemo(() => {
+    const melhor = new Map<string, Item>();
+    for (const i of visiveis) {
+      if (i.preco == null || i.moeda !== "BRL") continue;
+      const k = `${i.viagem ?? "__sem"}|${i.tipo}`;
+      const atual = melhor.get(k);
+      if (!atual || i.preco < atual.preco!) melhor.set(k, i);
+    }
+    // Só vale a sugestão quando há mais de uma opção na mesma categoria e viagem.
+    const conta = new Map<string, number>();
+    for (const i of visiveis) if (i.preco != null && i.moeda === "BRL") { const k = `${i.viagem ?? "__sem"}|${i.tipo}`; conta.set(k, (conta.get(k) ?? 0) + 1); }
+    return new Set([...melhor.entries()].filter(([k]) => (conta.get(k) ?? 0) > 1).map(([, i]) => i.id));
   }, [visiveis]);
+  const sugerir = () => {
+    const ids = new Set<string>();
+    const melhor = new Map<string, Item>();
+    for (const i of visiveis) {
+      if (i.preco == null || i.moeda !== "BRL") continue;
+      const k = `${i.viagem ?? "__sem"}|${i.tipo}`;
+      const atual = melhor.get(k);
+      if (!atual || i.preco < atual.preco!) melhor.set(k, i);
+    }
+    for (const i of melhor.values()) ids.add(i.id);
+    setSel(ids);
+  };
+
+  const ordenar = (l: Item[]) => [...l].sort((a, b) => ordem === "data"
+    ? (a.data ?? "9").localeCompare(b.data ?? "9")
+    : (a.preco == null ? 1 : 0) - (b.preco == null ? 1 : 0) || (ordem === "menor" ? (a.preco ?? 0) - (b.preco ?? 0) : (b.preco ?? 0) - (a.preco ?? 0)));
+  const SIT = [
+    { k: "alvo", nome: "No alvo ou abaixo", f: (i: Item) => i.noAlvo },
+    { k: "preco", nome: "Com preço, acima do alvo", f: (i: Item) => !i.noAlvo && i.preco != null },
+    { k: "sem", nome: "Sem preço ainda", f: (i: Item) => i.preco == null },
+  ];
+  const viagens = useMemo(() => {
+    const grupos = modo === "lista" ? [{ chave: "__todos", nome: "Todos os alertas", itens: visiveis }]
+      : modo === "destino" ? (["passagem", "hotel", "cruzeiro"] as Tipo[]).map((t) => ({ chave: t, nome: PLURAL[t], itens: visiveis.filter((i) => i.tipo === t) }))
+      : modo === "situacao" ? SIT.map((g) => ({ chave: g.k, nome: g.nome, itens: visiveis.filter(g.f) }))
+      : [
+          ...[...new Set(visiveis.map((i) => i.viagem).filter(Boolean) as string[])].sort((a, b) => a.localeCompare(b, "pt-BR")).map((n) => ({ chave: n, nome: n, itens: visiveis.filter((i) => i.viagem === n) })),
+          { chave: "__sem", nome: "Sem viagem", itens: visiveis.filter((i) => !i.viagem) },
+        ];
+    return grupos.filter((g) => g.itens.length).map((g) => ({ ...g, itens: ordenar(g.itens) }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visiveis, modo, ordem]);
 
   // Resumo do que está marcado: soma por moeda; itens sem preço ficam listados à parte.
   const marcados = visiveis.filter((i) => sel.has(i.id));
@@ -132,6 +220,46 @@ export default function MeusAlertas() {
     if (i.moeda === "BRL") porTipo.set(i.tipo, (porTipo.get(i.tipo) ?? 0) + c);
   }
   const semPreco = marcados.filter((i) => i.preco == null);
+  const nomesViagens = [...new Set(itens.map((i) => i.viagem).filter(Boolean) as string[])].sort((a, b) => a.localeCompare(b, "pt-BR"));
+  // Tempo da viagem marcada: do 1º dia ao último entre os itens com data.
+  const comData = marcados.filter((i) => i.inicio);
+  const iniViagem = comData.length ? comData.map((i) => i.inicio!).sort()[0] : null;
+  const fimViagem = comData.length ? comData.map((i) => i.fim ?? i.inicio!).sort().slice(-1)[0] : null;
+  const diasViagem = iniViagem && fimViagem ? difDias(iniViagem, fimViagem) + 1 : null;
+  const aproximado = comData.some((i) => i.flex) || comData.length < marcados.length;
+  const noitesHotel = marcados.filter((i) => i.tipo === "hotel" && !i.flex && i.inicio && i.fim).reduce((t, i) => t + difDias(i.inicio!, i.fim!), 0);
+
+  // ---- Central de alertas: pausar / reativar / excluir cada alerta ----
+  const qc = useQueryClient();
+  const [confirmar, setConfirmar] = useState<Item | null>(null);
+  const [ocupado, setOcupado] = useState<string | null>(null);
+  const TABELA: Record<Tipo, { tabela: string; ativo: string; pausado: string; chave: string[] }> = {
+    passagem: { tabela: "flight_alerts", ativo: "active", pausado: "paused", chave: ["alerts"] },
+    hotel: { tabela: "hotel_alerts", ativo: "active", pausado: "paused", chave: ["hotel-alerts"] },
+    cruzeiro: { tabela: "cruise_alerts", ativo: "ativo", pausado: "pausado", chave: ["cruise-alerts"] },
+  };
+  const idReal = (i: Item) => i.id.split(":")[1];
+  const pausarOuReativar = async (i: Item) => {
+    const t = TABELA[i.tipo];
+    const reativar = i.pausado;
+    setOcupado(i.id);
+    const extra = reativar && i.tipo === "hotel" ? { fail_count: 0, next_check_at: new Date().toISOString() } : {};
+    const { error } = await db.from(t.tabela).update({ status: reativar ? t.ativo : t.pausado, ...extra }).eq("id", idReal(i));
+    setOcupado(null);
+    if (error) return void toast.error(error.message.includes("Limite") ? "Você chegou ao limite de alertas ativos desse site. Pause outro antes." : "Não foi possível alterar. Tente de novo.");
+    toast.success(reativar ? "Alerta reativado" : "Alerta pausado");
+    qc.invalidateQueries({ queryKey: t.chave });
+  };
+  const excluir = async (i: Item) => {
+    const t = TABELA[i.tipo];
+    setOcupado(i.id);
+    const { error } = await db.from(t.tabela).delete().eq("id", idReal(i));
+    setOcupado(null);
+    if (error) return void toast.error("Não foi possível excluir. Tente de novo.");
+    setSel((s) => { const n = new Set(s); n.delete(i.id); return n; });
+    toast.success("Alerta excluído");
+    qc.invalidateQueries({ queryKey: t.chave });
+  };
 
   const alternar = (ids: string[], marcar: boolean) => setSel((s) => { const n = new Set(s); for (const id of ids) { if (marcar) n.add(id); else n.delete(id); } return n; });
   const abrir = (i: Item) => { try { sessionStorage.setItem(i.pagina.chave, "alertas"); } catch { /* ignora */ } navigate(i.pagina.rota); };
@@ -156,23 +284,129 @@ export default function MeusAlertas() {
 
   const totalBRL = totais.get("BRL") ?? 0;
   return (
-    <div className="min-h-screen overflow-x-clip bg-background pb-40">
+    <div className="min-h-screen overflow-x-clip bg-background pb-24">
       {header}
       <main className="mx-auto max-w-3xl space-y-4 px-3 sm:px-4">
         <div className="pt-1">
-          <HeroSecao cor="meus" Icone={Bell} titulo="Meus alertas" subtitulo="Passagens, hotéis e cruzeiros juntos. Marque os alertas da viagem e veja quanto ela custaria hoje." numeros={[
-            { valor: itens.length, rotulo: "alertas (3 sites)" },
-            { valor: itens.filter((i) => i.ativo).length, rotulo: "ativos" },
+          <HeroSecao cor="meus" Icone={Bell} titulo="Meus alertas" subtitulo="Planeje a viagem: escolha passagem, hotel e cruzeiro e veja quanto vai gastar e quantos dias ela dura." numeros={[
+            { valor: nomesViagens.length, rotulo: nomesViagens.length === 1 ? "viagem" : "viagens" },
+            { valor: itens.filter((i) => i.ativo).length, rotulo: "alertas ativos" },
             { valor: marcados.length ? dinheiro(totalBRL) : "—", rotulo: "total marcado" },
           ]} />
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card/60 p-3 text-sm">
-          <label className="flex items-center gap-2"><input type="checkbox" className="h-4 w-4" checked={soAtivos} onChange={(e) => setSoAtivos(e.target.checked)} />Só alertas ativos</label>
-          <div className="flex gap-2">
-            <Button size="sm" variant="outline" onClick={() => alternar(visiveis.map((i) => i.id), true)}>Marcar todos</Button>
-            <Button size="sm" variant="outline" disabled={!sel.size} onClick={() => setSel(new Set())}>Limpar</Button>
+        {/* ---------- Planejador: quanto gasta e quanto tempo ---------- */}
+        <section className="space-y-3 rounded-2xl border-2 border-emerald-200 bg-gradient-to-br from-emerald-50 to-cyan-50 p-3 shadow-sm" aria-labelledby="planeje">
+          <h2 id="planeje" className="flex items-center gap-2 text-lg font-bold text-emerald-900"><Wallet className="h-5 w-5" aria-hidden />Planeje sua viagem</h2>
+          {nomesViagens.length > 0 && (
+            <div className="space-y-1">
+              <p className="text-xs text-emerald-900">Toque numa viagem para marcar tudo dela:</p>
+              <div className="flex flex-wrap gap-2">
+                {nomesViagens.map((n) => {
+                  const ids = itens.filter((i) => i.viagem === n && (!soAtivos || i.ativo)).map((i) => i.id);
+                  const ativa = ids.length > 0 && ids.every((id) => sel.has(id)) && sel.size === ids.length;
+                  return (
+                    <button key={n} type="button" aria-pressed={ativa} onClick={() => setSel(new Set(ids))}
+                      className={`rounded-full border-2 px-3 py-1 text-sm font-semibold ${ativa ? "border-emerald-600 bg-emerald-600 text-white" : "border-emerald-300 bg-white text-emerald-900"}`}>
+                      {n} <span className="text-xs font-normal opacity-80">({ids.length})</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+          {!marcados.length ? (
+            <p className="rounded-xl bg-white/70 p-3 text-sm text-emerald-900">
+              {nomesViagens.length ? "Escolha uma viagem acima ou marque os alertas na lista abaixo." : "Marque os alertas na lista abaixo (passagem, hotel, cruzeiro) para ver o total e os dias. Dica: dê o mesmo nome de viagem aos alertas para marcar tudo de uma vez."}
+            </p>
+          ) : (
+            <>
+              <div className="grid grid-cols-3 gap-2 text-center">
+                <div className="rounded-xl bg-white p-2 shadow-sm"><p className="text-lg font-bold text-emerald-700">{dinheiro(totalBRL)}</p><p className="text-[11px] text-muted-foreground">total estimado</p></div>
+                <div className="rounded-xl bg-white p-2 shadow-sm"><p className="text-lg font-bold text-violet-700">{diasViagem != null ? `${diasViagem} dia${diasViagem > 1 ? "s" : ""}` : "—"}</p><p className="text-[11px] text-muted-foreground">{diasViagem != null && diasViagem > 1 ? `${diasViagem - 1} noite${diasViagem > 2 ? "s" : ""}` : "duração"}{aproximado && diasViagem != null ? " · aprox." : ""}</p></div>
+                <div className="rounded-xl bg-white p-2 shadow-sm"><p className="text-lg font-bold text-sky-700">{diasViagem && totalBRL ? dinheiro(totalBRL / diasViagem) : "—"}</p><p className="text-[11px] text-muted-foreground">por dia</p></div>
+              </div>
+              {totalBRL > 0 && (
+                <div className="space-y-1">
+                  <div className="flex h-3 overflow-hidden rounded-full bg-white" aria-hidden>
+                    {(["passagem", "hotel", "cruzeiro"] as Tipo[]).filter((t) => porTipo.get(t)).map((t) => (
+                      <div key={t} className={COR_TIPO[t].bola} style={{ width: `${(porTipo.get(t)! / totalBRL) * 100}%` }} />
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
+                    {(["passagem", "hotel", "cruzeiro"] as Tipo[]).filter((t) => porTipo.get(t)).map((t) => {
+                      const T = COR_TIPO[t];
+                      return <span key={t} className="inline-flex items-center gap-1"><span className={`h-2.5 w-2.5 rounded-full ${T.bola}`} />{PLURAL[t]}: <b>{dinheiro(porTipo.get(t)!)}</b> ({Math.round((porTipo.get(t)! / totalBRL) * 100)}%)</span>;
+                    })}
+                  </div>
+                </div>
+              )}
+              {/* Linha do tempo: o que acontece em cada data. */}
+              <ol className="space-y-1.5">
+                {[...marcados].sort((a, b) => (a.inicio ?? "9").localeCompare(b.inicio ?? "9")).map((i) => {
+                  const T = COR_TIPO[i.tipo];
+                  const c = custo(i);
+                  return (
+                    <li key={i.id} className="flex items-center gap-2 rounded-lg bg-white px-2 py-1.5 text-xs shadow-sm">
+                      <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-white ${T.bola}`}><T.Icone className="h-3.5 w-3.5" aria-hidden /></span>
+                      <span className="w-24 shrink-0 font-medium">{i.inicio ? `${fmtData(i.inicio).slice(0, 5)}${i.fim && i.fim !== i.inicio ? ` → ${fmtData(i.fim).slice(0, 5)}` : ""}` : "sem data"}</span>
+                      <span className="min-w-0 flex-1 truncate">{i.titulo}{i.duracao ? ` · ${i.duracao}` : ""}</span>
+                      <span className="shrink-0 font-semibold">{c != null ? dinheiro(c, i.moeda) : "—"}</span>
+                    </li>
+                  );
+                })}
+              </ol>
+              {[...totais.entries()].filter(([m]) => m !== "BRL").map(([m, v]) => <p key={m} className="text-xs text-amber-800">+ {dinheiro(v, m)} em outra moeda (fora do total em reais).</p>)}
+              {!!semPreco.length && <p className="text-xs text-amber-800">Ainda sem preço (fora da soma): {semPreco.map((i) => i.titulo).join(", ")}.</p>}
+              {aproximado && <p className="text-xs text-emerald-900">Período aproximado: há datas flexíveis ou alerta sem data.</p>}
+              <p className="text-[11px] text-muted-foreground">Passagem: preço por pessoa × pessoas · hotel: total da estadia · cruzeiro: estimado por pessoa × passageiros. Preços das últimas verificações; confirme o valor final na loja.</p>
+            </>
+          )}
+        </section>
+
+        <div className="space-y-3 rounded-2xl border bg-card p-3 text-sm shadow-sm">
+          <div className="grid grid-cols-3 gap-2" role="group" aria-label="Mostrar categorias">
+            {(["passagem", "hotel", "cruzeiro"] as Tipo[]).map((t) => {
+              const on = tipos.has(t);
+              const T = COR_TIPO[t];
+              return (
+                <button key={t} type="button" aria-pressed={on} onClick={() => setTipos((x) => { const n = new Set(x); if (on && n.size > 1) n.delete(t); else n.add(t); return n; })}
+                  className={`flex flex-col items-center gap-0.5 rounded-xl border-2 px-1 py-2 text-xs font-semibold transition-colors ${on ? T.chipOn : "border-dashed bg-background text-muted-foreground"}`}>
+                  <T.Icone className="h-5 w-5" aria-hidden />
+                  <span>{PLURAL[t]}</span>
+                  <span className={`rounded-full px-1.5 text-[10px] ${on ? "bg-white/25" : "bg-muted"}`}>{itens.filter((i) => i.tipo === t).length}</span>
+                </button>
+              );
+            })}
           </div>
+          <Button className="w-full bg-gradient-to-r from-emerald-600 to-cyan-700 text-white hover:opacity-90" onClick={sugerir} disabled={!visiveis.some((i) => i.preco != null)}>
+            <Lightbulb className="mr-1 h-4 w-4" aria-hidden />Sugerir a combinação mais barata
+          </Button>
+          <ChaveAgrupar modo={modo} onChange={setModo} rotuloDestino="Categoria" />
+          <details className="group rounded-lg bg-muted/50 px-3 py-2">
+            <summary className="flex cursor-pointer list-none items-center justify-between text-sm font-medium">
+              Mais filtros e ordem <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" aria-hidden />
+            </summary>
+            <div className="mt-2 space-y-2">
+              <Input aria-label="Filtrar pelo nome" className="h-9 bg-background" placeholder="Filtrar por nome, destino ou viagem" value={busca} onChange={(e) => setBusca(e.target.value)} />
+              <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-muted-foreground">Ordenar</span>
+                <Segmentado rotulo="Ordenar alertas" valor={ordem} onChange={(v) => setOrdem(v as typeof ordem)} opcoes={[{ id: "data", nome: "Data" }, { id: "menor", nome: "Menor preço" }, { id: "maior", nome: "Maior preço" }]} />
+              </div>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <label className="flex items-center gap-2"><input type="checkbox" className="h-4 w-4" checked={soAtivos} onChange={(e) => setSoAtivos(e.target.checked)} />Só ativos</label>
+                <label className="flex items-center gap-2"><input type="checkbox" className="h-4 w-4" checked={soComPreco} onChange={(e) => setSoComPreco(e.target.checked)} />Só com preço</label>
+              </div>
+            </div>
+          </details>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="outline" onClick={() => alternar(visiveis.map((i) => i.id), true)}><CheckSquare className="mr-1 h-4 w-4" aria-hidden />Marcar todos</Button>
+            <Button size="sm" variant="outline" disabled={!sel.size} onClick={() => setSel(new Set())}><Square className="mr-1 h-4 w-4" aria-hidden />Limpar</Button>
+            {modo !== "lista" && viagens.length > 1 && <>
+              <Button size="sm" variant="ghost" onClick={() => setFechados({})}>Abrir todos</Button>
+              <Button size="sm" variant="ghost" onClick={() => setFechados(Object.fromEntries(viagens.map((g) => [g.chave, true])))}>Fechar todos</Button>
+            </>}
+          </div>
+          <p className="text-[11px] text-muted-foreground">Toque num alerta para incluir no resumo. A sugestão marca, em cada viagem, a opção mais barata de cada categoria.</p>
         </div>
 
         {erro && <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm">Não foi possível carregar todos os alertas. Recarregue a página.</p>}
@@ -191,29 +425,43 @@ export default function MeusAlertas() {
         {viagens.map((g) => {
           const ids = g.itens.map((i) => i.id);
           const todos = ids.every((id) => sel.has(id));
+          const fechado = modo !== "lista" && !!fechados[g.chave];
+          const comPreco = g.itens.filter((i) => i.preco != null && i.moeda === "BRL");
+          const menor = comPreco.length ? Math.min(...comPreco.map((i) => i.preco!)) : null;
+          const rotuloGrupo = modo === "viagem" ? "viagem" : "grupo";
           return (
-            <section key={g.chave} className="space-y-2 rounded-xl border bg-card/40 p-3">
+            <section key={g.chave} className={`space-y-2 rounded-2xl border p-3 ${modo === "destino" && COR_TIPO[g.chave as Tipo] ? COR_TIPO[g.chave as Tipo].fundo : "bg-card/60"}`}>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="font-semibold">{g.nome} <span className="text-xs font-normal text-muted-foreground">· {g.itens.length} alerta(s)</span></h2>
+                <button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left" aria-expanded={!fechado} onClick={() => setFechados((f) => ({ ...f, [g.chave]: !fechado }))}>
+                  <ChevronDown className={`h-5 w-5 shrink-0 transition-transform ${fechado ? "-rotate-90" : ""}`} aria-hidden />
+                  <span className="min-w-0">
+                    <span className="block font-semibold">{g.nome} <span className="text-xs font-normal text-muted-foreground">· {g.itens.length} alerta(s)</span></span>
+                    {menor != null && <span className="block text-xs text-muted-foreground">a partir de {dinheiro(menor)}</span>}
+                  </span>
+                </button>
                 <Button size="sm" variant="outline" onClick={() => alternar(ids, !todos)}>
-                  {todos ? <><CheckSquare className="mr-1 h-4 w-4" aria-hidden />Desmarcar viagem</> : <><Square className="mr-1 h-4 w-4" aria-hidden />Marcar viagem</>}
+                  {todos ? <><CheckSquare className="mr-1 h-4 w-4" aria-hidden />Desmarcar {rotuloGrupo}</> : <><Square className="mr-1 h-4 w-4" aria-hidden />Marcar {rotuloGrupo}</>}
                 </Button>
               </div>
-              <ul className="space-y-2">
+              {!fechado && <ul className="space-y-2">
                 {g.itens.map((i) => {
                   const t = COR_TIPO[i.tipo];
                   const marcado = sel.has(i.id);
                   const c = custo(i);
                   return (
-                    <li key={i.id} className={`rounded-lg border-2 p-3 text-sm ${marcado ? "border-primary bg-primary/5" : "border-border bg-background"} ${i.ativo ? "" : "opacity-70"}`}>
-                      <div className="flex items-start gap-3">
-                        <input type="checkbox" aria-label={`Incluir ${i.titulo} no resumo`} className="mt-1 h-5 w-5 shrink-0" checked={marcado} onChange={(e) => alternar([i.id], e.target.checked)} />
+                    <li key={i.id} className={`rounded-xl border border-l-[6px] p-3 text-sm shadow-sm transition-colors ${t.borda} ${marcado ? "border-y-primary border-r-primary ring-2 ring-primary/40 " + t.fundo : "bg-background"} ${i.ativo ? "" : "opacity-70"}`}>
+                      {/* O cartão inteiro marca/desmarca (mais fácil no celular). */}
+                      <div className="flex cursor-pointer items-start gap-3" onClick={(e) => { if ((e.target as HTMLElement).closest("button, input, a")) return; alternar([i.id], !marcado); }}>
+                        <span className={`mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white shadow ${t.bola}`}><t.Icone className="h-5 w-5" aria-hidden /></span>
                         <div className="min-w-0 flex-1 space-y-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-semibold ${t.cls}`}><t.Icone className="h-3.5 w-3.5" aria-hidden />{t.nome}</span>
-                            {!i.ativo && <span className="rounded bg-muted px-1.5 text-[11px]">pausado / encerrado</span>}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-semibold ${t.cls}`}>{t.nome}</span>
+                            {!i.ativo && <span className="rounded bg-slate-200 px-1.5 text-[11px] font-semibold text-slate-700">{i.pausado ? "pausado" : "encerrado"}</span>}
+                            {i.noAlvo && <span className="rounded bg-green-600 px-1.5 text-[11px] font-semibold text-white">No alvo</span>}
+                            {maisBaratos.has(i.id) && <span className="inline-flex items-center gap-1 rounded bg-emerald-100 px-1.5 text-[11px] font-semibold text-emerald-900"><Tag className="h-3 w-3" aria-hidden />Mais barato{modo === "viagem" && i.viagem ? " da viagem" : ""}</span>}
                           </div>
                           <p className="font-semibold leading-tight">{i.titulo}</p>
+                          {i.duracao && <span className="inline-flex items-center gap-1 rounded-full bg-violet-100 px-2 py-0.5 text-[11px] font-semibold text-violet-900"><Clock className="h-3 w-3" aria-hidden />{i.duracao}{i.flex ? " · datas flexíveis" : ""}</span>}
                           <p className="text-xs text-muted-foreground">{i.detalhe}</p>
                           {i.porPessoa && marcado && (
                             <div className="flex items-center gap-2 pt-1 text-xs">
@@ -222,41 +470,56 @@ export default function MeusAlertas() {
                             </div>
                           )}
                         </div>
-                        <div className="shrink-0 text-right">
+                        <div className="flex shrink-0 flex-col items-end gap-1 text-right">
+                          <input type="checkbox" aria-label={`Incluir ${i.titulo} no resumo`} className="h-5 w-5 accent-primary" checked={marcado} onChange={(e) => alternar([i.id], e.target.checked)} />
                           {i.preco != null ? (
-                            <>
-                              <p className="text-base font-bold">{dinheiro(c ?? i.preco, i.moeda)}</p>
-                              <p className="text-[10px] text-muted-foreground">{i.porPessoa ? `${dinheiro(i.preco, i.moeda)} por pessoa` : i.base}</p>
-                            </>
-                          ) : <p className="text-xs text-muted-foreground">sem preço ainda</p>}
-                          <button type="button" className="mt-1 inline-flex items-center gap-1 text-xs text-blue-700 underline" onClick={() => abrir(i)}>Abrir <ExternalLink className="h-3 w-3" aria-hidden /></button>
+                            <span className={`rounded-lg px-2 py-1 text-white shadow-sm ${i.noAlvo ? "bg-green-600" : "bg-slate-700"}`}>
+                              <span className="block text-base font-bold leading-tight">{dinheiro(c ?? i.preco, i.moeda)}</span>
+                              <span className="block text-[10px] leading-tight opacity-90">{i.porPessoa ? `${dinheiro(i.preco, i.moeda)}/pessoa` : i.tipo === "hotel" ? "estadia" : "estimado"}</span>
+                            </span>
+                          ) : <span className="rounded-lg bg-muted px-2 py-1 text-[11px] text-muted-foreground">sem preço ainda</span>}
+                          <button type="button" className="inline-flex items-center gap-1 text-xs font-medium text-blue-700 underline" onClick={() => abrir(i)}>Abrir <ExternalLink className="h-3 w-3" aria-hidden /></button>
                         </div>
+                      </div>
+                      <div className="mt-2 flex gap-2 border-t pt-2">
+                        <Button type="button" size="sm" variant="outline" className="h-8 flex-1" disabled={ocupado === i.id} onClick={() => pausarOuReativar(i)}>
+                          {i.pausado ? <><Play className="mr-1 h-3.5 w-3.5" aria-hidden />Reativar</> : <><Pause className="mr-1 h-3.5 w-3.5" aria-hidden />Pausar</>}
+                        </Button>
+                        <Button type="button" size="sm" variant="outline" className="h-8 flex-1 text-destructive hover:text-destructive" disabled={ocupado === i.id} onClick={() => setConfirmar(i)}>
+                          <Trash2 className="mr-1 h-3.5 w-3.5" aria-hidden />Excluir
+                        </Button>
                       </div>
                     </li>
                   );
                 })}
-              </ul>
+              </ul>}
             </section>
           );
         })}
       </main>
 
       {marcados.length > 0 && (
-        <div className="fixed inset-x-0 bottom-0 z-30 border-t bg-background/95 shadow-[0_-4px_12px_rgba(0,0,0,0.08)] backdrop-blur">
-          <div className="mx-auto max-w-3xl space-y-1 px-3 py-3 sm:px-4">
-            <div className="flex items-center justify-between gap-2">
-              <p className="flex items-center gap-2 font-semibold"><Wallet className="h-5 w-5 shrink-0 text-primary" aria-hidden />Resumo · {marcados.length} {marcados.length === 1 ? "item" : "itens"}</p>
-              <p className="text-xl font-bold">{dinheiro(totalBRL)}</p>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              {(["passagem", "hotel", "cruzeiro"] as Tipo[]).filter((t) => porTipo.get(t)).map((t) => `${COR_TIPO[t].nome}: ${dinheiro(porTipo.get(t)!)}`).join(" · ")}
-              {[...totais.entries()].filter(([m]) => m !== "BRL").map(([m, v]) => ` · + ${dinheiro(v, m)} (outra moeda, fora do total)`).join("")}
-            </p>
-            {!!semPreco.length && <p className="text-xs text-amber-700">Sem preço ainda (fora da soma): {semPreco.map((i) => i.titulo).join(", ")}.</p>}
-            <p className="text-[10px] text-muted-foreground">Preços das últimas verificações; confirme o valor final na loja.</p>
-          </div>
+        <div className="fixed inset-x-0 bottom-0 z-30 bg-gradient-to-r from-emerald-600 to-cyan-700 text-white shadow-[0_-4px_16px_rgba(0,0,0,0.18)]">
+          <button type="button" className="mx-auto flex w-full max-w-3xl items-center justify-between gap-2 px-3 py-2.5 text-left sm:px-4" onClick={() => document.getElementById("planeje")?.scrollIntoView({ behavior: "smooth", block: "start" })}>
+            <span className="flex min-w-0 items-center gap-2 text-sm font-semibold"><Wallet className="h-5 w-5 shrink-0" aria-hidden />
+              <span className="truncate">{marcados.length} {marcados.length === 1 ? "item" : "itens"}{diasViagem != null ? ` · ${diasViagem} dia${diasViagem > 1 ? "s" : ""}` : ""}{aproximado && diasViagem != null ? " (aprox.)" : ""}</span>
+            </span>
+            <span className="rounded-lg bg-white/20 px-3 py-1 text-lg font-bold">{dinheiro(totalBRL)}</span>
+          </button>
         </div>
       )}
+      <AlertDialog open={!!confirmar} onOpenChange={(o) => !o && setConfirmar(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Excluir alerta?</AlertDialogTitle>
+            <AlertDialogDescription>{confirmar ? `${COR_TIPO[confirmar.tipo].nome}: ${confirmar.titulo}. O histórico de preços sai junto. Se quiser só parar os avisos, use "Pausar".` : ""}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction className="bg-destructive text-destructive-foreground hover:bg-destructive/90" onClick={() => { const i = confirmar; setConfirmar(null); if (i) void excluir(i); }}>Excluir</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       {dialogs}
     </div>
   );
