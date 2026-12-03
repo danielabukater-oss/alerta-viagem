@@ -6,7 +6,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
-import { BedDouble, Bell, CalendarDays, CheckSquare, ChevronDown, Clock, Pause, Play, Trash2, ExternalLink, Lightbulb, Plane, Ship, Square, Tag, Wallet } from "lucide-react";
+import { BedDouble, Bell, CalendarDays, CheckSquare, ChevronDown, Clock, FileDown, Pause, Play, Trash2, ExternalLink, Lightbulb, Plane, Ship, Square, Tag, Wallet } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import SiteHeader from "@/components/SiteHeader";
@@ -15,8 +15,11 @@ import ProfileDialog from "@/components/ProfileDialog";
 import HeroSecao from "@/components/HeroSecao";
 import CampoNumero from "@/components/CampoNumero";
 import { useFlightAlerts, destLabel, departOf } from "@/components/AlertsPanel";
+import { offerLinkInput } from "@/components/OfferCard";
+import { allLinks, flightNumberText } from "@/lib/flightLinks";
+import { exportarPdf } from "@/lib/exportarPdf";
 import { obsDoAlerta, useHotelAlerts } from "@/components/HotelAlertsPanel";
-import { ChaveAgrupar, Segmentado, encerrado, lerPreferencia, gravarPreferencia, type ModoAgrupar } from "@/components/PriceVisuals";
+import { ChaveAgrupar, encerrado, lerPreferencia, gravarPreferencia, type ModoAgrupar } from "@/components/PriceVisuals";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import type { Monitorado } from "@/lib/cruzeiros";
@@ -46,8 +49,15 @@ interface Item {
   data: string | null; // para ordenar
   pagina: { rota: string; chave: string };
   pausado: boolean; // pausado pela pessoa (dá para reativar)
+  ficha: [string, string][]; // todos os detalhes, para o PDF
+  links: { nome: string; url: string }[];
 }
 
+const dataHora = (s: string | null | undefined) => (s ? new Date(s).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "—");
+const horaVoo = (s: string | null | undefined) => (s ? (s.length > 10 ? new Date(s).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : fmtData(s)) : "—");
+const duracaoMin = (m: number | null | undefined) => (m ? `${Math.floor(m / 60)}h${String(m % 60).padStart(2, "0")}` : null);
+const paradasTxt = (n: number | null | undefined, lista?: { code: string; name?: string }[]) =>
+  n == null ? null : n === 0 ? "direto" : `${n} parada${n > 1 ? "s" : ""}${lista?.length ? ` (${lista.map((x) => x.name || x.code).join(", ")})` : ""}`;
 const somaDias = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 const difDias = (a: string, b: string) => Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 864e5);
 const fmtData = (d: string | null | undefined) => (d ? new Date(`${d.slice(0, 10)}T12:00:00`).toLocaleDateString("pt-BR") : "—");
@@ -61,6 +71,32 @@ const COR_TIPO: Record<Tipo, { nome: string; cls: string; Icone: typeof Plane; b
   cruzeiro: { nome: "Cruzeiro", cls: "bg-teal-100 text-teal-900", Icone: Ship, borda: "border-l-teal-500", fundo: "bg-teal-50/60", bola: "bg-gradient-to-br from-sky-500 to-teal-600", chipOn: "bg-teal-600 text-white border-teal-600" },
 };
 
+/** Linha fixa de botões de filtro (quebra linha no celular para tudo ficar visível). */
+function LinhaFiltro({ rotulo, opcoes, valor, onChange }: {
+  rotulo: string;
+  opcoes: { id: string; nome: string; Icone?: typeof Plane; ativo?: string; qtd?: number; tipos?: Tipo[] }[];
+  valor: string;
+  onChange: (v: string) => void;
+}) {
+  return (
+    <div className="flex items-start gap-2">
+      <span className="w-16 shrink-0 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{rotulo}</span>
+      <div className="flex min-w-0 flex-1 flex-wrap gap-1.5" role="group" aria-label={rotulo}>
+        {opcoes.map((o) => {
+          const on = valor === o.id;
+          return (
+            <button key={o.id} type="button" aria-pressed={on} onClick={() => onChange(o.id)}
+              className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-3 py-1 text-xs font-medium transition-colors ${on ? (o.ativo ?? "border-slate-800 bg-slate-800 text-white") : "bg-background text-foreground hover:bg-muted"}`}>
+              {o.Icone && <o.Icone className="h-3.5 w-3.5" aria-hidden />}{o.nome}
+              {o.tipos?.map((t) => { const T = COR_TIPO[t]; return <T.Icone key={t} className="h-3 w-3 opacity-80" aria-label={T.nome} />; })}{o.qtd != null && <span className={`rounded-full px-1.5 text-[10px] ${on ? "bg-white/25" : "bg-muted"}`}>{o.qtd}</span>}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export default function MeusAlertas() {
   const { user, loading } = useAuth();
   const navigate = useNavigate();
@@ -68,14 +104,15 @@ export default function MeusAlertas() {
   const [profileOpen, setProfileOpen] = useState(false);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [pessoasPassagem, setPessoasPassagem] = useState<Record<string, number>>({});
-  const [soAtivos, setSoAtivosState] = useState(() => lerPreferencia("meus-alertas-so-ativos", "sim") === "sim");
-  const setSoAtivos = (v: boolean) => { setSoAtivosState(v); gravarPreferencia("meus-alertas-so-ativos", v ? "sim" : "nao"); };
+  // Filtros fixos (linhas de botões), lembrados no navegador.
+
+  const [cat, setCatState] = useState<"todas" | Tipo>(() => lerPreferencia<"todas" | Tipo>("meus-alertas-categoria", "todas"));
+  const setCat = (v: typeof cat) => { setCatState(v); gravarPreferencia("meus-alertas-categoria", v); };
+  const [viagemF, setViagemF] = useState<string>("todas");
+  const soAtivos = false; // a central mostra ativos e pausados (para poder reativar)
   const [modo, setModoState] = useState<ModoAgrupar>(() => lerPreferencia("meus-alertas-agrupar", "viagem"));
   const setModo = (v: ModoAgrupar) => { setModoState(v); gravarPreferencia("meus-alertas-agrupar", v); };
-  const [ordem, setOrdem] = useState<"data" | "menor" | "maior">("data");
-  const [tipos, setTipos] = useState<Set<Tipo>>(new Set(["passagem", "hotel", "cruzeiro"]));
-  const [busca, setBusca] = useState("");
-  const [soComPreco, setSoComPreco] = useState(false);
+  const ordem = "data" as "data" | "menor" | "maior"; // ordem por data (os sites têm os outros filtros)
   const [fechados, setFechados] = useState<Record<string, boolean>>({});
 
   const voos = useFlightAlerts();
@@ -94,9 +131,15 @@ export default function MeusAlertas() {
   const saidasCruzeiro = useQuery({
     queryKey: ["cruise-sailings-alertas", idsSaidas.join(",")], enabled: idsSaidas.length > 0,
     queryFn: async () => {
-      const { data, error } = await db.from("cruise_sailings").select("id, embark_date, disembark_date, nights").in("id", idsSaidas);
+      const [{ data, error }, { data: pr }] = await Promise.all([
+        db.from("cruise_sailings").select("id, ship, line, embark_port, embark_date, disembark_port, disembark_date, nights, itinerary, official_url").in("id", idsSaidas),
+        db.from("cruise_prices").select("sailing_id, price, currency, basis, source, source_url, observed_at").in("sailing_id", idsSaidas).order("observed_at", { ascending: false }).limit(500),
+      ]);
       if (error) throw error;
-      return (data ?? []) as { id: string; embark_date: string; disembark_date: string | null; nights: number | null }[];
+      return {
+        saidas: (data ?? []) as { id: string; ship: string; line: string | null; embark_port: string | null; embark_date: string; disembark_port: string | null; disembark_date: string | null; nights: number | null; itinerary: string[] | null; official_url: string | null }[],
+        precos: (pr ?? []) as { sailing_id: string; price: number; currency: string; basis: string | null; source: string; source_url: string | null; observed_at: string }[],
+      };
     },
   });
 
@@ -104,7 +147,36 @@ export default function MeusAlertas() {
     const out: Item[] = [];
     for (const a of voos.data?.alerts ?? []) {
       const ida = departOf(a);
+      const precisaVolta = !!(a.search_mode === "flexible" ? a.trip_days : a.return_date);
+      const o = [...(a.last_offers ?? [])].filter((x) => !x.one_way_fallback && x.source !== "month_stats" && (!precisaVolta || !!x.return_at)).sort((x, y) => x.price - y.price)[0];
+      const lk = allLinks(o ? offerLinkInput(o, a.origin) : { origin: a.origin, destination: a.destination, depart_at: ida ?? null, return_at: a.return_date ?? null });
+      const fichaVoo: [string, string][] = [
+        ["Rota", `${a.origin} → ${destLabel(a)}${o?.city ? ` (${o.city})` : ""}`],
+        ["Tipo", precisaVolta ? "Ida e volta" : "Só ida"],
+        ["Datas monitoradas", a.search_mode === "flexible" ? `Ida entre ${fmtData(a.depart_from)} e ${fmtData(a.depart_to)}${a.trip_days ? ` · ${a.trip_days} dias` : ""}` : `${fmtData(a.departure_date)}${a.return_date ? ` → ${fmtData(a.return_date)}` : ""}`],
+        ...(o ? ([
+          ["Companhia", o.airline_name || o.airline || "não informada"],
+          ["Voo", flightNumberText(o.flight_number_label)],
+          ["Ida", `${horaVoo(o.out_depart ?? o.depart_at)}${o.out_arrive ? ` → chega ${horaVoo(o.out_arrive)}` : ""}${duracaoMin(o.out_duration_min) ? ` · ${duracaoMin(o.out_duration_min)}` : ""}${paradasTxt(o.out_transfers ?? o.transfers, o.stops_out) ? ` · ${paradasTxt(o.out_transfers ?? o.transfers, o.stops_out)}` : ""}`],
+          ...(o.return_at ? [["Volta", `${horaVoo(o.back_depart ?? o.return_at)}${o.back_arrive ? ` → chega ${horaVoo(o.back_arrive)}` : ""}${duracaoMin(o.back_duration_min) ? ` · ${duracaoMin(o.back_duration_min)}` : ""}${paradasTxt(o.back_transfers, o.stops_back) ? ` · ${paradasTxt(o.back_transfers, o.stops_back)}` : ""}`]] : []),
+          ["Preço por pessoa", dinheiro(o.price)],
+          ["Fonte do preço", o.source === "google_live" ? "Google Voos (ao vivo)" : o.source || "Travelpayouts"],
+        ] as [string, string][]) : [["Oferta", "ainda sem oferta encontrada"] as [string, string]]),
+        ["Bagagem / escalas pedidas", (() => {
+          const ex = a as unknown as { checked_baggage?: string | null; max_stops?: string | null };
+          const bag = ex.checked_baggage === "included" ? "bagagem despachada incluída" : ex.checked_baggage === "not-required" ? "sem bagagem despachada" : "qualquer bagagem";
+          const esc = ex.max_stops === "0" ? "só voos diretos" : ex.max_stops === "1" ? "até 1 escala" : ex.max_stops === "2" ? "até 2 escalas" : "qualquer nº de escalas";
+          return `${bag} · ${esc}`;
+        })()],
+        ["Preço-alvo", a.target_price != null ? `${dinheiro(Number(a.target_price))} por pessoa` : "—"],
+        ["Cotado em", dataHora(a.last_checked_at)],
+      ];
+      const linksVoo = [
+        { nome: "Google Voos", url: lk.google }, { nome: "Skyscanner", url: lk.skyscanner }, { nome: "Kayak", url: lk.kayak },
+        { nome: "Decolar", url: lk.decolar }, ...(lk.airline ? [{ nome: "Site da companhia", url: lk.airline }] : []),
+      ].filter((l): l is { nome: string; url: string } => !!l.url);
       out.push({
+        ficha: fichaVoo, links: linksVoo,
         id: `passagem:${a.id}`, tipo: "passagem", titulo: `${a.origin} → ${destLabel(a)}`,
         detalhe: a.search_mode === "flexible" ? `Ida entre ${fmtData(a.depart_from)} e ${fmtData(a.depart_to)}${a.trip_days ? ` · ${a.trip_days} dias` : ""}` : `${fmtData(a.departure_date)}${a.return_date ? ` → ${fmtData(a.return_date)}` : " · só ida"}`,
         viagem: a.trip_name ?? null, ativo: a.status === "active" && !encerrado(a.monitor_until), pausado: a.status !== "active",
@@ -127,7 +199,40 @@ export default function MeusAlertas() {
       const noites = a.check_in && a.check_out ? Math.max(1, Math.round((Date.parse(a.check_out) - Date.parse(a.check_in)) / 864e5)) : null;
       // Alvo por diária só dá para comparar com o total quando as datas são fixas (noites conhecidas).
       const alvoTotal = a.target_price == null ? null : a.target_type === "total" ? Number(a.target_price) : noites ? Number(a.target_price) * noites : null;
+      // Melhor oferta válida (última verificação ou Booking recente) com fonte, link e data.
+      type Of = { fonte: string; total: number; diaria: number | null; url: string | null; quando: string | null; ci: string; co: string };
+      const ofertasH: Of[] = [
+        ...((a.last_result?.ofertas ?? []) as { source: string; price_total: number | null; price_night: number | null; url: string | null; check_in: string; check_out: string }[])
+          .filter((o) => o.price_total != null && obsDoAlerta(a, o.check_in, o.check_out))
+          .map((o) => ({ fonte: o.source, total: Number(o.price_total), diaria: o.price_night, url: o.url, quando: a.last_checked_at, ci: o.check_in, co: o.check_out })),
+        ...hist.filter((h) => h.alert_id === a.id && h.price_total != null && Date.parse(h.checked_at) >= desde && obsDoAlerta(a, h.check_in, h.check_out))
+          .map((h) => ({ fonte: h.source || "Booking.com", total: Number(h.price_total), diaria: h.price_night ?? null, url: h.url ?? null, quando: h.checked_at, ci: h.check_in!, co: h.check_out! })),
+      ].sort((x, y) => x.total - y.total);
+      const mo = ofertasH[0];
+      const nMo = mo ? difDias(mo.ci, mo.co) : null;
+      const fichaHotel: [string, string][] = [
+        ["Hotel", a.hotels?.name ?? "—"],
+        ...(a.hotels?.city ? [["Cidade", a.hotels.city] as [string, string]] : []),
+        ...(a.hotels?.address ? [["Endereço", a.hotels.address] as [string, string]] : []),
+        ["Datas monitoradas", a.search_mode === "flexible" ? `Check-in entre ${fmtData(a.depart_from)} e ${fmtData(a.depart_to)} · ${a.nights_min}–${a.nights_max} noites` : `${fmtData(a.check_in)} → ${fmtData(a.check_out)}${noites ? ` · ${noites} noite${noites > 1 ? "s" : ""}` : ""}`],
+        ["Hóspedes", `${a.adults} adulto(s)${a.children_ages?.length ? ` + ${a.children_ages.length} criança(s) de ${a.children_ages.join(", ")} anos` : ""} · ${a.rooms} quarto(s)`],
+        ...(mo ? ([
+          ["Melhor oferta", `${fmtData(mo.ci)} → ${fmtData(mo.co)}${nMo ? ` · ${nMo} noite${nMo > 1 ? "s" : ""}` : ""}`],
+          ["Total da estadia", dinheiro(mo.total)],
+          ["Diária", dinheiro(mo.diaria ?? (nMo ? mo.total / nMo : mo.total))],
+          ["Fonte do preço", mo.fonte],
+          ["Cotado em", dataHora(mo.quando)],
+        ] as [string, string][]) : ([["Oferta", "ainda sem preço"], ["Última verificação", dataHora(a.last_checked_at)]] as [string, string][])),
+        ["Preço-alvo", a.target_price != null ? `${dinheiro(Number(a.target_price))} ${a.target_type === "total" ? "no total" : "por noite"}` : "—"],
+      ];
+      const linksHotel = [
+        ...(mo?.url ? [{ nome: `Oferta (${mo.fonte})`, url: mo.url }] : []),
+        ...(a.hotels?.booking_url ? [{ nome: "Booking.com", url: a.hotels.booking_url }] : []),
+        ...(a.hotels?.official_url ? [{ nome: "Site oficial", url: a.hotels.official_url }] : []),
+        ...(a.hotels?.tripadvisor_key ? [{ nome: "TripAdvisor", url: `https://www.tripadvisor.com.br/Hotel_Review-${a.hotels.tripadvisor_key}` }] : []),
+      ].filter((l, i, arr) => arr.findIndex((x) => x.url === l.url) === i);
       out.push({
+        ficha: fichaHotel, links: linksHotel,
         noAlvo: menor != null && alvoTotal != null && menor <= alvoTotal,
         ...(a.search_mode === "flexible"
           ? { inicio: a.depart_from ?? null, fim: a.depart_from ? somaDias(a.depart_from, a.nights_max ?? a.nights_min ?? 1) : null, flex: true, duracao: `${a.nights_min}–${a.nights_max} noites` }
@@ -139,11 +244,36 @@ export default function MeusAlertas() {
         alvo: a.target_price == null ? null : Number(a.target_price), data: a.check_in ?? a.depart_from ?? null, pagina: { rota: "/hoteis", chave: "hoteis-aba" },
       });
     }
-    const porSaida = new Map((saidasCruzeiro.data ?? []).map((x) => [x.id, x]));
+    const porSaida = new Map((saidasCruzeiro.data?.saidas ?? []).map((x) => [x.id, x]));
+    const precoPorSaida = new Map<string, NonNullable<typeof saidasCruzeiro.data>["precos"][number]>();
+    for (const x of saidasCruzeiro.data?.precos ?? []) if (!precoPorSaida.has(x.sailing_id)) precoPorSaida.set(x.sailing_id, x);
     for (const m of cruzeiros.data ?? []) {
       const saida = m.sailing_id ? porSaida.get(m.sailing_id) : undefined;
       const pax = m.adults + (m.children_ages?.length ?? 0);
+      const pc = m.sailing_id ? precoPorSaida.get(m.sailing_id) : undefined;
+      const fichaCruzeiro: [string, string][] = [
+        ...(saida ? ([
+          ["Navio", `${saida.ship}${saida.line ? ` · ${saida.line}` : ""}`],
+          ["Embarque", `${saida.embark_port ?? "—"} · ${fmtData(saida.embark_date)}`],
+          ["Desembarque", `${saida.disembark_port ?? "—"} · ${fmtData(saida.disembark_date)}`],
+          ...(saida.nights ? [["Noites", String(saida.nights)] as [string, string]] : []),
+          ...(saida.itinerary?.length ? [["Roteiro", saida.itinerary.join(" → ")] as [string, string]] : []),
+        ] as [string, string][]) : ([["Alerta", m.sailing_id ? "saída não encontrada no calendário" : "busca flexível (várias saídas)"]] as [string, string][])),
+        ["Passageiros", `${m.adults} adulto(s)${m.children_ages?.length ? ` + ${m.children_ages.length} criança(s) de ${m.children_ages.join(", ")} anos` : ""} · ${m.cabins} cabine(s) · cabine ${m.cabin_type}`],
+        ...(m.last_price != null ? ([
+          ["Preço por pessoa", `${dinheiro(Number(m.last_price), m.last_price_currency ?? m.currency ?? "BRL")}${pc?.basis ? ` (${pc.basis})` : ""}`],
+          ["Total estimado", `${dinheiro(Number(m.last_price) * pax, m.last_price_currency ?? m.currency ?? "BRL")} (por pessoa × ${pax})`],
+          ["Fonte do preço", pc?.source ?? "—"],
+          ["Cotado em", dataHora(pc?.observed_at ?? m.last_checked_at)],
+        ] as [string, string][]) : ([["Preço", "ainda sem preço confirmado"]] as [string, string][])),
+        ["Preço-alvo", m.target_price ? `${dinheiro(Number(m.target_price), m.currency)} por ${m.target_basis}` : "—"],
+      ];
+      const linksCruzeiro = [
+        ...(pc?.source_url ? [{ nome: `Preço (${pc.source})`, url: pc.source_url }] : []),
+        ...(saida?.official_url ? [{ nome: "Página oficial", url: saida.official_url }] : []),
+      ];
       out.push({
+        ficha: fichaCruzeiro, links: linksCruzeiro,
         id: `cruzeiro:${m.id}`, tipo: "cruzeiro", titulo: m.label,
         detalhe: `${m.adults} adulto(s)${m.children_ages?.length ? ` + ${m.children_ages.length} criança(s)` : ""} · ${m.cabins} cabine(s)`,
         viagem: m.trip_name ?? null, ativo: m.status !== "pausado" && !encerrado(m.monitor_until), pausado: m.status === "pausado",
@@ -155,11 +285,14 @@ export default function MeusAlertas() {
       });
     }
     return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- saidasCruzeiro só aparece como tipo; o dado usado é .data
   }, [voos.data, hoteis.data, cruzeiros.data, saidasCruzeiro.data]);
 
   const norm = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-  const visiveis = itens.filter((i) => (!soAtivos || i.ativo) && tipos.has(i.tipo) && (!soComPreco || i.preco != null)
-    && (!busca.trim() || norm(`${i.titulo} ${i.detalhe} ${i.viagem ?? ""}`).includes(norm(busca.trim()))));
+  const visiveis = itens.filter((i) =>
+    (cat === "todas" || i.tipo === cat)
+    && (viagemF === "todas" || (viagemF === "__sem" ? !i.viagem : i.viagem === viagemF))
+  );
 
   // Sugestão por preço: o mais barato (em reais) de cada categoria dentro de cada viagem.
   const maisBaratos = useMemo(() => {
@@ -221,6 +354,42 @@ export default function MeusAlertas() {
   }
   const semPreco = marcados.filter((i) => i.preco == null);
   const nomesViagens = [...new Set(itens.map((i) => i.viagem).filter(Boolean) as string[])].sort((a, b) => a.localeCompare(b, "pt-BR"));
+
+  // PDF com tudo o que está marcado: ficha de cada alerta (dados, cotação, links) + resumo de gasto e dias.
+  const [gerandoPdf, setGerandoPdf] = useState(false);
+  const exportar = () => {
+    if (!marcados.length) return;
+    setGerandoPdf(true);
+    try {
+      const ordenados = [...marcados].sort((a, b) => (a.inicio ?? "9").localeCompare(b.inicio ?? "9"));
+      const fichas = ordenados.map((i) => {
+        const c = custo(i);
+        const pessoas = pessoasPassagem[i.id] ?? 1;
+        const linhas: [string, string][] = [...i.ficha, ...(i.porPessoa && i.preco != null ? ([["Pessoas viajando", String(pessoas)], ["Total da passagem", dinheiro(i.preco * pessoas)]] as [string, string][]) : [])];
+        if (i.viagem) linhas.push(["Viagem", i.viagem]);
+        return { tipo: i.tipo, titulo: i.titulo, linhas, links: i.links, valor: c != null ? dinheiro(c, i.moeda) : "sem preço ainda" };
+      });
+      const viagensSel = [...new Set(marcados.map((i) => i.viagem ?? "Sem viagem"))];
+      exportarPdf(fichas, {
+        titulo: viagensSel.length === 1 ? viagensSel[0] : "Minha viagem",
+        total: dinheiro(totalBRL),
+        porCategoria: (["passagem", "hotel", "cruzeiro"] as Tipo[]).filter((t) => porTipo.get(t)).map((t) => [PLURAL[t], dinheiro(porTipo.get(t)!)] as [string, string]),
+        periodo: diasViagem != null ? `${fmtData(iniViagem)} a ${fmtData(fimViagem)} · ${diasViagem} dia${diasViagem > 1 ? "s" : ""}${diasViagem > 1 ? ` / ${diasViagem - 1} noite${diasViagem > 2 ? "s" : ""}` : ""}${aproximado ? " (aproximado)" : ""}` : null,
+        porDia: diasViagem && totalBRL ? dinheiro(totalBRL / diasViagem) : null,
+        avisos: [
+          ...(semPreco.length ? [`Sem preço ainda (fora da soma): ${semPreco.map((i) => i.titulo).join(", ")}.`] : []),
+          ...[...totais.entries()].filter(([m]) => m !== "BRL").map(([m, v]) => `Mais ${dinheiro(v, m)} em outra moeda (fora do total em reais).`),
+          ...(aproximado ? ["Período aproximado: há datas flexíveis ou itens sem data."] : []),
+          "Passagem: preço por pessoa × pessoas viajando. Hotel: total da estadia. Cruzeiro: estimado (preço por pessoa × passageiros).",
+        ],
+      });
+      toast.success("PDF gerado. Confira seus downloads.");
+    } catch {
+      toast.error("Não foi possível gerar o PDF. Tente de novo.");
+    } finally {
+      setGerandoPdf(false);
+    }
+  };
   // Tempo da viagem marcada: do 1º dia ao último entre os itens com data.
   const comData = marcados.filter((i) => i.inicio);
   const iniViagem = comData.length ? comData.map((i) => i.inicio!).sort()[0] : null;
@@ -360,44 +529,29 @@ export default function MeusAlertas() {
               {!!semPreco.length && <p className="text-xs text-amber-800">Ainda sem preço (fora da soma): {semPreco.map((i) => i.titulo).join(", ")}.</p>}
               {aproximado && <p className="text-xs text-emerald-900">Período aproximado: há datas flexíveis ou alerta sem data.</p>}
               <p className="text-[11px] text-muted-foreground">Passagem: preço por pessoa × pessoas · hotel: total da estadia · cruzeiro: estimado por pessoa × passageiros. Preços das últimas verificações; confirme o valor final na loja.</p>
+              <Button className="w-full bg-gradient-to-r from-emerald-600 to-cyan-700 text-white hover:opacity-90" disabled={gerandoPdf} onClick={exportar}>
+                <FileDown className="mr-1 h-4 w-4" aria-hidden />{gerandoPdf ? "Gerando PDF…" : `Exportar PDF (${marcados.length} ${marcados.length === 1 ? "item" : "itens"} + resumo)`}
+              </Button>
             </>
           )}
         </section>
 
         <div className="space-y-3 rounded-2xl border bg-card p-3 text-sm shadow-sm">
-          <div className="grid grid-cols-3 gap-2" role="group" aria-label="Mostrar categorias">
-            {(["passagem", "hotel", "cruzeiro"] as Tipo[]).map((t) => {
-              const on = tipos.has(t);
-              const T = COR_TIPO[t];
-              return (
-                <button key={t} type="button" aria-pressed={on} onClick={() => setTipos((x) => { const n = new Set(x); if (on && n.size > 1) n.delete(t); else n.add(t); return n; })}
-                  className={`flex flex-col items-center gap-0.5 rounded-xl border-2 px-1 py-2 text-xs font-semibold transition-colors ${on ? T.chipOn : "border-dashed bg-background text-muted-foreground"}`}>
-                  <T.Icone className="h-5 w-5" aria-hidden />
-                  <span>{PLURAL[t]}</span>
-                  <span className={`rounded-full px-1.5 text-[10px] ${on ? "bg-white/25" : "bg-muted"}`}>{itens.filter((i) => i.tipo === t).length}</span>
-                </button>
-              );
-            })}
-          </div>
+          <LinhaFiltro rotulo="Categoria" valor={cat} onChange={(v) => setCat(v as typeof cat)} opcoes={[
+            { id: "todas", nome: "Todas", qtd: itens.length },
+            ...(["passagem", "hotel", "cruzeiro"] as Tipo[]).map((t) => ({ id: t, nome: PLURAL[t], Icone: COR_TIPO[t].Icone, ativo: COR_TIPO[t].chipOn, qtd: itens.filter((i) => i.tipo === t).length })),
+          ]} />
+          {nomesViagens.length > 0 && (
+            <LinhaFiltro rotulo="Viagem" valor={viagemF} onChange={setViagemF} opcoes={[
+              { id: "todas", nome: "Todas" },
+              ...nomesViagens.map((n) => ({ id: n, nome: n, qtd: itens.filter((i) => i.viagem === n).length, tipos: [...new Set(itens.filter((i) => i.viagem === n).map((i) => i.tipo))] })),
+              { id: "__sem", nome: "Sem viagem", qtd: itens.filter((i) => !i.viagem).length },
+            ]} />
+          )}
+          <ChaveAgrupar modo={modo} onChange={setModo} rotuloDestino="Categoria" />
           <Button className="w-full bg-gradient-to-r from-emerald-600 to-cyan-700 text-white hover:opacity-90" onClick={sugerir} disabled={!visiveis.some((i) => i.preco != null)}>
             <Lightbulb className="mr-1 h-4 w-4" aria-hidden />Sugerir a combinação mais barata
           </Button>
-          <ChaveAgrupar modo={modo} onChange={setModo} rotuloDestino="Categoria" />
-          <details className="group rounded-lg bg-muted/50 px-3 py-2">
-            <summary className="flex cursor-pointer list-none items-center justify-between text-sm font-medium">
-              Mais filtros e ordem <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" aria-hidden />
-            </summary>
-            <div className="mt-2 space-y-2">
-              <Input aria-label="Filtrar pelo nome" className="h-9 bg-background" placeholder="Filtrar por nome, destino ou viagem" value={busca} onChange={(e) => setBusca(e.target.value)} />
-              <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-muted-foreground">Ordenar</span>
-                <Segmentado rotulo="Ordenar alertas" valor={ordem} onChange={(v) => setOrdem(v as typeof ordem)} opcoes={[{ id: "data", nome: "Data" }, { id: "menor", nome: "Menor preço" }, { id: "maior", nome: "Maior preço" }]} />
-              </div>
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                <label className="flex items-center gap-2"><input type="checkbox" className="h-4 w-4" checked={soAtivos} onChange={(e) => setSoAtivos(e.target.checked)} />Só ativos</label>
-                <label className="flex items-center gap-2"><input type="checkbox" className="h-4 w-4" checked={soComPreco} onChange={(e) => setSoComPreco(e.target.checked)} />Só com preço</label>
-              </div>
-            </div>
-          </details>
           <div className="flex flex-wrap gap-2">
             <Button size="sm" variant="outline" onClick={() => alternar(visiveis.map((i) => i.id), true)}><CheckSquare className="mr-1 h-4 w-4" aria-hidden />Marcar todos</Button>
             <Button size="sm" variant="outline" disabled={!sel.size} onClick={() => setSel(new Set())}><Square className="mr-1 h-4 w-4" aria-hidden />Limpar</Button>
@@ -405,6 +559,9 @@ export default function MeusAlertas() {
               <Button size="sm" variant="ghost" onClick={() => setFechados({})}>Abrir todos</Button>
               <Button size="sm" variant="ghost" onClick={() => setFechados(Object.fromEntries(viagens.map((g) => [g.chave, true])))}>Fechar todos</Button>
             </>}
+            {(cat !== "todas" || viagemF !== "todas") && (
+              <Button size="sm" variant="ghost" className="text-blue-700" onClick={() => { setCat("todas"); setViagemF("todas"); }}>Limpar filtros</Button>
+            )}
           </div>
           <p className="text-[11px] text-muted-foreground">Toque num alerta para incluir no resumo. A sugestão marca, em cada viagem, a opção mais barata de cada categoria.</p>
         </div>

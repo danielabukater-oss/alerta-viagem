@@ -36,7 +36,7 @@ export type HotelAlert = {
   notify_channel: string | null; frequency: "6h" | "12h" | "24h"; status: string; fail_count: number; last_error: string | null;
   last_checked_at: string | null; next_check_at: string | null; last_price: number | null; last_promo_text: string | null;
   last_result: { ofertas?: Oferta[]; erros?: { fonte: string; erro: string }[] } | null;
-  hotels: { id: string; name: string; city: string | null; official_url: string | null; official_status: string; tripadvisor_key?: string | null } | null;
+  hotels: { id: string; name: string; city: string | null; official_url: string | null; official_status: string; tripadvisor_key?: string | null; address?: string | null; booking_url?: string | null } | null;
   monitor_until?: string | null;
 };
 type Hist = { alert_id: string; price_total: number | null; price_night?: number | null; source?: string | null; url?: string | null; check_in?: string | null; check_out?: string | null; checked_at: string };
@@ -86,7 +86,7 @@ export function useHotelAlerts() {
     queryKey: ["hotel-alerts", user?.id],
     enabled: !!user,
     queryFn: async () => {
-      const { data: alerts, error } = await db.from("hotel_alerts").select("*, hotels(id, name, city, official_url, official_status, tripadvisor_key)").order("created_at", { ascending: true });
+      const { data: alerts, error } = await db.from("hotel_alerts").select("*, hotels(id, name, city, official_url, official_status, tripadvisor_key, address, booking_url)").order("created_at", { ascending: true });
       if (error) throw error;
       const ids = (alerts ?? []).map((a: HotelAlert) => a.id);
       let hist: Hist[] = [];
