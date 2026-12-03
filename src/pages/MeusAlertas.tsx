@@ -71,32 +71,6 @@ const COR_TIPO: Record<Tipo, { nome: string; cls: string; Icone: typeof Plane; b
   cruzeiro: { nome: "Cruzeiro", cls: "bg-teal-100 text-teal-900", Icone: Ship, borda: "border-l-teal-500", fundo: "bg-teal-50/60", bola: "bg-gradient-to-br from-sky-500 to-teal-600", chipOn: "bg-teal-600 text-white border-teal-600" },
 };
 
-/** Linha fixa de botões de filtro (quebra linha no celular para tudo ficar visível). */
-function LinhaFiltro({ rotulo, opcoes, valor, onChange }: {
-  rotulo: string;
-  opcoes: { id: string; nome: string; Icone?: typeof Plane; ativo?: string; qtd?: number; tipos?: Tipo[] }[];
-  valor: string;
-  onChange: (v: string) => void;
-}) {
-  return (
-    <div className="flex items-start gap-2">
-      <span className="w-16 shrink-0 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{rotulo}</span>
-      <div className="flex min-w-0 flex-1 flex-wrap gap-1.5" role="group" aria-label={rotulo}>
-        {opcoes.map((o) => {
-          const on = valor === o.id;
-          return (
-            <button key={o.id} type="button" aria-pressed={on} onClick={() => onChange(o.id)}
-              className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-3 py-1 text-xs font-medium transition-colors ${on ? (o.ativo ?? "border-slate-800 bg-slate-800 text-white") : "bg-background text-foreground hover:bg-muted"}`}>
-              {o.Icone && <o.Icone className="h-3.5 w-3.5" aria-hidden />}{o.nome}
-              {o.tipos?.map((t) => { const T = COR_TIPO[t]; return <T.Icone key={t} className="h-3 w-3 opacity-80" aria-label={T.nome} />; })}{o.qtd != null && <span className={`rounded-full px-1.5 text-[10px] ${on ? "bg-white/25" : "bg-muted"}`}>{o.qtd}</span>}
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
 export default function MeusAlertas() {
   const { user, loading } = useAuth();
   const navigate = useNavigate();
@@ -108,7 +82,6 @@ export default function MeusAlertas() {
 
   const [cat, setCatState] = useState<"todas" | Tipo>(() => lerPreferencia<"todas" | Tipo>("meus-alertas-categoria", "todas"));
   const setCat = (v: typeof cat) => { setCatState(v); gravarPreferencia("meus-alertas-categoria", v); };
-  const [viagemF, setViagemF] = useState<string>("todas");
   const soAtivos = false; // a central mostra ativos e pausados (para poder reativar)
   const [modo, setModoState] = useState<ModoAgrupar>(() => lerPreferencia("meus-alertas-agrupar", "viagem"));
   const setModo = (v: ModoAgrupar) => { setModoState(v); gravarPreferencia("meus-alertas-agrupar", v); };
@@ -284,6 +257,10 @@ export default function MeusAlertas() {
         duracao: saida?.nights ? `${saida.nights} noites` : m.sailing_id ? null : "datas flexíveis",
       });
     }
+    // "Jan 27" e "jan27" são a mesma viagem: junta pelo nome sem maiúsculas/espaços e mostra a 1ª grafia.
+    const grafia = new Map<string, string>();
+    for (const it of out) if (it.viagem) { const k = it.viagem.toLocaleLowerCase("pt-BR").replace(/\s+/g, ""); if (!grafia.has(k)) grafia.set(k, it.viagem); }
+    for (const it of out) if (it.viagem) it.viagem = grafia.get(it.viagem.toLocaleLowerCase("pt-BR").replace(/\s+/g, ""))!;
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- saidasCruzeiro só aparece como tipo; o dado usado é .data
   }, [voos.data, hoteis.data, cruzeiros.data, saidasCruzeiro.data]);
@@ -291,7 +268,6 @@ export default function MeusAlertas() {
   const norm = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   const visiveis = itens.filter((i) =>
     (cat === "todas" || i.tipo === cat)
-    && (viagemF === "todas" || (viagemF === "__sem" ? !i.viagem : i.viagem === viagemF))
   );
 
   // Sugestão por preço: o mais barato (em reais) de cada categoria dentro de cada viagem.
@@ -537,17 +513,21 @@ export default function MeusAlertas() {
         </section>
 
         <div className="space-y-3 rounded-2xl border bg-card p-3 text-sm shadow-sm">
-          <LinhaFiltro rotulo="Categoria" valor={cat} onChange={(v) => setCat(v as typeof cat)} opcoes={[
-            { id: "todas", nome: "Todas", qtd: itens.length },
-            ...(["passagem", "hotel", "cruzeiro"] as Tipo[]).map((t) => ({ id: t, nome: PLURAL[t], Icone: COR_TIPO[t].Icone, ativo: COR_TIPO[t].chipOn, qtd: itens.filter((i) => i.tipo === t).length })),
-          ]} />
-          {nomesViagens.length > 0 && (
-            <LinhaFiltro rotulo="Viagem" valor={viagemF} onChange={setViagemF} opcoes={[
-              { id: "todas", nome: "Todas" },
-              ...nomesViagens.map((n) => ({ id: n, nome: n, qtd: itens.filter((i) => i.viagem === n).length, tipos: [...new Set(itens.filter((i) => i.viagem === n).map((i) => i.tipo))] })),
-              { id: "__sem", nome: "Sem viagem", qtd: itens.filter((i) => !i.viagem).length },
-            ]} />
-          )}
+          <div className="grid grid-cols-3 gap-2" role="group" aria-label="Mostrar categoria">
+            {(["passagem", "hotel", "cruzeiro"] as Tipo[]).map((t) => {
+              const T = COR_TIPO[t];
+              const on = cat === "todas" || cat === t;
+              return (
+                <button key={t} type="button" aria-pressed={cat === t} onClick={() => setCat(cat === t ? "todas" : t)}
+                  className={`flex flex-col items-center gap-0.5 rounded-xl border-2 px-1 py-2 text-xs font-semibold transition-colors ${on ? T.chipOn : "border-dashed bg-background text-muted-foreground"}`}>
+                  <T.Icone className="h-5 w-5" aria-hidden />
+                  <span>{PLURAL[t]}</span>
+                  <span className={`rounded-full px-1.5 text-[10px] ${on ? "bg-white/25" : "bg-muted"}`}>{itens.filter((i) => i.tipo === t).length}</span>
+                </button>
+              );
+            })}
+          </div>
+          {cat !== "todas" && <p className="-mt-1 text-center text-[11px] text-muted-foreground">Mostrando só {PLURAL[cat].toLowerCase()}. Toque de novo para ver todas.</p>}
           <ChaveAgrupar modo={modo} onChange={setModo} rotuloDestino="Categoria" />
           <Button className="w-full bg-gradient-to-r from-emerald-600 to-cyan-700 text-white hover:opacity-90" onClick={sugerir} disabled={!visiveis.some((i) => i.preco != null)}>
             <Lightbulb className="mr-1 h-4 w-4" aria-hidden />Sugerir a combinação mais barata
@@ -559,9 +539,6 @@ export default function MeusAlertas() {
               <Button size="sm" variant="ghost" onClick={() => setFechados({})}>Abrir todos</Button>
               <Button size="sm" variant="ghost" onClick={() => setFechados(Object.fromEntries(viagens.map((g) => [g.chave, true])))}>Fechar todos</Button>
             </>}
-            {(cat !== "todas" || viagemF !== "todas") && (
-              <Button size="sm" variant="ghost" className="text-blue-700" onClick={() => { setCat("todas"); setViagemF("todas"); }}>Limpar filtros</Button>
-            )}
           </div>
           <p className="text-[11px] text-muted-foreground">Toque num alerta para incluir no resumo. A sugestão marca, em cada viagem, a opção mais barata de cada categoria.</p>
         </div>
