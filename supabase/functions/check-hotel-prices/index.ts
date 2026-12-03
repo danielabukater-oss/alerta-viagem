@@ -409,7 +409,17 @@ async function comBooking(admin: SupabaseClient, a: any, res: Awaited<ReturnType
     currency: h.currency ?? "BRL", url: h.url, promo_text: null, checked_at: h.checked_at, check_in: h.check_in, check_out: h.check_out,
     pensao: NAO_INFORMADO, estacionamento: NAO_INFORMADO, cancelamento: NAO_INFORMADO,
   } as Oferta));
-  return { ...res, ofertas: [...res.ofertas, ...extras] };
+  if (!extras.length) return res;
+  // Links de busca (Google Hotels, Booking, Trivago…) com as datas da oferta mais barata da Booking, não as da 1ª combinação.
+  const melhor = [...extras].sort((x, y) => (x.price_night ?? x.price_total!) - (y.price_night ?? y.price_total!))[0];
+  const hotel = a.hotels ?? {};
+  const pedido = { check_in: melhor.check_in, check_out: melhor.check_out, adults: a.adults, children_ages: a.children_ages || [], rooms: a.rooms } as Pedido;
+  const externos: Oferta[] = hotel.name ? linksExternos(hotel.name, hotel.city ?? null, pedido).map((l) => ({
+    source: `${l.source} — busca externa, preço não confirmado`, tipo: "busca_externa" as Tipo, price_total: null, price_night: null,
+    currency: "BRL", url: l.url, promo_text: null, checked_at: melhor.checked_at, check_in: melhor.check_in, check_out: melhor.check_out,
+    pensao: NAO_INFORMADO, estacionamento: NAO_INFORMADO, cancelamento: NAO_INFORMADO,
+  } as Oferta)) : [];
+  return { ...res, ofertas: [...res.ofertas.filter((o) => !(externos.length && o.tipo === "busca_externa")), ...extras, ...externos] };
 }
 
 async function gravarHistorico(admin: SupabaseClient, alertaId: string, res: Awaited<ReturnType<typeof buscar>>) {
