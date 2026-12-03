@@ -188,6 +188,9 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
     : [...new Set(alerts.map(lugar))].sort((x, y) => x.localeCompare(y, "pt-BR")).map((d) => ({ key: `__dest_${d}`, name: null, label: d, alerts: alerts.filter((a) => lugar(a) === d), nextDate: "" }))
   ).map((g) => ({ ...g, alerts: ordenar(g.alerts) }));
   const shown = modo !== "viagem" || filter === "all" ? viewGroups : viewGroups.filter((g) => g.key === filter);
+  // "Buscar todos agora": todos os alertas que estão na tela (sem filtro = todos), não só os de uma viagem.
+  const todosNaTela: Group = { key: "__buscar_todos", name: null, label: "Todos", nextDate: "",
+    alerts: [...new Map((shown.length ? shown : viewGroups).flatMap((g) => g.alerts).map((a) => [a.id, a])).values()] };
   const refresh = () => qc.invalidateQueries({ queryKey: ["hotel-alerts"] });
   const editPeriod = async (a: HotelAlert) => {
     const v = prompt("Monitorar até (AAAA-MM-DD). Depois dessa data o alerta é pausado automaticamente. Vazio = até o check-in.", a.monitor_until ?? "");
@@ -542,7 +545,7 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
           </button>
           <div className="flex flex-wrap gap-2">
             <Button size="sm" className="flex-1 min-w-[140px] sm:flex-none" onClick={() => searchGroup(g)} disabled={busyGroup !== null}>
-              {running ? <Loader2 className="w-4 h-4 mr-1 animate-spin" aria-hidden /> : <Search className="w-4 h-4 mr-1" aria-hidden />}Buscar agora
+              {running ? <Loader2 className="w-4 h-4 mr-1 animate-spin" aria-hidden /> : <Search className="w-4 h-4 mr-1" aria-hidden />}Buscar agora ({g.alerts.length})
             </Button>
             <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => pauseGroup(g)} disabled={!g.alerts.some((a) => a.status === "active")}><Pause className="w-4 h-4 mr-1" aria-hidden />Pausar todos</Button>
             <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => reactivateGroup(g)} disabled={!g.alerts.some((a) => a.status !== "active" && a.status !== "expired")}><Play className="w-4 h-4 mr-1" aria-hidden />Reativar todos</Button>
@@ -585,6 +588,13 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
             <Button key={o.k} size="sm" variant={filter === o.k ? "default" : "outline"} aria-pressed={filter === o.k} onClick={() => setFilter(o.k)} className="max-w-full truncate">{o.l}</Button>
           ))}
         </div>
+      )}
+
+      {todosNaTela.alerts.length > 1 && (
+        <Button className="w-full" onClick={() => searchGroup(todosNaTela)} disabled={busyGroup !== null}>
+          {busyGroup === todosNaTela.key ? <Loader2 className="w-4 h-4 mr-1 animate-spin" aria-hidden /> : <Search className="w-4 h-4 mr-1" aria-hidden />}
+          Buscar todos agora ({todosNaTela.alerts.length} alertas)
+        </Button>
       )}
 
       {isLoading ? (
