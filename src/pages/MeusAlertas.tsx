@@ -18,6 +18,7 @@ import { useFlightAlerts, destLabel, departOf } from "@/components/AlertsPanel";
 import { offerLinkInput } from "@/components/OfferCard";
 import { allLinks, flightNumberText } from "@/lib/flightLinks";
 import { exportarPdf } from "@/lib/exportarPdf";
+import { atingiuAlvoVoo, passageirosDe, rotuloAlvoVoo } from "@/lib/alvo";
 import { fmtDuplo, garantirCotacao, textoCotacao, useCambio } from "@/lib/cambio";
 import { obsDoAlerta, useHotelAlerts } from "@/components/HotelAlertsPanel";
 import { ChaveAgrupar, encerrado, lerPreferencia, gravarPreferencia, type ModoAgrupar } from "@/components/PriceVisuals";
@@ -151,7 +152,7 @@ export default function MeusAlertas() {
           const esc = ex.max_stops === "0" ? "só voos diretos" : ex.max_stops === "1" ? "até 1 escala" : ex.max_stops === "2" ? "até 2 escalas" : "qualquer nº de escalas";
           return `${bag} · ${esc}`;
         })()],
-        ["Preço-alvo", a.target_price != null ? `${dinheiro(Number(a.target_price))} por pessoa` : "—"],
+        ["Preço-alvo", rotuloAlvoVoo(a, (v) => dinheiro(v))],
         ["Cotado em", dataHora(a.last_checked_at)],
       ];
       const linksVoo = [
@@ -163,9 +164,9 @@ export default function MeusAlertas() {
         id: `passagem:${a.id}`, tipo: "passagem", titulo: `${a.origin} → ${destLabel(a)}`,
         detalhe: a.search_mode === "flexible" ? `Ida entre ${fmtData(a.depart_from)} e ${fmtData(a.depart_to)}${a.trip_days ? ` · ${a.trip_days} dias` : ""}` : `${fmtData(a.departure_date)}${a.return_date ? ` → ${fmtData(a.return_date)}` : " · só ida"}`,
         viagem: a.trip_name ?? null, ativo: a.status === "active" && !encerrado(a.monitor_until), pausado: a.status !== "active",
-        preco: a.last_price == null ? null : Number(a.last_price), moeda: "BRL", base: "por pessoa", porPessoa: true, pessoas: 1,
+        preco: a.last_price == null ? null : Number(a.last_price), moeda: "BRL", base: "por pessoa", porPessoa: true, pessoas: passageirosDe(a),
         alvo: a.target_price == null ? null : Number(a.target_price), data: ida ?? null, pagina: { rota: "/", chave: "passagens-aba" },
-        noAlvo: a.last_price != null && a.target_price != null && Number(a.last_price) <= Number(a.target_price),
+        noAlvo: atingiuAlvoVoo(a, a.last_price),
         ...(a.search_mode === "flexible"
           ? { inicio: a.depart_from ?? null, fim: a.depart_from && a.trip_days ? somaDias(a.depart_from, a.trip_days) : a.depart_from ?? null, flex: true, duracao: a.trip_days ? `${a.trip_days} dias` : "só ida" }
           : { inicio: a.departure_date ?? null, fim: a.return_date ?? a.departure_date ?? null, flex: false, duracao: a.return_date && a.departure_date ? `${difDias(a.departure_date, a.return_date) + 1} dias` : "só ida" }),
@@ -345,7 +346,7 @@ export default function MeusAlertas() {
 
   // Resumo do que está marcado: soma por moeda; itens sem preço ficam listados à parte.
   const marcados = visiveis.filter((i) => sel.has(i.id));
-  const custo = (i: Item) => (i.preco == null ? null : i.porPessoa ? i.preco * (pessoasPassagem[i.id] ?? 1) : i.preco);
+  const custo = (i: Item) => (i.preco == null ? null : i.porPessoa ? i.preco * (pessoasPassagem[i.id] ?? i.pessoas) : i.preco);
   // Soma em reais: dólar/euro entram convertidos pela PTAX; sem cotação, ficam à parte ("totais" = fora da soma).
   const totais = new Map<string, number>();
   const porTipo = new Map<Tipo, number>();
@@ -373,7 +374,7 @@ export default function MeusAlertas() {
       const ordenados = [...marcados].sort((a, b) => (a.inicio ?? "9").localeCompare(b.inicio ?? "9"));
       const fichas = ordenados.map((i) => {
         const c = custo(i);
-        const pessoas = pessoasPassagem[i.id] ?? 1;
+        const pessoas = pessoasPassagem[i.id] ?? i.pessoas;
         const linhas: [string, string][] = [...i.ficha, ...(i.porPessoa && i.preco != null ? ([["Pessoas viajando", String(pessoas)], ["Total da passagem", dinheiro(i.preco * pessoas)]] as [string, string][]) : [])];
         if (i.viagem) linhas.push(["Viagem", i.viagem]);
         return { tipo: i.tipo, titulo: i.titulo, linhas, links: i.links, valor: c != null ? dinheiro(c, i.moeda) : "sem preço ainda" };
@@ -653,7 +654,7 @@ export default function MeusAlertas() {
                           {i.porPessoa && marcado && (
                             <div className="flex items-center gap-2 pt-1 text-xs">
                               <span>Pessoas viajando:</span>
-                              <div className="w-28"><CampoNumero aria-label="Pessoas viajando" min={1} max={9} value={pessoasPassagem[i.id] ?? 1} onChange={(n) => setPessoasPassagem((p) => ({ ...p, [i.id]: n }))} /></div>
+                              <div className="w-28"><CampoNumero aria-label="Pessoas viajando" min={1} max={9} value={pessoasPassagem[i.id] ?? i.pessoas} onChange={(n) => setPessoasPassagem((p) => ({ ...p, [i.id]: n }))} /></div>
                             </div>
                           )}
                         </div>

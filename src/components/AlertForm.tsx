@@ -20,6 +20,7 @@ import { ToastAction } from "@/components/ui/toast";
 import { FolderPlus, ChevronDown } from "lucide-react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import AirlineMultiSelect from "@/components/AirlineMultiSelect";
+import CampoNumero from "@/components/CampoNumero";
 
 type Preview = { offers?: FlightOffer[]; top3?: FlightOffer[]; by_airline?: AirlinePrice[]; month_stats?: Array<{month: string; avg: number; min: number; samples: number}>; period_avg?: number | null; period_min?: number | null; samples?: number; best_price?: number | null; best_airline?: string | null; best_link?: string | null; best_flight_number?: string | null; best_google_flights_url?: string | null; best_skyscanner_url?: string | null; best_momondo_url?: string | null; serpapi_active?: boolean; error?: string };
 const AIRLINES = [ ["AD", "Azul"], ["LA", "LATAM"], ["G3", "GOL"], ["TP", "TAP"], ["AA", "American"], ["DL", "Delta"], ["UA", "United"], ["AF", "Air France"], ["KL", "KLM"], ["IB", "Iberia"], ["UX", "Air Europa"], ["LH", "Lufthansa"], ["BA", "British"], ["CM", "Copa"], ["AV", "Avianca"], ["EK", "Emirates"], ["QR", "Qatar"], ["TK", "Turkish"] ];
@@ -29,7 +30,7 @@ export { normalizePhone } from "@/lib/phone";
 const empty = (email = "", channel = "email") => ({
   origin: "", originText: "", destInput: "", destRegion: "", destCode: "", searchMode: "exact",
   departureDate: "", returnDate: "", departFrom: "", departTo: "", month: "",
-  tripDays: "", tripFlex: "1", targetPrice: "",
+  tripDays: "", tripFlex: "1", targetPrice: "", targetType: "pessoa", passengers: 1,
   email, frequency: "6h", maxStops: "any", checkedBaggage: "any", notifyChannel: channel, monitorUntil: "",
 });
 
@@ -73,7 +74,7 @@ const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => vo
     if (profile?.notify_channel) setF((p) => ({ ...p, notifyChannel: profile.notify_channel }));
   }, [profile?.notify_channel]);
 
-  const set = (field: string, value: string) => setF((prev) => ({ ...prev, [field]: value }));
+  const set = (field: string, value: string | number) => setF((prev) => ({ ...prev, [field]: value }));
   const fail = (description: string) => toast({ title: "Verifique o formulário", description, variant: "destructive" });
 
   const pickMonth = (m: string) => {
@@ -153,6 +154,7 @@ const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => vo
     const price = lerReais(f.targetPrice) ?? 0;
     if (!(price > 0)) return fail("Informe o preço-alvo em reais. Ex.: 1500 ou 1.500");
     if (price < 50) return fail("Preço-alvo muito baixo. Confira: \"1.500\" são mil e quinhentos reais.");
+    const pax = Math.max(1, Math.min(9, Number(f.passengers) || 1));
     if (f.monitorUntil && (!dataValida(f.monitorUntil) || f.monitorUntil < hojeSP())) return fail("\"Monitorar até\" precisa ser uma data válida a partir de hoje.");
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.trim())) return fail("Informe um e-mail válido.");
     if (needsWa && !hasWa) return fail("Configure o WhatsApp no seu perfil para receber por WhatsApp.");
@@ -160,13 +162,21 @@ const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => vo
     if (tripSel === "__new" && (trip.length < 1 || trip.length > 60)) return fail("O nome da viagem deve ter de 1 a 60 caracteres.");
 
     setSaving(true);
-    const { data: created, error } = await supabase.from("flight_alerts").insert({
+    const linha = {
       user_id: user.id, user_email: f.email.trim(), origin: f.origin, destination: dest,
       destination_type: isRegion ? "region" : "airport",
       target_price: price, frequency: f.frequency, max_stops: f.maxStops, checked_baggage: f.checkedBaggage,
       status: "active", notify_channel: f.notifyChannel, trip_name: trip || null, ...extra,
       ...(f.monitorUntil ? { monitor_until: f.monitorUntil } : {}),
-    } as never).select("id").single();
+      // Alvo unitário (por pessoa) ou total (todos os passageiros), como em Hotéis.
+      target_type: f.targetType, passengers: pax,
+    };
+    let { data: created, error } = await supabase.from("flight_alerts").insert(linha as never).select("id").single();
+    // Banco ainda sem as colunas novas: alvo por pessoa e 1 passageiro salva igual (nada se perde).
+    if (error && /target_type|passengers|schema cache/i.test(error.message) && f.targetType === "pessoa" && pax === 1) {
+      const { target_type: _t, passengers: _p, ...semNovas } = linha;
+      ({ data: created, error } = await supabase.from("flight_alerts").insert(semNovas as never).select("id").single());
+    }
     setSaving(false);
 
     if (error) {
@@ -328,8 +338,22 @@ const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => vo
           <div className="grid sm:grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label htmlFor="targetPrice" className="flex items-center gap-2"><DollarSign className="w-4 h-4 text-accent" aria-hidden />Preço-Alvo (R$)</Label>
-              <Input id="targetPrice" inputMode="decimal" placeholder="Ex: 1500" value={f.targetPrice}
+              <Input id="targetPrice" inputMode="decimal" placeholder={f.targetType === "total" ? "Ex: 6000" : "Ex: 1500"} value={f.targetPrice}
                 onChange={(e) => set("targetPrice", limparReais(e.target.value))} />
+              <div className="grid grid-cols-2 gap-2">
+                <div className="space-y-1">
+                  <Label htmlFor="targetType" className="text-xs">Valor do alvo</Label>
+                  <Select value={f.targetType} onValueChange={(v) => set("targetType", v)}>
+                    <SelectTrigger id="targetType"><SelectValue /></SelectTrigger>
+                    <SelectContent><SelectItem value="pessoa">Por pessoa</SelectItem><SelectItem value="total">Total (todos)</SelectItem></SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs">Passageiros</Label>
+                  <CampoNumero aria-label="Passageiros" min={1} max={9} value={f.passengers} onChange={(n) => set("passengers", n)} />
+                </div>
+              </div>
+              {f.targetType === "total" && <p className="text-xs text-muted-foreground">Avisamos quando o preço por pessoa × {f.passengers} passageiro(s) ficar no alvo ou abaixo.</p>}
             </div>
             <div className="space-y-2">
               <Label htmlFor="email" className="flex items-center gap-2"><Mail className="w-4 h-4 text-primary" aria-hidden />E-mail para Alertas</Label>

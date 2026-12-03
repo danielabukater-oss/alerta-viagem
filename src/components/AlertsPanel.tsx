@@ -17,6 +17,7 @@ import { useToast } from "@/hooks/use-toast";
 import { usePreferredEngine } from "@/hooks/usePreferredEngine";
 import OfferCard, { AirlineTable, EngineLinks, EngineSelect, NOTES, airlineText, offerLinkInput, resultLinkInput, type AirlinePrice, type FlightOffer, type SearchResult } from "@/components/OfferCard";
 import { brl, getPreferredLink } from "@/lib/flightLinks";
+import { alvoPorPessoaVoo, atingiuAlvoVoo, rotuloAlvoVoo, valorParaAlvoVoo } from "@/lib/alvo";
 import { salesMayNotBeOpen } from "@/lib/alertAvailability";
 import { ToastAction } from "@/components/ui/toast";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -27,7 +28,7 @@ type Offer = FlightOffer;
 type MonthStat = { month: string; avg: number; min: number; samples: number };
 type Alert = {
   id: string; origin: string; destination: string; departure_date: string | null; return_date: string | null;
-  target_price: number; last_price: number | null; last_checked_at: string | null; status: string; frequency: string; notify_channel: string;
+  target_price: number; target_type?: string | null; passengers?: number | null; last_price: number | null; last_checked_at: string | null; status: string; frequency: string; notify_channel: string;
   destination_type: string; search_mode: string; depart_from: string | null; depart_to: string | null; trip_days: number | null; trip_days_flex: number;
   last_offers: Offer[] | null; month_stats: MonthStat[] | null; trip_name: string | null; serpapi_status?: string | null;
   monitor_until?: string | null;
@@ -126,7 +127,8 @@ const AlertsPanel = () => {
   const activeCount = alerts.filter((a) => a.status === "active").length;
   const groups = groupAlerts(alerts);
   const tripNames = groups.filter((g) => g.name).map((g) => g.name as string).sort((a, b) => a.localeCompare(b, "pt-BR"));
-  const sitOf = (a: Alert) => situacaoPreco(a.last_price == null ? null : Number(a.last_price), Number(a.target_price), a.status !== "active" || encerrado(a.monitor_until));
+  // Alvo por pessoa ou total (preço por pessoa × passageiros), como em Hotéis.
+  const sitOf = (a: Alert) => situacaoPreco(valorParaAlvoVoo(a, a.last_price), Number(a.target_price), a.status !== "active" || encerrado(a.monitor_until));
   const ordenar = (lista: Alert[]) => ordem === "preco"
     ? [...lista].sort((x, y) => (x.last_price == null ? 1 : 0) - (y.last_price == null ? 1 : 0) || Number(x.last_price ?? 0) - Number(y.last_price ?? 0))
     : lista;
@@ -295,13 +297,13 @@ const AlertsPanel = () => {
   const renderAlert = (a: Alert) => {
     const series = (data?.hist ?? []).filter((h) => h.alert_id === a.id).map((h) => ({ price: Number(h.price), t: h.checked_at }));
     const st = statusInfo[a.status] ?? statusInfo.active;
-    const hit = a.last_price != null && Number(a.last_price) <= Number(a.target_price);
+    const hit = atingiuAlvoVoo(a, a.last_price);
     const offers = (a.last_offers ?? []).slice(0, 5);
     const best = cheapestOffer(a);
     const stats = a.month_stats ?? [];
     const isOpen = !!openOffers[a.id];
     const sit = sitOf(a);
-    const pct = pctAlvo(a.last_price == null ? null : Number(a.last_price), Number(a.target_price));
+    const pct = pctAlvo(valorParaAlvoVoo(a, a.last_price), Number(a.target_price));
     return (
       <Card key={a.id} className={`shadow-soft min-w-0 ${COR_SITUACAO[sit].cartao}`}>
         <CardHeader className="p-4 pb-3 sm:p-6 sm:pb-3">
@@ -336,7 +338,7 @@ const AlertsPanel = () => {
             <span className="font-normal text-muted-foreground"> · monitora até {a.monitor_until ? fmtDate(a.monitor_until) : "a data da viagem"}</span>
           </p>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-sm">
-            <div><p className="text-muted-foreground mb-1">Preço-alvo</p><p className="font-bold text-accent">{brl(a.target_price)}</p></div>
+            <div><p className="text-muted-foreground mb-1">Preço-alvo</p><p className="font-bold text-accent">{rotuloAlvoVoo(a, brl)}</p></div>
             <div>
               <p className="text-muted-foreground mb-1">Último preço</p>
               <p className="font-bold flex items-center gap-1">
@@ -361,7 +363,7 @@ const AlertsPanel = () => {
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart data={series}>
                   <YAxis hide domain={["auto", "auto"]} />
-                  <ReferenceLine y={Number(a.target_price)} stroke="hsl(var(--accent))" strokeDasharray="4 4" />
+                  <ReferenceLine y={alvoPorPessoaVoo(a) ?? Number(a.target_price)} stroke="hsl(var(--accent))" strokeDasharray="4 4" />
                   <Tooltip formatter={(v: number) => brl(v)} labelFormatter={(_, p) => p?.[0] ? new Date(p[0].payload.t).toLocaleString("pt-BR") : ""}
                     contentStyle={{ background: "hsl(var(--popover))", border: "1px solid hsl(var(--border))", borderRadius: 8 }} />
                   <Line type="monotone" dataKey="price" stroke="hsl(var(--primary))" strokeWidth={2} dot={false} />

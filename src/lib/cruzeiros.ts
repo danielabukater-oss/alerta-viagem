@@ -233,10 +233,10 @@ export function compararAlvo(preco: Preco | null, alvo: number | null, base: "pe
   const precoNaMoeda = converter(preco.price, preco.currency, moedaAlvo);
   if (precoNaMoeda == null) return { comparavel: false as const, motivo: `preço em ${preco.currency}, alvo em ${moedaAlvo}` };
   const extra = preco.currency !== moedaAlvo ? { convertido: true as const } : {};
-  // Por cabine: pessoas por cabine (arredondado para cima). Estimativas nunca contam como "atingido" automático.
+  // Por cabine: pessoas por cabine (arredondado para cima); total: todos os passageiros. Qualquer base pode atingir o alvo.
   const valor = base === "pessoa" ? precoNaMoeda : base === "cabine" ? precoNaMoeda * Math.max(1, Math.ceil(pax / cabines)) : precoNaMoeda * pax;
   const dif = valor - alvo;
-  return { comparavel: true as const, valor, estimado: base !== "pessoa", atingido: base === "pessoa" && dif <= 0, diferenca: dif, pct: (dif / alvo) * 100, ...extra };
+  return { comparavel: true as const, valor, estimado: base !== "pessoa", atingido: dif <= 0, diferenca: dif, pct: (dif / alvo) * 100, ...extra };
 }
 
 // ---------------- Links de busca ----------------
@@ -511,8 +511,8 @@ export function situacaoAlerta(preco: Preco | null, alvo: number | null, base: "
   if (!alvo) return "sem_alvo";
   const c = compararAlvo(preco, alvo, base, moeda, pax, cabines);
   if (!c || !c.comparavel) return "nao_comparavel";
-  // Por cabine/total é estimativa (a fonte publica "por pessoa"): nunca conta como atingido.
-  if (c.diferenca <= 0) return c.estimado ? "perto" : "atingido";
+  // Por pessoa (unitário), por cabine ou total (todos): qualquer um que bater o alvo conta como atingido.
+  if (c.diferenca <= 0) return "atingido";
   return c.pct <= 10 ? "perto" : "acima";
 }
 export const COR_SITUACAO: Record<SituacaoAlerta, { cartao: string; texto: string; rotulo: string }> = {

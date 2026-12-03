@@ -77,11 +77,13 @@ test("histórico: último preço, mínimo, máximo e variação só na mesma moe
   assert.equal(resumoHistorico([], "a"), null);
 });
 
-test("alvo: por pessoa compara direto; total é estimado; moeda diferente não compara", () => {
+test("alvo: por pessoa compara direto; total = por pessoa × passageiros; moeda diferente não compara", () => {
   const p = preco({ price: 1000 });
   assert.deepEqual(compararAlvo(p, 1200, "pessoa", "BRL", 2, 1), { comparavel: true, valor: 1000, estimado: false, atingido: true, diferenca: -200, pct: (-200 / 1200) * 100 });
   const t = compararAlvo(p, 3000, "total", "BRL", 4, 2)!;
   assert.ok(t.comparavel && t.valor === 4000 && t.estimado && !t.atingido);
+  const t2 = compararAlvo(p, 4500, "total", "BRL", 4, 2)!;
+  assert.ok(t2.comparavel && t2.atingido);
   const u = compararAlvo(preco({ currency: "USD" }), 1000, "pessoa", "BRL", 2, 1)!;
   assert.equal(u.comparavel, false);
 });
@@ -135,9 +137,11 @@ test("revisão: região fora do Brasil pelo país; evitar escala olha o desembar
   assert.equal(lerValor("abc"), null);
 });
 
-test("revisão: estimativa por cabine/total nunca marca atingido automaticamente", () => {
+test("alvo por cabine ou total também atinge (como hotel: unitário ou total)", () => {
   const c = compararAlvo(preco({ price: 500 }), 3000, "cabine", "BRL", 4, 1)!;
-  assert.ok(c.comparavel && c.valor === 2000 && c.estimado && !c.atingido);
+  assert.ok(c.comparavel && c.valor === 2000 && c.estimado && c.atingido);
+  const t = compararAlvo(preco({ price: 500 }), 1500, "total", "BRL", 4, 1)!;
+  assert.ok(t.comparavel && t.valor === 2000 && !t.atingido);
 });
 
 test("destino flexível: várias regiões ao mesmo tempo (Brasil + Mediterrâneo)", () => {

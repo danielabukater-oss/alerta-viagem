@@ -12,6 +12,7 @@ import SiteHeader from "@/components/SiteHeader";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { useAuth } from "@/hooks/useAuth";
 import { fmtExibir, useCambio } from "@/lib/cambio";
+import { valorParaAlvoVoo } from "@/lib/alvo";
 
 const Index = () => {
   useCambio(); // re-desenha os preços ao trocar R$/US$ no topo
@@ -27,7 +28,7 @@ const Index = () => {
   };
   const { data } = useFlightAlerts();
   const alertas = data?.alerts ?? [];
-  const atingidos = alertas.filter((a) => situacaoPreco(a.last_price == null ? null : Number(a.last_price), Number(a.target_price), a.status !== "active") === "atingido").length;
+  const atingidos = alertas.filter((a) => situacaoPreco(valorParaAlvoVoo(a, a.last_price), Number(a.target_price), a.status !== "active") === "atingido").length;
   const ofertas = contarOfertas(alertas);
   const alertasAtivos = alertas.filter((a) => a.status === "active");
   const precosAtivos = alertasAtivos.map((a) => (a.last_price == null ? null : Number(a.last_price))).filter((v): v is number => v != null);

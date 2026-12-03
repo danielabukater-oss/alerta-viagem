@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { useFlightAlerts, cheapestOffer, destLabel, type FlightAlert } from "@/components/AlertsPanel";
 import { airlineText, offerLinkInput, type FlightOffer } from "@/components/OfferCard";
 import { brl, getPreferredLink } from "@/lib/flightLinks";
+import { atingiuAlvoVoo, rotuloAlvoVoo, valorParaAlvoVoo } from "@/lib/alvo";
 import { usePreferredEngine } from "@/hooks/usePreferredEngine";
 import { COR_SITUACAO, ChaveAgrupar, PrecoDestaque, encerrado, gravarPreferencia, lerPreferencia, pctAlvo, situacaoPreco, type ModoAgrupar } from "@/components/PriceVisuals";
 import { hojeSP } from "@/lib/datas";
@@ -35,7 +36,7 @@ export function melhoresOfertas(alertas: FlightAlert[]): ItemOferta[] {
 
 export function contarOfertas(alertas: FlightAlert[]) {
   const itens = melhoresOfertas(alertas);
-  return { total: itens.length, abaixoDoAlvo: itens.filter((i) => i.oferta.price <= Number(i.alerta.target_price)).length };
+  return { total: itens.length, abaixoDoAlvo: itens.filter((i) => atingiuAlvoVoo(i.alerta, i.oferta.price)).length };
 }
 
 export default function FlightBestOffers({ onCriarAlerta }: { onCriarAlerta: () => void }) {
@@ -45,7 +46,7 @@ export default function FlightBestOffers({ onCriarAlerta }: { onCriarAlerta: () 
   const setModo = (v: ModoAgrupar) => { setModoState(v); gravarPreferencia("passagens-ofertas-agrupar", v); };
   const filtros = useFiltrosOfertas();
   const todas = useMemo(() => melhoresOfertas(data?.alerts ?? []), [data]);
-  const sitF = (i: ItemOferta) => situacaoPreco(i.oferta.price, Number(i.alerta.target_price)) as string;
+  const sitF = (i: ItemOferta) => situacaoPreco(valorParaAlvoVoo(i.alerta, i.oferta.price), Number(i.alerta.target_price)) as string;
   const defFiltro = { viagem: (i: ItemOferta) => i.alerta.trip_name ?? null, destino: (i: ItemOferta) => destLabel(i.alerta), situacao: sitF };
   const linhas = linhasFiltro(todas, { ...defFiltro, rotuloSituacao: (k) => COR_SITUACAO[k as keyof typeof COR_SITUACAO]?.rotulo ?? k, rotuloDestino: "Destino" });
   const itens = aplicarFiltros(todas, filtros.sel, defFiltro);
@@ -62,7 +63,7 @@ export default function FlightBestOffers({ onCriarAlerta }: { onCriarAlerta: () 
     );
   }
 
-  const sit = (i: ItemOferta) => situacaoPreco(i.oferta.price, Number(i.alerta.target_price));
+  const sit = (i: ItemOferta) => situacaoPreco(valorParaAlvoVoo(i.alerta, i.oferta.price), Number(i.alerta.target_price));
   const grupos: { chave: string; titulo: string | null; itens: ItemOferta[] }[] =
     modo === "lista" ? [{ chave: "todos", titulo: null, itens }]
     : modo === "situacao" ? (["atingido", "perto", "acima"] as const).map((k) => ({ chave: k, titulo: COR_SITUACAO[k].rotulo, itens: itens.filter((i) => sit(i) === k) })).filter((g) => g.itens.length)
@@ -91,7 +92,7 @@ export default function FlightBestOffers({ onCriarAlerta }: { onCriarAlerta: () 
           <ul className="space-y-2">
             {g.itens.map((i, n) => {
               const s = sit(i);
-              const pct = pctAlvo(i.oferta.price, Number(i.alerta.target_price));
+              const pct = pctAlvo(valorParaAlvoVoo(i.alerta, i.oferta.price), Number(i.alerta.target_price));
               const link = getPreferredLink(offerLinkInput(i.oferta, i.alerta.origin), engine);
               const eMelhor = melhorPorAlerta.has(`${i.alerta.id}|${i.oferta.price}|${i.oferta.depart_at}`);
               return (
@@ -104,7 +105,7 @@ export default function FlightBestOffers({ onCriarAlerta }: { onCriarAlerta: () 
                     </div>
                     <PrecoDestaque valor={brl(i.oferta.price)} rotulo={eMelhor ? "melhor do alerta" : "preço"} situacao={s} />
                   </div>
-                  <p className={`text-xs font-medium ${COR_SITUACAO[s].texto}`}>{COR_SITUACAO[s].rotulo}{pct != null ? ` · ${pct > 0 ? "+" : ""}${pct}% do alvo de ${brl(Number(i.alerta.target_price))}` : ""}{i.alerta.trip_name ? ` · ${i.alerta.trip_name}` : ""}</p>
+                  <p className={`text-xs font-medium ${COR_SITUACAO[s].texto}`}>{COR_SITUACAO[s].rotulo}{pct != null ? ` · ${pct > 0 ? "+" : ""}${pct}% do alvo de ${rotuloAlvoVoo(i.alerta, brl)}` : ""}{i.alerta.trip_name ? ` · ${i.alerta.trip_name}` : ""}</p>
                   <a href={link.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground">
                     Ver no {link.label} <ExternalLink className="h-3.5 w-3.5" aria-hidden />
                   </a>

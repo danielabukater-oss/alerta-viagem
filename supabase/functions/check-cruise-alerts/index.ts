@@ -7,8 +7,8 @@
 //    sailing_id é a saída mais barata que o site achou para alertas de busca flexível.
 //  - POST {} (cron diário): todos os alertas ativos com saída conhecida (sailing_id ou best_sailing_id);
 //    também pausa alertas de saídas que já partiram.
-// Regras: nunca inventa preço (usa o último cruise_prices da saída, com fonte e data); só "por pessoa" conta
-// como atingido (cabine/total são estimativas, como no site); outra moeda é convertida pela PTAX do Banco Central.
+// Regras: nunca inventa preço (usa o último cruise_prices da saída, com fonte e data); alvo por pessoa, por cabine
+// ou total (preço por pessoa × passageiros); outra moeda é convertida pela PTAX do Banco Central.
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 
 const cors = {
@@ -77,9 +77,11 @@ async function avaliar(admin: SupabaseClient, a: any, sailingId: string | null):
   if (!p) return { status: "sem_preco" };
   const upd: Record<string, unknown> = { last_price: p.price, last_price_currency: p.currency, last_checked_at: new Date().toISOString(), best_sailing_id: a.sailing_id ? null : sid };
   if (!a.target_price) { await gravar(admin, a.id, upd); return { status: "sem_alvo" }; }
-  if (a.target_basis !== "pessoa") { await gravar(admin, a.id, upd); return { status: "acima" }; } // estimativa: não dispara
-  const precoNaMoeda = await converter(Number(p.price), p.currency, a.currency);
-  if (precoNaMoeda == null) { await gravar(admin, a.id, upd); return { status: "nao_comparavel" }; }
+  const porPessoa = await converter(Number(p.price), p.currency, a.currency);
+  if (porPessoa == null) { await gravar(admin, a.id, upd); return { status: "nao_comparavel" }; }
+  // Alvo por pessoa (unitário), por cabine (pessoas por cabine) ou total (todos os passageiros), como em Hotéis.
+  const pax = Math.max(1, Number(a.adults || 0) + (a.children_ages?.length ?? 0));
+  const precoNaMoeda = a.target_basis === "total" ? porPessoa * pax : a.target_basis === "cabine" ? porPessoa * Math.max(1, Math.ceil(pax / Math.max(1, Number(a.cabins) || 1))) : porPessoa;
   if (precoNaMoeda > Number(a.target_price)) { await gravar(admin, a.id, upd); return { status: "acima", preco: precoNaMoeda, moeda: a.currency }; }
   // Atingido: avisa (no máx. 1 vez por preço) e marca "atingido".
   // Já avisado por este preço (ou menor) e a pessoa reativou: não repete o aviso nem pausa de novo.
@@ -94,9 +96,10 @@ async function avisar(admin: SupabaseClient, a: any, s: any, p: any, precoNaMoed
   const { data: prof } = await admin.from("profiles").select("*").eq("user_id", a.user_id).maybeSingle();
   const ch = prof?.notify_channel ?? "email";
   const titulo = `Cruzeiro: ${s.ship} · ${s.embark_port} ${fmtD(s.embark_date)}`;
-  const porDia = s.nights ? ` (${fmt(precoNaMoeda / s.nights, a.currency)} por dia por pessoa, ${s.nights} noites)` : "";
-  const preco = `${fmt(precoNaMoeda, a.currency)} por pessoa${porDia}${p.currency !== a.currency ? ` · na fonte ${fmt(Number(p.price), p.currency)}` : ""}`;
-  const alvo = `${fmt(Number(a.target_price), a.currency)} por pessoa`;
+  const base = a.target_basis === "total" ? "no total (todos)" : a.target_basis === "cabine" ? "por cabine" : "por pessoa";
+  const porDia = s.nights && a.target_basis === "pessoa" ? ` (${fmt(precoNaMoeda / s.nights, a.currency)} por dia por pessoa, ${s.nights} noites)` : "";
+  const preco = `${fmt(precoNaMoeda, a.currency)} ${base}${porDia}${p.currency !== a.currency || a.target_basis !== "pessoa" ? ` · na fonte ${fmt(Number(p.price), p.currency)} por pessoa` : ""}`;
+  const alvo = `${fmt(Number(a.target_price), a.currency)} ${base}`;
   const link = p.source_url || s.official_url || s.source_url || `${SITE}/cruzeiros`;
   let enviado = false;
   if (ch === "email" || ch === "both") {

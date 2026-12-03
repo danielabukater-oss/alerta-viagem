@@ -534,7 +534,9 @@ async function processAlert(supabase: any, a: any, tp: string, opts: { notify: b
       destination: best.destination, depart_at: best.depart_at, return_at: best.return_at, link: best.primary_link,
     });
     const recently = a.last_notified_at && Date.now() - new Date(a.last_notified_at).getTime() < DAY;
-    if (opts.notify && best.source !== "month_stats" && best.price <= Number(a.target_price) && !recently) {
+    // Alvo por pessoa ou total (preço por pessoa × passageiros), como em Hotéis.
+    const valorAlvo = a.target_type === "total" ? best.price * Math.max(1, Number(a.passengers) || 1) : best.price;
+    if (opts.notify && best.source !== "month_stats" && valorAlvo <= Number(a.target_price) && !recently) {
       let prof: any = null;
       if (a.user_id) prof = (await supabase.from("profiles").select("*").eq("user_id", a.user_id).maybeSingle()).data;
       const ch = a.notify_channel ?? prof?.notify_channel ?? "email";
@@ -723,7 +725,7 @@ ${o.year_avg ? `<br><span style="color:#666;font-size:13px">Média do último an
   const html = `<!doctype html><html lang="pt-BR"><body style="font-family:Arial,sans-serif;background:#f4f6fb;padding:24px;color:#1a1d24">
 <div style="max-width:580px;margin:auto;background:#fff;border-radius:12px;padding:28px">
 <h1 style="font-size:22px;margin:0 0 8px">${esc(route)}: o preço caiu!</h1>
-<p style="font-size:16px;margin:0 0 16px">Tarifas dentro do seu alvo (${brl(a.target_price)}).${r.best_flight_number ? ` Melhor: ${esc(r.best_airline ?? "")} · ${esc(r.best_flight_number)}` : ""}</p>
+<p style="font-size:16px;margin:0 0 16px">Tarifas dentro do seu alvo (${brl(a.target_price)}${a.target_type === "total" ? ` no total, ${Math.max(1, Number(a.passengers) || 1)} pessoa(s)` : " por pessoa"}).${r.best_flight_number ? ` Melhor: ${esc(r.best_airline ?? "")} · ${esc(r.best_flight_number)}` : ""}</p>
 ${bestP ? `<p style="margin:0 0 20px"><a href="${esc(bestP.url)}" style="display:inline-block;background:#15803d;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:bold">Ver melhor preço no ${esc(bestP.label)}: ${brl(r.best_price!)}</a></p>` : ""}
 <h2 style="font-size:16px;margin:0">3 melhores opções</h2>
 <table style="width:100%;font-size:15px;border-collapse:collapse">${rows}</table>
@@ -749,7 +751,7 @@ async function sendWhatsApp(a: any, phone: string | null, key: string | null, r:
     const air = r.by_airline.slice(0, 6).map((b) => `${b.name} (${b.code ?? "—"}) · ${b.flight_number_label}: ${brl(b.price)}`).join("\n");
     const bo = bestOf(r);
     const bp = bo ? prefLink(bo, eng) : { label: "Google Voos", url: r.best_link };
-    const text = `Ver melhor preço no ${bp.label} ${brl(r.best_price!)}: ${bp.url}\n✈️ Alerta de Viagem: ${routeLabel(a)} a partir de ${brl(r.best_price!)} (seu alvo ${brl(a.target_price)})\n${lines}${air ? `\nMenor preço por companhia:\n${air}` : ""}\nNº do voo do 1º trecho; confirme no site da companhia.\n${SITE}`;
+    const text = `Ver melhor preço no ${bp.label} ${brl(r.best_price!)}: ${bp.url}\n✈️ Alerta de Viagem: ${routeLabel(a)} a partir de ${brl(r.best_price!)} (seu alvo ${brl(a.target_price)}${a.target_type === "total" ? ` no total, ${Math.max(1, Number(a.passengers) || 1)} pessoa(s)` : " por pessoa"})\n${lines}${air ? `\nMenor preço por companhia:\n${air}` : ""}\nNº do voo do 1º trecho; confirme no site da companhia.\n${SITE}`;
     const res = await fetch(`https://api.callmebot.com/whatsapp.php?phone=${encodeURIComponent(String(phone).replace(/^\+/, ""))}&text=${encodeURIComponent(text)}&apikey=${encodeURIComponent(key)}`);
     const body = await res.text();
     if (!res.ok || /error|invalid/i.test(body)) { console.error(`CallMeBot falhou ${a.id}: ${res.status} ${body.slice(0, 200)}`); return false; }

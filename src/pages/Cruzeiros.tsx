@@ -235,7 +235,7 @@ function DialogoAlerta({ pedido, viagens, pax, precoAtual, alvoSugerido, onFecha
             <div><Label htmlFor="a-alvo">Avisar abaixo de ({SIMBOLO[moeda]})</Label><Input id="a-alvo" inputMode="decimal" placeholder="opcional" value={alvo} onChange={(e) => setAlvo(e.target.value)} /></div>
             <div><Label htmlFor="a-base">Por</Label>
               <select id="a-base" className="h-10 w-full rounded-md border bg-background px-2" value={base} onChange={(e) => setBase(e.target.value as Monitorado["target_basis"])}>
-                <option value="pessoa">pessoa</option><option value="cabine">cabine</option><option value="total">total</option>
+                <option value="pessoa">pessoa (unitário)</option><option value="cabine">cabine</option><option value="total">total (todos)</option>
               </select></div>
           </div>
           <div><Label htmlFor="a-ate">Monitorar até</Label><Input id="a-ate" type="date" min={hojeSP()} value={ate} onChange={(e) => setAte(e.target.value)} />
@@ -678,7 +678,7 @@ function EditarAlertaCruzeiro({ m, viagens, onFechar, onSalvar }: {
             <div><Label htmlFor="e-alvo">Avisar abaixo de ({SIMBOLO[moeda] ?? moeda})</Label><Input id="e-alvo" inputMode="decimal" placeholder="opcional" value={alvo} onChange={(e) => setAlvo(e.target.value)} /></div>
             <div><Label htmlFor="e-base">Por</Label>
               <select id="e-base" className="h-10 w-full rounded-md border bg-background px-2" value={base} onChange={(e) => setBase(e.target.value as Monitorado["target_basis"])}>
-                <option value="pessoa">pessoa</option><option value="cabine">cabine</option><option value="total">total</option>
+                <option value="pessoa">pessoa (unitário)</option><option value="cabine">cabine</option><option value="total">total (todos)</option>
               </select></div>
           </div>
           <div className="grid grid-cols-2 gap-2">
