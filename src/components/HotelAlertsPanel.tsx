@@ -163,8 +163,8 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
   const tripNames = groups.filter((g) => g.name).map((g) => g.name as string).sort((a, b) => a.localeCompare(b, "pt-BR"));
   // Preço comparável ao alvo: diária (menor diária das ofertas/observações recentes) ou total.
   const noites = (a: HotelAlert) => (a.check_in && a.check_out ? Math.max(1, Math.round((Date.parse(a.check_out) - Date.parse(a.check_in)) / 864e5)) : null);
-  const precoComparavel = (a: HotelAlert): number | null => {
-    if (a.target_type === "total") return a.last_price == null ? null : Number(a.last_price);
+  // Menor diária (por noite) das ofertas/observações recentes: é o que a página mostra (gráfico, valores, grupo).
+  const menorDiaria = (a: HotelAlert): number | null => {
     const ofs = ((a.last_result?.ofertas ?? []) as Oferta[]).filter((o) => obsDoAlerta(a, o.check_in, o.check_out)).map((o) => o.price_night).filter((v): v is number => v != null);
     const desde = Date.now() - 3 * 864e5;
     const obs = (data?.hist ?? []).filter((h) => h.alert_id === a.id && h.price_night != null && Date.parse(h.checked_at) >= desde && obsDoAlerta(a, h.check_in, h.check_out)).map((h) => Number(h.price_night));
@@ -173,9 +173,11 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
     const n = noites(a);
     return a.last_price != null && n ? Number(a.last_price) / n : null;
   };
+  const precoComparavel = (a: HotelAlert): number | null =>
+    a.target_type === "total" ? (a.last_price == null ? null : Number(a.last_price)) : menorDiaria(a);
   const sitOf = (a: HotelAlert) => situacaoPreco(precoComparavel(a), a.target_price == null ? null : Number(a.target_price), a.status !== "active" || encerrado(a.monitor_until));
   const ordenar = (lista: HotelAlert[]) => ordem === "preco"
-    ? [...lista].sort((x, y) => (x.last_price == null ? 1 : 0) - (y.last_price == null ? 1 : 0) || Number(x.last_price ?? 0) - Number(y.last_price ?? 0))
+    ? [...lista].sort((x, y) => (menorDiaria(x) == null ? 1 : 0) - (menorDiaria(y) == null ? 1 : 0) || (menorDiaria(x) ?? 0) - (menorDiaria(y) ?? 0))
     : lista;
   const lugar = (a: HotelAlert) => a.hotels?.city || a.hotels?.name || "Sem cidade";
   const viewGroups: Group[] = (modo === "viagem" ? groups
@@ -210,8 +212,10 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
       const { data: r, error } = await supabase.functions.invoke("check-hotel-prices", { body: { alert_id: a.id } });
       if (error || r?.error) { fails++; continue; }
       const ofertas = (r?.ofertas ?? []) as Oferta[];
-      const m = ofertas.filter((o) => o.price_total != null).sort((x, y) => x.price_total! - y.price_total!)[0];
-      if (m && (!best || m.price_total! < best.price)) best = { price: m.price_total!, url: m.url, a, src: m.source };
+      // Compara pela diária (por noite): estadias de tamanhos diferentes ficam comparáveis.
+      const diaria = (o: Oferta) => o.price_night != null ? Number(o.price_night) : o.check_in && o.check_out ? o.price_total! / Math.max(1, Math.round((Date.parse(o.check_out) - Date.parse(o.check_in)) / 864e5)) : o.price_total!;
+      const m = ofertas.filter((o) => o.price_total != null).sort((x, y) => diaria(x) - diaria(y))[0];
+      if (m && (!best || diaria(m) < best.price)) best = { price: diaria(m), url: m.url, a, src: m.source };
       setOpenOffers((o) => ({ ...o, [a.id]: true }));
     }
     setBusyGroup(null);
@@ -219,7 +223,7 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
     const failTxt = fails ? ` · ${fails} sem resposta` : "";
     if (best) {
       const url = best.url;
-      t.update({ id: t.id, title: `Menor preço do grupo: ${brl(best.price)}`, description: `${best.a.hotels?.name ?? ""} · ${best.src} · ${total} alerta(s) atualizado(s)${failTxt}`,
+      t.update({ id: t.id, title: `Menor diária do grupo: ${brl(best.price)}/noite`, description: `${best.a.hotels?.name ?? ""} · ${best.src} · ${total} alerta(s) atualizado(s)${failTxt}`,
         action: url ? <ToastAction altText="Abrir oferta" onClick={() => window.open(url, "_blank", "noopener,noreferrer")}>Abrir</ToastAction> : undefined });
     } else {
       t.update({ id: t.id, title: fails === total ? "Não foi possível buscar agora" : "Sem preço numérico nas fontes",
@@ -386,7 +390,12 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
   };
 
   const renderAlert = (a: HotelAlert) => {
-    const series = (data?.hist ?? []).filter((h) => h.alert_id === a.id && h.price_total != null).map((h) => ({ price: Number(h.price_total), t: h.checked_at }));
+    // Gráfico em diária: price_night da fonte, ou total ÷ noites das datas daquela observação.
+    const diariaDe = (total: number, night: number | null | undefined, ci: string | null | undefined, co: string | null | undefined) =>
+      night != null ? Number(night) : ci && co ? total / Math.max(1, Math.round((Date.parse(co) - Date.parse(ci)) / 864e5)) : null;
+    const series = (data?.hist ?? []).filter((h) => h.alert_id === a.id && h.price_total != null)
+      .map((h) => ({ price: diariaDe(Number(h.price_total), h.price_night, h.check_in, h.check_out), t: h.checked_at }))
+      .filter((x): x is { price: number; t: string } => x.price != null);
     const st = statusInfo[a.status] ?? statusInfo.active;
     // Ofertas da última verificação + preço da Booking do robô diário (últimos 3 dias, a observação mais nova por datas).
     const desde = Date.now() - 3 * 864e5;
@@ -396,7 +405,7 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
     }
     const ofertas = [...((a.last_result?.ofertas ?? []) as Oferta[]), ...booking.values()];
     const comPreco = ofertas.filter((o) => o.price_total != null).sort((x, y) => x.price_total! - y.price_total!);
-    const menorTotal = [a.last_price == null ? null : Number(a.last_price), comPreco[0]?.price_total ?? null].filter((v): v is number => v != null).reduce<number | null>((m, v) => (m == null || v < m ? v : m), null);
+    const diariaMin = menorDiaria(a);
     const verif = resumoVerificacao(a.last_error, comPreco.length > 0 || a.last_price != null);
     const outras = ofertas.filter((o) => o.price_total == null);
     const isOpen = !!openOffers[a.id];
@@ -405,7 +414,8 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
     const max = precos.length ? Math.max(...precos) : null;
     const media = precos.length ? precos.reduce((s, x) => s + x, 0) / precos.length : null;
     const variacao = precos.length > 1 ? Math.round(((precos[precos.length - 1] - precos[0]) / precos[0]) * 100) : null;
-    const alvoTotal = a.target_price && a.target_type === "total" ? Number(a.target_price) : null;
+    // Linha do alvo no gráfico (em diária): alvo por noite, ou alvo total ÷ noites quando as datas são exatas.
+    const alvoLinha = !a.target_price ? null : a.target_type === "diaria" ? Number(a.target_price) : noites(a) ? Number(a.target_price) / noites(a)! : null;
     const sit = sitOf(a);
     const comparavel = precoComparavel(a);
     const pct = pctAlvo(comparavel, a.target_price == null ? null : Number(a.target_price));
@@ -420,7 +430,7 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
               <CardDescription className="text-xs sm:text-sm">{datasTxt(a)} · {hospTxt(a)} · {freqLabel[a.frequency]}</CardDescription>
             </div>
             <div className="flex shrink-0 flex-col items-end gap-1">
-              <PrecoDestaque valor={comparavel != null ? brl(comparavel) : null} rotulo={a.target_type === "total" ? "menor total" : "menor diária"} situacao={sit} />
+              <PrecoDestaque valor={diariaMin != null ? brl(diariaMin) : null} rotulo="menor diária" situacao={sit} />
               <Badge variant={a.status === "active" ? "default" : "secondary"} className={st.cls}>{st.label}</Badge>
             </div>
           </div>
@@ -433,7 +443,7 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
           </p>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs sm:text-sm">
             <div><p className="text-muted-foreground">Alvo</p><p className="font-bold text-accent">{a.target_price ? `${brl(a.target_price)} ${a.target_type === "total" ? "total" : "/noite"}` : "—"}</p></div>
-            <div><p className="text-muted-foreground">Menor total</p><p className="font-bold">{brl(menorTotal)}</p></div>
+            <div><p className="text-muted-foreground">Menor diária</p><p className="font-bold">{diariaMin != null ? `${brl(diariaMin)}/noite` : "—"}</p></div>
             <div><p className="text-muted-foreground">Última verificação</p><p>{a.last_checked_at ? fmtDT(a.last_checked_at) : "Aguardando"}</p></div>
             <div><p className="text-muted-foreground">Próxima verificação</p><p>{a.status === "active" ? fmtDT(a.next_check_at) : "—"}</p></div>
           </div>
@@ -448,13 +458,13 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
           {a.last_promo_text && <p className="text-xs rounded bg-amber-100 text-amber-900 p-2 dark:bg-amber-900/30 dark:text-amber-100">Promoção no site oficial: {a.last_promo_text}</p>}
 
           <div className="rounded-lg bg-muted/40 p-1">
-            <div className="h-16" aria-label="Histórico de preços">
+            <div className="h-16" aria-label="Histórico da diária">
               {series.length > 1 ? (
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart data={series}>
                     <YAxis hide domain={["auto", "auto"]} />
-                    {alvoTotal && <ReferenceLine y={alvoTotal} stroke="hsl(var(--accent))" strokeDasharray="4 4" />}
-                    <Tooltip formatter={(v: number) => brl(v)} labelFormatter={(_, p) => p?.[0] ? new Date(p[0].payload.t).toLocaleString("pt-BR") : ""}
+                    {alvoLinha && <ReferenceLine y={alvoLinha} stroke="hsl(var(--accent))" strokeDasharray="4 4" />}
+                    <Tooltip formatter={(v: number) => `${brl(v)}/noite`} labelFormatter={(_, p) => p?.[0] ? new Date(p[0].payload.t).toLocaleString("pt-BR") : ""}
                       contentStyle={{ background: "hsl(var(--popover))", border: "1px solid hsl(var(--border))", borderRadius: 8 }} />
                     <Line type="monotone" dataKey="price" stroke="hsl(var(--primary))" strokeWidth={2} dot={false} />
                   </LineChart>
@@ -465,7 +475,7 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
             </div>
             {series.length > 1 && (
               <p className="px-1 text-[11px] text-muted-foreground">
-                Menor {brl(min)} · maior {brl(max)} · média {brl(media)}{variacao !== null ? ` · ${variacao > 0 ? "+" : ""}${variacao}% desde o início` : ""}
+                Diária: menor {brl(min)} · maior {brl(max)} · média {brl(media)}{variacao !== null ? ` · ${variacao > 0 ? "+" : ""}${variacao}% desde o início` : ""}
               </p>
             )}
           </div>
@@ -483,7 +493,7 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
                     <li key={i} className="flex items-center gap-2 rounded border p-2 text-xs">
                       <span className="rounded border px-1.5 py-0.5 shrink-0">{SELO[o.tipo]}</span>
                       <div className="min-w-0 flex-1">
-                        <p className="truncate font-medium">{o.price_total != null ? `${brl(o.price_total)} total · ${brl(o.price_night)}/noite` : o.tipo === "busca_externa" ? "preço não confirmado" : "sem leitura de preço"}</p>
+                        <p className="truncate font-medium">{o.price_total != null ? `${brl(diariaDe(o.price_total, o.price_night, o.check_in, o.check_out))}/noite · total ${brl(o.price_total)}` : o.tipo === "busca_externa" ? "preço não confirmado" : "sem leitura de preço"}</p>
                         <p className="truncate text-muted-foreground">{o.source} · {fmtDate(o.check_in)} → {fmtDate(o.check_out)}</p>
                       </div>
                       {o.url && <a href={o.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded bg-primary px-2 py-1 text-primary-foreground shrink-0">Abrir <ExternalLink className="h-3 w-3" aria-hidden /></a>}
@@ -513,7 +523,7 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
 
   const renderGroup = (g: Group) => {
     const isClosed = !!closed[g.key];
-    const low = g.alerts.filter((a) => a.last_price != null).sort((x, y) => Number(x.last_price) - Number(y.last_price))[0];
+    const low = g.alerts.filter((a) => menorDiaria(a) != null).sort((x, y) => menorDiaria(x)! - menorDiaria(y)!)[0];
     const lowSrc = low ? ((low.last_result?.ofertas ?? []) as Oferta[]).filter((o) => o.price_total != null).sort((x, y) => x.price_total! - y.price_total!)[0]?.source : undefined;
     const cnt = (s: string) => g.alerts.filter((a) => a.status === s).length;
     const statusTxt = [cnt("active") && `${cnt("active")} ativo(s)`, cnt("paused") && `${cnt("paused")} pausado(s)`, cnt("triggered") && `${cnt("triggered")} disparado(s)`, cnt("error") && `${cnt("error")} com erro`, cnt("expired") && `${cnt("expired")} expirado(s)`].filter(Boolean).join(" · ");
@@ -530,7 +540,7 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
                 <Badge variant="secondary">{g.alerts.length} alerta(s)</Badge>
               </h3>
               <p className="text-sm text-muted-foreground">
-                {low ? <>Menor preço: <strong className="text-foreground">{brl(low.last_price)}</strong> · {low.hotels?.name}{lowSrc ? ` · ${lowSrc}` : ""}</> : "Ainda sem preço"}
+                {low ? <>Menor diária: <strong className="text-foreground">{brl(menorDiaria(low))}</strong> · {low.hotels?.name}{lowSrc ? ` · ${lowSrc}` : ""}</> : "Ainda sem preço"}
               </p>
               {statusTxt && <p className="text-xs text-muted-foreground">{statusTxt}</p>}
             </div>

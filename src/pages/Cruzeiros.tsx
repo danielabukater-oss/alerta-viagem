@@ -104,8 +104,16 @@ function Segmentado<T extends string>({ opcoes, valor, onChange, rotulo }: { opc
   );
 }
 
-function PrecoPill({ preco, grande = false }: { preco: Preco | null; grande?: boolean }) {
+/** Com `noites` (alertas): destaca o valor por dia e por pessoa (preço por pessoa ÷ noites) e mostra o do cruzeiro inteiro embaixo. */
+function PrecoPill({ preco, grande = false, noites }: { preco: Preco | null; grande?: boolean; noites?: number | null }) {
   if (!preco) return <span className="rounded-md bg-slate-100 px-2 py-1 text-xs text-slate-600">Preço não confirmado</span>;
+  if (noites && noites > 0) return (
+    <span className="inline-flex flex-col items-end rounded-md bg-emerald-600 px-2.5 py-1 text-right text-white">
+      <span className="text-[10px] leading-tight opacity-90">por dia / pessoa</span>
+      <span className={`font-bold leading-tight ${grande ? "text-xl" : "text-base"}`}>{fmtPreco(preco.price / noites, preco.currency)}</span>
+      <span className="text-[10px] leading-tight opacity-90">{fmtPreco(preco.price, preco.currency)}/pessoa · {noites} noites</span>
+    </span>
+  );
   return (
     <span className="inline-flex flex-col rounded-md bg-emerald-600 px-2.5 py-1 text-white">
       <span className="text-[10px] leading-tight opacity-90">a partir de / pessoa</span>
@@ -431,7 +439,7 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
               {cmp && cmp.comparavel && !encerrado && m.status !== "pausado" ? ` · ${cmp.pct > 0 ? "+" : ""}${cmp.pct.toFixed(0)}% do alvo${cmp.estimado ? " (estimado)" : ""}` : ""}
             </p>
           </div>
-          <PrecoPill preco={preco} grande />
+          <PrecoPill preco={preco} grande noites={saida?.nights} />
         </div>
         <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
           <span>Alvo: <b className="text-foreground">{m.target_price ? `${fmtPreco(m.target_price, m.currency)} / ${m.target_basis}` : "—"}</b></span>
@@ -748,7 +756,7 @@ function MelhoresOfertas({ logado, itens, saidas, precos, onBuscar, onEntrar, on
                         <p className="font-semibold leading-tight">{o.saida.ship} <span className="text-xs font-normal text-muted-foreground">· {o.saida.line}</span></p>
                         <p className="mt-0.5 text-xs"><b>{o.saida.embark_port}</b> {fmtData(o.saida.embark_date)} → <b>{o.saida.disembark_port ?? "?"}</b> {fmtData(o.saida.disembark_date)}{o.saida.nights ? ` · ${o.saida.nights} noites` : ""}</p>
                       </div>
-                      <PrecoPill preco={o.preco} grande />
+                      <PrecoPill preco={o.preco} grande noites={o.saida.nights} />
                     </div>
                     <p className={`text-xs font-medium ${cor.texto}`}>
                       {cor.rotulo}{cmp && cmp.comparavel ? ` · ${cmp.pct > 0 ? "+" : ""}${cmp.pct.toFixed(0)}% do alvo${cmp.estimado ? " (estimado)" : ""}` : ""}
