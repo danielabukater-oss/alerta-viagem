@@ -396,11 +396,15 @@ export async function buscarComFiltros(f: FiltrosHotel, ampliar = 1, signal?: Ab
   if (!area || !temLocal) {
     // Só nome (+ estado/país): busca por nome e fica com as hospedagens perto da área, se houver.
     if (!nome) return { hoteis: [], regiao: area?.nome ?? null, achou: false, raio: null };
-    const extra = [f.estado, f.pais].filter(Boolean).join(" ");
-    const r = await Promise.allSettled([photonBuscar(`${nome} ${extra}`, signal, true, area ?? undefined), nominatimBuscar(`${nome}, ${[f.estado, f.pais].filter(Boolean).join(", ")}`, signal)]);
+    // País/estado inteiro é grande demais para filtrar por distância: só puxa os resultados para perto (viés) e ordena pelo nome.
+    const r = await Promise.allSettled([
+      photonBuscar(nome, signal, true, area ?? undefined),
+      f.estado.trim() ? photonBuscar(`${nome} ${f.estado}`, signal, true, area ?? undefined) : Promise.resolve([]),
+      nominatimBuscar([nome, f.estado, f.pais].map((x) => x.trim()).filter(Boolean).join(", "), signal),
+    ]);
     const mapa = new Map<string, OsmHotel>();
-    for (const t of r) if (t.status === "fulfilled") for (const h of t.value) if (ehHospedagem(h) || semelhanca(nome, h.name) >= 0.5) mapa.set(chave(h), area ? { ...h, distance: distanciaMetros(area.lat, area.lon, h.lat, h.lon) } : h);
-    const lista = [...mapa.values()].filter((h) => !area || (h.distance ?? 0) <= area.raio * 1.5).sort((a, b) => semelhanca(nome, b.name) - semelhanca(nome, a.name));
+    for (const t of r) if (t.status === "fulfilled") for (const h of t.value) if (ehHospedagem(h) || semelhanca(nome, h.name) >= 0.5) mapa.set(chave(h), h);
+    const lista = [...mapa.values()].sort((a, b) => semelhanca(nome, b.name) - semelhanca(nome, a.name) || Number(ehHospedagem(b)) - Number(ehHospedagem(a)));
     return { hoteis: lista, regiao: area?.nome ?? null, achou: lista.some((h) => semelhanca(nome, h.name) >= 0.5), centro: area, raio: null };
   }
 

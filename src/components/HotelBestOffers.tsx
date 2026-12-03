@@ -3,7 +3,8 @@
 import { useMemo, useState } from "react";
 import { BedDouble, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { useHotelAlerts, type HotelAlert, type HotelHist } from "@/components/HotelAlertsPanel";
+import { obsDoAlerta, useHotelAlerts, type HotelAlert, type HotelHist } from "@/components/HotelAlertsPanel";
+import { encerrado } from "@/components/PriceVisuals";
 import { COR_SITUACAO, ChaveAgrupar, PrecoDestaque, gravarPreferencia, lerPreferencia, pctAlvo, situacaoPreco, type ModoAgrupar } from "@/components/PriceVisuals";
 
 const brl = (v: number | null | undefined) => (v == null ? "—" : Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 }));
@@ -16,17 +17,19 @@ export interface OfertaHotel { alerta: HotelAlert; fonte: string; total: number;
 export function ofertasDeHotel(alertas: HotelAlert[], hist: HotelHist[], agora = Date.now()): OfertaHotel[] {
   const mapa = new Map<string, OfertaHotel>();
   const por = (o: OfertaHotel) => `${o.alerta.id}|${o.fonte}|${o.check_in}|${o.check_out}`;
-  for (const a of alertas) {
+  // Só alertas ativos e ofertas para as datas atuais do alerta (nada de datas passadas ou de antes de uma edição).
+  const ativos = alertas.filter((a) => a.status === "active" && !encerrado(a.monitor_until));
+  for (const a of ativos) {
     for (const o of a.last_result?.ofertas ?? []) {
-      if (o.price_total == null || !o.check_in || !o.check_out) continue;
+      if (o.price_total == null || !obsDoAlerta(a, o.check_in, o.check_out)) continue;
       const item: OfertaHotel = { alerta: a, fonte: o.source, total: Number(o.price_total), diaria: o.price_night != null ? Number(o.price_night) : Number(o.price_total) / noites(o.check_in, o.check_out), check_in: o.check_in, check_out: o.check_out, url: o.url, quando: a.last_checked_at };
       mapa.set(por(item), item);
     }
   }
-  const porId = new Map(alertas.map((a) => [a.id, a]));
+  const porId = new Map(ativos.map((a) => [a.id, a]));
   for (const h of hist) {
     const a = porId.get(h.alert_id);
-    if (!a || h.price_total == null || !h.check_in || !h.check_out || agora - Date.parse(h.checked_at) > 3 * 864e5) continue;
+    if (!a || h.price_total == null || !h.check_in || !h.check_out || agora - Date.parse(h.checked_at) > 3 * 864e5 || !obsDoAlerta(a, h.check_in, h.check_out)) continue;
     const item: OfertaHotel = { alerta: a, fonte: h.source || "Histórico", total: Number(h.price_total), diaria: h.price_night != null ? Number(h.price_night) : Number(h.price_total) / noites(h.check_in, h.check_out), check_in: h.check_in, check_out: h.check_out, url: h.url ?? null, quando: h.checked_at };
     const atual = mapa.get(por(item));
     if (!atual || (atual.quando ?? "") < (item.quando ?? "")) mapa.set(por(item), item);

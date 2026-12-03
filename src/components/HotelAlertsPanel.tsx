@@ -4,6 +4,7 @@ import { BedDouble, ChevronDown, Copy, ExternalLink, FolderInput, FolderOpen, Fo
 import { LineChart, Line, ResponsiveContainer, Tooltip, YAxis, ReferenceLine } from "recharts";
 import { Badge } from "@/components/ui/badge";
 import CampoNumero from "@/components/CampoNumero";
+import { hojeSP, lerReais, limparReais } from "@/lib/datas";
 import CriancasIdades, { idadesOk } from "@/components/CriancasIdades";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -90,17 +91,26 @@ export function useHotelAlerts() {
       const ids = (alerts ?? []).map((a: HotelAlert) => a.id);
       let hist: Hist[] = [];
       if (ids.length) {
-        const { data: h } = await db.from("hotel_price_history").select("alert_id, price_total, price_night, source, url, check_in, check_out, checked_at")
-          .in("alert_id", ids).not("price_total", "is", null).order("checked_at", { ascending: true }).limit(2000);
-        hist = (h ?? []) as Hist[];
+        // Os MAIS RECENTES (últimos 120 dias): o banco devolve no máximo 1000 linhas por consulta.
+        const { data: h, error: eh } = await db.from("hotel_price_history").select("alert_id, price_total, price_night, source, url, check_in, check_out, checked_at")
+          .in("alert_id", ids).not("price_total", "is", null).gte("checked_at", new Date(Date.now() - 120 * 864e5).toISOString())
+          .order("checked_at", { ascending: false }).limit(1000);
+        if (eh) throw eh;
+        hist = ((h ?? []) as Hist[]).reverse();
       }
       return { alerts: (alerts ?? []) as HotelAlert[], hist };
     },
   });
 }
 
+/** A observação de preço vale para as datas ATUAIS do alerta (depois de editar, as antigas não contam) e ainda não passou. */
+export function obsDoAlerta(a: Pick<HotelAlert, "search_mode" | "check_in" | "check_out" | "depart_from" | "depart_to">, ci: string | null | undefined, co: string | null | undefined): boolean {
+  if (!ci || !co || ci < hojeSP()) return false;
+  return a.search_mode === "exact" ? ci === a.check_in && co === a.check_out : !!a.depart_from && !!a.depart_to && ci >= a.depart_from && ci <= a.depart_to;
+}
+
 function groupAlerts(alerts: HotelAlert[]): Group[] {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = hojeSP();
   const map = new Map<string, Group>();
   for (const a of alerts) {
     const key = a.trip_name ?? NONE;
@@ -153,9 +163,9 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
   const noites = (a: HotelAlert) => (a.check_in && a.check_out ? Math.max(1, Math.round((Date.parse(a.check_out) - Date.parse(a.check_in)) / 864e5)) : null);
   const precoComparavel = (a: HotelAlert): number | null => {
     if (a.target_type === "total") return a.last_price == null ? null : Number(a.last_price);
-    const ofs = ((a.last_result?.ofertas ?? []) as Oferta[]).map((o) => o.price_night).filter((v): v is number => v != null);
+    const ofs = ((a.last_result?.ofertas ?? []) as Oferta[]).filter((o) => obsDoAlerta(a, o.check_in, o.check_out)).map((o) => o.price_night).filter((v): v is number => v != null);
     const desde = Date.now() - 3 * 864e5;
-    const obs = (data?.hist ?? []).filter((h) => h.alert_id === a.id && h.price_night != null && Date.parse(h.checked_at) >= desde).map((h) => Number(h.price_night));
+    const obs = (data?.hist ?? []).filter((h) => h.alert_id === a.id && h.price_night != null && Date.parse(h.checked_at) >= desde && obsDoAlerta(a, h.check_in, h.check_out)).map((h) => Number(h.price_night));
     const todas = [...ofs, ...obs];
     if (todas.length) return Math.min(...todas);
     const n = noites(a);
@@ -353,14 +363,15 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
     const exact = a.search_mode === "exact";
     if (exact && !(edit.check_in && edit.check_out > edit.check_in)) return toast({ title: "Confira as datas", variant: "destructive" });
     if (!exact && !(edit.depart_from && edit.depart_to >= edit.depart_from && edit.nights_max >= edit.nights_min)) return toast({ title: "Confira o intervalo", variant: "destructive" });
+    if (edit.target_price.trim() && lerReais(edit.target_price) == null) return toast({ title: "Valor-alvo inválido", description: "Ex.: 750 ou 1.500", variant: "destructive" });
     setSaving(true);
     const { error } = await db.from("hotel_alerts").update({
       check_in: exact ? edit.check_in : null, check_out: exact ? edit.check_out : null,
       depart_from: exact ? null : edit.depart_from, depart_to: exact ? null : edit.depart_to,
       nights_min: exact ? null : edit.nights_min, nights_max: exact ? null : edit.nights_max,
       adults: edit.adults, children_ages: ages, rooms: edit.rooms, target_type: edit.target_type,
-      target_price: edit.target_price ? Number(edit.target_price) : null, frequency: edit.frequency,
-      next_check_at: new Date().toISOString(), last_price: null,
+      target_price: lerReais(edit.target_price), frequency: edit.frequency,
+      next_check_at: new Date().toISOString(), last_price: null, last_result: null, last_error: null, last_promo_text: null,
     }).eq("id", a.id);
     const siteMudou = (edit.site.trim() || null) !== (a.hotels?.official_url ?? null);
     if (!error && siteMudou && a.hotels && onEditarSite) await onEditarSite(a.hotels.id, edit.site.trim());
@@ -378,7 +389,7 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
     // Ofertas da última verificação + preço da Booking do robô diário (últimos 3 dias, a observação mais nova por datas).
     const desde = Date.now() - 3 * 864e5;
     const booking = new Map<string, Oferta>();
-    for (const h of (data?.hist ?? []).filter((h) => h.alert_id === a.id && h.source === "Booking.com" && h.price_total != null && h.check_in && h.check_out && Date.parse(h.checked_at) >= desde)) {
+    for (const h of (data?.hist ?? []).filter((h) => h.alert_id === a.id && h.source === "Booking.com" && h.price_total != null && Date.parse(h.checked_at) >= desde && obsDoAlerta(a, h.check_in, h.check_out))) {
       booking.set(`${h.check_in}|${h.check_out}`, { source: `Booking.com (robô diário, ${fmtDT(h.checked_at)})`, tipo: "ota_api", price_total: Number(h.price_total), price_night: h.price_night != null ? Number(h.price_night) : null, url: h.url ?? null, promo_text: null, check_in: h.check_in!, check_out: h.check_out! });
     }
     const ofertas = [...((a.last_result?.ofertas ?? []) as Oferta[]), ...booking.values()];
@@ -678,7 +689,7 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
                     <SelectContent><SelectItem value="diaria">Diária</SelectItem><SelectItem value="total">Total</SelectItem></SelectContent>
                   </Select>
                 </div>
-                <div><Label className="text-xs">Valor (R$)</Label><Input inputMode="decimal" placeholder="opcional" value={edit.target_price} onChange={(e) => setEdit({ ...edit, target_price: e.target.value.replace(/[^\d]/g, "") })} /></div>
+                <div><Label className="text-xs">Valor (R$)</Label><Input inputMode="decimal" placeholder="opcional" value={edit.target_price} onChange={(e) => setEdit({ ...edit, target_price: limparReais(e.target.value) })} /></div>
                 <div>
                   <Label className="text-xs">Frequência</Label>
                   <Select value={edit.frequency} onValueChange={(v: string) => setEdit({ ...edit, frequency: v as "6h" | "12h" | "24h" })}>

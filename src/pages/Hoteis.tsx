@@ -11,6 +11,7 @@ import { hoteisVisiveis } from "@/lib/features";
 import { buscarPrecosLocal, combinacoes, linkBookingHotel, ofertasBooking, type ObsBooking } from "@/lib/hotelBuscaLocal";
 import HotelMap from "@/components/HotelMap";
 import CampoNumero from "@/components/CampoNumero";
+import { hojeSP, lerReais, limparReais } from "@/lib/datas";
 import CriancasIdades, { idadesOk } from "@/components/CriancasIdades";
 import HotelAlertsPanel, { useHotelAlerts } from "@/components/HotelAlertsPanel";
 import HotelBestOffers, { contarOfertasHotel, ofertasDeHotel } from "@/components/HotelBestOffers";
@@ -113,6 +114,20 @@ const brl = (v: number | null) =>
 const fmtData = (d: string | null) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString("pt-BR") : "—");
 const NENHUMA = "__nenhuma";
 const NOVA = "__nova";
+
+/** Domínios de lojas/comparadores que não podem ser cadastrados como "site oficial". */
+const LOJAS = ["booking.com", "tripadvisor.com", "tripadvisor.com.br", "expedia.com", "expedia.com.br", "hotels.com", "decolar.com", "trivago.com", "trivago.com.br", "agoda.com", "airbnb.com", "airbnb.com.br", "kayak.com", "kayak.com.br", "trip.com", "hurb.com", "google.com"];
+function ehSiteDeLoja(url: string): boolean {
+  try {
+    const host = new URL(/^https?:\/\//i.test(url) ? url : `https://${url}`).hostname.toLowerCase().replace(/^www\./, "");
+    return LOJAS.some((d) => host === d || host.endsWith(`.${d}`));
+  } catch {
+    return false;
+  }
+}
+
+/** Para comparar nome com ilike sem que % e _ virem curinga. */
+const semCuringa = (t: string) => t.replace(/[\\%_]/g, (c) => `\\${c}`);
 
 const chaveOsm = (h: { osm_type: string | null; osm_id: number | null }) => `${h.osm_type}/${h.osm_id}`;
 
@@ -253,18 +268,21 @@ function EscolherHotel({ onSalvar, onSalvarManual, onSalvarLink }: { onSalvar: (
     }
   };
 
+  const pedidoRaio = useRef(0);
   const consultarRaio = useCallback(async (lat: number, lon: number, r: number) => {
+    const meu = ++pedidoRaio.current; // só a resposta do último toque vale
     setBuscandoRaio(true);
     setNoRaio([]);
     try {
       const resp = await buscarHoteisNoRaio(lat, lon, r);
+      if (meu !== pedidoRaio.current) return;
       setNoRaio(resp.hoteis);
       setFonteRaio(resp.fonte);
       if (!resp.hoteis.length) toast.info("Nenhuma hospedagem no mapa gratuito dentro desse raio. Aumente o raio ou cole o link do hotel na Booking/TripAdvisor.");
     } catch {
-      toast.error("Serviço de mapa indisponível agora. Tente pela busca.");
+      if (meu === pedidoRaio.current) toast.error("Serviço de mapa indisponível agora. Tente pela busca.");
     } finally {
-      setBuscandoRaio(false);
+      if (meu === pedidoRaio.current) setBuscandoRaio(false);
     }
   }, []);
 
@@ -286,17 +304,12 @@ function EscolherHotel({ onSalvar, onSalvarManual, onSalvarLink }: { onSalvar: (
     );
   };
 
+  // Só adiciona (para remover, use "Meus hotéis"); marca como adicionado depois de salvar.
   const alternar = async (h: OsmHotel) => {
     const k = chaveOsm(h);
-    const novo = new Set(selecionados);
-    if (novo.has(k)) {
-      novo.delete(k);
-      setSelecionados(novo);
-      return;
-    }
-    novo.add(k);
-    setSelecionados(novo);
+    if (selecionados.has(k)) return;
     await onSalvar(h);
+    setSelecionados((s) => new Set(s).add(k));
   };
 
   const ItemHotel = ({ h }: { h: OsmHotel }) => {
@@ -310,7 +323,7 @@ function EscolherHotel({ onSalvar, onSalvarManual, onSalvarLink }: { onSalvar: (
             {[h.distance !== undefined ? formatarDistancia(h.distance) : null, h.kind && ROTULO_TIPO_HOSPEDAGEM[h.kind], h.address].filter(Boolean).join(" · ")}
           </p>
         </div>
-        <Button size="sm" variant={sel ? "secondary" : "default"} onClick={() => alternar(h)}>
+        <Button type="button" size="sm" variant={sel ? "secondary" : "default"} disabled={sel} onClick={() => alternar(h)}>
           {sel ? "Adicionado" : "Adicionar"}
         </Button>
       </li>
@@ -502,14 +515,23 @@ function CardHotel({ hotel, ativo, onAtivar, onAtualizar, onRemover }: {
     if (ta.trim() && !key) return toast.error("Link do TripAdvisor sem o código gNNN-dNNN.");
     const bkUrl = bk.trim();
     if (bkUrl && !/^https?:\/\/(www\.)?booking\.com\/hotel\//i.test(bkUrl)) return toast.error("Cole o link da página do hotel na Booking (booking.com/hotel/...).");
+    // Site oficial não pode ser loja/comparador (a Booking não é lida por robô; o link vai no campo da Booking).
+    if (url && ehSiteDeLoja(url)) {
+      return toast.error("Esse link é de uma loja de hotéis, não do site oficial. Cole links da Booking ou do TripAdvisor nos campos próprios.");
+    }
+    const siteMudou = url !== (hotel.official_url || "");
     const { error } = await db
       .from("hotels")
-      .update({ official_url: url || null, official_source: url ? "usuario" : null, tripadvisor_key: key, official_status: "nao_verificado", official_reason: null, booking_url: bkUrl || null, ...(bkUrl !== (hotel.booking_url || "") ? { booking_status: null, booking_name: null } : {}) })
+      .update({
+        tripadvisor_key: key, booking_url: bkUrl || null,
+        ...(siteMudou ? { official_url: url || null, official_source: url ? "usuario" : null, official_status: "nao_verificado", official_reason: null } : {}),
+        ...(bkUrl !== (hotel.booking_url || "") ? { booking_status: null, booking_name: null } : {}),
+      })
       .eq("id", hotel.id);
-    if (error) return toast.error(error.message);
+    if (error) return toast.error("Não foi possível salvar. Tente de novo.");
     setEditando(false);
     await onAtualizar();
-    if (url) await verificar(url); // revalida automaticamente
+    if (url && siteMudou) await verificar(url); // revalida só se o site mudou
   };
 
   return (
@@ -615,7 +637,7 @@ type Filtro = "todas" | Oferta["tipo"];
 type Ordem = "total" | "diaria";
 
 function BuscarPrecos({ hotel, userId, viagens, onSalvou }: { hotel: HotelRow; userId: string; viagens: string[]; onSalvou: () => void }) {
-  const hoje = new Date().toISOString().slice(0, 10);
+  const hoje = hojeSP();
   const [modo, setModo] = useState<"exact" | "flexible">("exact");
   const [checkIn, setCheckIn] = useState("");
   const [checkOut, setCheckOut] = useState("");
@@ -640,10 +662,16 @@ function BuscarPrecos({ hotel, userId, viagens, onSalvou }: { hotel: HotelRow; u
   const [filtro, setFiltro] = useState<Filtro>("todas");
   const [ordem, setOrdem] = useState<Ordem>("total");
   const [soAbaixo, setSoAbaixo] = useState(false);
+  const [salvandoAlerta, setSalvandoAlerta] = useState(false);
 
+  // Resultado antigo some quando datas ou hóspedes mudam (o preço era para outra ocupação).
+  useEffect(() => { setRes(null); }, [modo, checkIn, checkOut, de, ate, nMin, nMax, fds, adultos, quartos, idades]);
+
+  const noitesExatas = checkIn && checkOut ? Math.round((Date.parse(`${checkOut}T12:00:00Z`) - Date.parse(`${checkIn}T12:00:00Z`)) / 864e5) : 0;
   const valido = modo === "exact"
-    ? !!checkIn && !!checkOut && checkOut > checkIn
+    ? !!checkIn && !!checkOut && checkOut > checkIn && checkIn >= hoje
     : !!de && !!ate && ate >= de && nMin >= 1 && nMax >= nMin;
+  const estadiaLonga = modo === "exact" ? noitesExatas > 30 : nMax > 30;
   const podeBuscar = valido && idadesOk(idades);
 
   const buscar = async () => {
@@ -672,8 +700,12 @@ function BuscarPrecos({ hotel, userId, viagens, onSalvou }: { hotel: HotelRow; u
       }
       // Booking.com: preço verificado pelo robô (últimos 3 dias) + link direto do hotel com as datas.
       const datasPedido = resposta.combinacoes?.length ? resposta.combinacoes : modo === "exact" ? [{ check_in: checkIn, check_out: checkOut }] : combinacoes(de, ate, nMin, nMax, fds);
-      const { data: alertasHotel } = await db.from("hotel_alerts").select("id").eq("hotel_id", hotel.id);
-      const ids = (alertasHotel ?? []).map((a: { id: string }) => a.id);
+      // Só alertas com a MESMA ocupação (adultos, quartos e idades das crianças): preço de outra ocupação engana.
+      const { data: alertasHotel } = await db.from("hotel_alerts").select("id, adults, rooms, children_ages").eq("hotel_id", hotel.id);
+      const chaveOcup = (a: number, q: number, i: number[]) => `${a}|${q}|${[...i].sort((x, y) => x - y).join(",")}`;
+      const minha = chaveOcup(adultos, quartos, idades);
+      const ids = ((alertasHotel ?? []) as { id: string; adults: number; rooms: number; children_ages: number[] | null }[])
+        .filter((a) => chaveOcup(a.adults, a.rooms, a.children_ages ?? []) === minha).map((a) => a.id);
       if (ids.length) {
         const { data: obs } = await db.from("hotel_price_history").select("check_in, check_out, price_total, price_night, currency, url, checked_at")
           .in("alert_id", ids).eq("source", "Booking.com").gte("checked_at", new Date(Date.now() - 3 * 86400000).toISOString());
@@ -695,8 +727,10 @@ function BuscarPrecos({ hotel, userId, viagens, onSalvou }: { hotel: HotelRow; u
   };
 
   const salvarAlerta = async () => {
+    if (salvandoAlerta) return;
     if (!valido) return toast.error("Confira as datas.");
     if (!idadesOk(idades)) return toast.error("Escolha a idade de cada criança.");
+    if (alvo.trim() && lerReais(alvo) == null) return toast.error("Valor-alvo inválido. Ex.: 750 ou 1.500");
     const trip = viagemSel === NOVA ? novaViagem.trim() || null : viagemSel === NENHUMA ? null : viagemSel;
     const linha = {
       user_id: userId, hotel_id: hotel.id, trip_name: trip, search_mode: modo,
@@ -704,10 +738,12 @@ function BuscarPrecos({ hotel, userId, viagens, onSalvou }: { hotel: HotelRow; u
       depart_from: modo === "flexible" ? de : null, depart_to: modo === "flexible" ? ate : null,
       nights_min: modo === "flexible" ? nMin : null, nights_max: modo === "flexible" ? nMax : null,
       adults: adultos, children_ages: idades, rooms: quartos, target_type: alvoTipo,
-      target_price: alvo ? Number(alvo) : null, notify_channel: canal || null, frequency: freq, monitor_until: monitorAte || null,
+      target_price: lerReais(alvo), notify_channel: canal || null, frequency: freq, monitor_until: monitorAte || null,
     };
+    setSalvandoAlerta(true);
     const { error } = await db.from("hotel_alerts").insert(linha);
-    if (error) return toast.error(error.message.includes("Limite") ? "Você já tem 15 alertas de hotel ativos." : error.message);
+    setSalvandoAlerta(false);
+    if (error) return toast.error(error.message.includes("Limite") ? "Você já tem 15 alertas de hotel ativos." : "Não foi possível salvar o alerta. Tente de novo.");
     toast.success("Alerta de hotel salvo.");
     onSalvou();
   };
@@ -722,7 +758,7 @@ function BuscarPrecos({ hotel, userId, viagens, onSalvou }: { hotel: HotelRow; u
     onSalvou();
   };
 
-  const alvoNum = alvo ? Number(alvo) : null;
+  const alvoNum = lerReais(alvo);
   const abaixoDoAlvo = (o: Oferta) => {
     if (!alvoNum) return false;
     const v = alvoTipo === "total" ? o.price_total : o.price_night;
@@ -775,6 +811,7 @@ function BuscarPrecos({ hotel, userId, viagens, onSalvou }: { hotel: HotelRow; u
           <div><Label className="text-xs">Check-in</Label><Input type="date" min={hoje} value={checkIn} onChange={(e) => setCheckIn(e.target.value)} /></div>
           <div><Label className="text-xs">Check-out</Label><Input type="date" min={checkIn || hoje} value={checkOut} onChange={(e) => setCheckOut(e.target.value)} /></div>
           {!!checkIn && !!checkOut && checkOut <= checkIn && <p className="col-span-2 text-[11px] text-destructive">O check-out precisa ser depois do check-in.</p>}
+          {!!checkIn && checkIn < hoje && <p className="col-span-2 text-[11px] text-destructive">O check-in já passou. Escolha uma data a partir de hoje.</p>}
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-2">
@@ -805,9 +842,12 @@ function BuscarPrecos({ hotel, userId, viagens, onSalvou }: { hotel: HotelRow; u
             <option value="total">Total</option>
           </select>
         </div>
-        <div><Label className="text-xs" htmlFor="h-alvo">Valor-alvo (R$)</Label><Input id="h-alvo" inputMode="decimal" placeholder="opcional" value={alvo} onChange={(e) => setAlvo(e.target.value.replace(/[^\d]/g, ""))} /></div>
+        <div><Label className="text-xs" htmlFor="h-alvo">Valor-alvo (R$)</Label><Input id="h-alvo" inputMode="decimal" placeholder="opcional" value={alvo} onChange={(e) => setAlvo(limparReais(e.target.value))} /></div>
       </div>
 
+      {estadiaLonga && (
+        <p className="rounded bg-amber-50 p-2 text-[11px] text-amber-900">Estadias de mais de 30 noites não têm preço automático (as lojas só consultam até 30). Para monitorar, divida em períodos de até 30 noites.</p>
+      )}
       <Button className="w-full text-base font-bold" size="lg" disabled={buscando || !podeBuscar} onClick={buscar}>
         <Search className="mr-2 h-5 w-5" /> {buscando ? "Buscando…" : "BUSCAR AGORA"}
       </Button>
@@ -885,7 +925,7 @@ function BuscarPrecos({ hotel, userId, viagens, onSalvou }: { hotel: HotelRow; u
           </div>
         </div>
         <p className="text-[11px] text-muted-foreground">O alerta usa as datas, hóspedes e o valor-alvo informados acima. Depois de "monitorar até", ele é pausado sozinho.</p>
-        <Button className="w-full" variant="secondary" disabled={!podeBuscar} onClick={salvarAlerta}>Salvar alerta</Button>
+        <Button className="w-full" variant="secondary" disabled={!podeBuscar || salvandoAlerta} onClick={salvarAlerta}>{salvandoAlerta ? "Salvando…" : "Salvar alerta"}</Button>
       </Secao>
     </Secao>
   );
@@ -1026,7 +1066,7 @@ export default function Hoteis() {
 
   const salvarManual = async (h: HotelManual) => {
     if (!user) return setAuthOpen(true);
-    const { data: existente } = await db.from("hotels").select("id").is("osm_id", null).ilike("name", h.name).maybeSingle();
+    const { data: existente } = await db.from("hotels").select("id").is("osm_id", null).ilike("name", semCuringa(h.name)).limit(1).maybeSingle();
     if (existente) {
       setAtivoId(existente.id);
       toast.info("Esse hotel já está em Meus hotéis.");
@@ -1045,7 +1085,7 @@ export default function Hoteis() {
   const salvarPorLink = async (h: HotelDoLink) => {
     if (!user) return setAuthOpen(true);
     let q = db.from("hotels").select("id");
-    q = h.tripadvisor_key ? q.eq("tripadvisor_key", h.tripadvisor_key) : h.booking_url ? q.eq("booking_url", h.booking_url) : q.ilike("name", h.nome);
+    q = h.tripadvisor_key ? q.eq("tripadvisor_key", h.tripadvisor_key) : h.booking_url ? q.eq("booking_url", h.booking_url) : q.ilike("name", semCuringa(h.nome));
     const { data: existente } = await q.limit(1).maybeSingle();
     if (existente) {
       setAtivoId(existente.id);
