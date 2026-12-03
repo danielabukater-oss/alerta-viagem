@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { BedDouble, Bell, BookmarkPlus, ChevronDown, ExternalLink, LocateFixed, MapPin, Search, Tag, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import SalvarAlerta, { NOVA_VIAGEM, SEM_VIAGEM } from "@/components/SalvarAlerta";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
 import { hoteisVisiveis } from "@/lib/features";
@@ -115,8 +116,8 @@ const brl = (v: number | null) =>
   v === null || v === undefined ? "—" : fmtExibir(v, "BRL"); // moeda escolhida no topo (R$ ou US$)
 
 const fmtData = (d: string | null) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString("pt-BR") : "—");
-const NENHUMA = "__nenhuma";
-const NOVA = "__nova";
+const NENHUMA = SEM_VIAGEM;
+const NOVA = NOVA_VIAGEM;
 
 /** Domínios de lojas/comparadores que não podem ser cadastrados como "site oficial". */
 const LOJAS = ["booking.com", "tripadvisor.com", "tripadvisor.com.br", "expedia.com", "expedia.com.br", "hotels.com", "decolar.com", "trivago.com", "trivago.com.br", "agoda.com", "airbnb.com", "airbnb.com.br", "kayak.com", "kayak.com.br", "trip.com", "hurb.com", "google.com"];
@@ -900,16 +901,6 @@ function BuscarPrecos({ hotel, userId, viagens, onSalvou }: { hotel: HotelRow; u
         </div>
         <CriancasIdades id="h-criancas" idades={idades} onChange={setIdades} momento="no check-in" />
       </div>
-      <div className="grid grid-cols-2 gap-2">
-        <div>
-          <Label className="text-xs">Alvo por</Label>
-          <select className={sel} value={alvoTipo} onChange={(e) => setAlvoTipo(e.target.value as "diaria" | "total")}>
-            <option value="diaria">Diária</option>
-            <option value="total">Total</option>
-          </select>
-        </div>
-        <div><Label className="text-xs" htmlFor="h-alvo">Valor-alvo (R$)</Label><Input id="h-alvo" inputMode="decimal" placeholder="opcional" value={alvo} onChange={(e) => setAlvo(limparReais(e.target.value))} /></div>
-      </div>
 
       {estadiaLonga && (
         <p className="rounded bg-amber-50 p-2 text-[11px] text-amber-900">Estadias de mais de 30 noites não têm preço automático (as lojas só consultam até 30). Para monitorar, divida em períodos de até 30 noites.</p>
@@ -958,40 +949,17 @@ function BuscarPrecos({ hotel, userId, viagens, onSalvou }: { hotel: HotelRow; u
       )}
 
       <Secao titulo="Salvar alerta" aberta={false}>
-        <div className="grid grid-cols-2 gap-2">
-          <div className="col-span-2">
-            <Label className="text-xs">Viagem (opcional)</Label>
-            <select className={sel} value={viagemSel} onChange={(e) => setViagemSel(e.target.value)}>
-              <option value={NENHUMA}>Nenhuma</option>
-              {viagens.map((v) => <option key={v} value={v}>{v}</option>)}
-              <option value={NOVA}>+ Nova viagem</option>
-            </select>
-            {viagemSel === NOVA && <Input className="mt-1" maxLength={60} value={novaViagem} onChange={(e) => setNovaViagem(e.target.value)} placeholder="Nome da viagem (ex.: Réveillon Rio)" />}
-          </div>
-          <div>
-            <Label className="text-xs">Canal</Label>
-            <select className={sel} value={canal} onChange={(e) => setCanal(e.target.value)}>
-              <option value="">Padrão do perfil</option>
-              <option value="email">E-mail</option>
-              <option value="whatsapp">WhatsApp</option>
-              <option value="both">Ambos</option>
-            </select>
-          </div>
-          <div>
-            <Label className="text-xs">Frequência</Label>
-            <select className={sel} value={freq} onChange={(e) => setFreq(e.target.value as "6h" | "12h" | "24h")}>
-              <option value="6h">A cada 6h</option>
-              <option value="12h">A cada 12h</option>
-              <option value="24h">A cada 24h</option>
-            </select>
-          </div>
-          <div>
-            <Label className="text-xs" htmlFor="h-monitor">Monitorar até (opcional)</Label>
-            <Input id="h-monitor" type="date" min={hoje} value={monitorAte} onChange={(e) => setMonitorAte(e.target.value)} />
-          </div>
-        </div>
-        <p className="text-[11px] text-muted-foreground">O alerta usa as datas, hóspedes e o valor-alvo informados acima. Depois de "monitorar até", ele é pausado sozinho.</p>
-        <Button className="w-full" variant="secondary" disabled={!podeBuscar || salvandoAlerta} onClick={salvarAlerta}>{salvandoAlerta ? "Salvando…" : "Salvar alerta"}</Button>
+        <SalvarAlerta
+          alvo={{ valor: alvo, setValor: setAlvo, tipo: alvoTipo, setTipo: (v) => setAlvoTipo(v as "diaria" | "total"),
+            opcoesTipo: [{ id: "diaria", nome: "Por diária" }, { id: "total", nome: "Total da estadia" }],
+            dica: alvoTipo === "total" ? "Compara com o total da estadia." : "Compara com o valor de cada noite." }}
+          canal={{ valor: canal, setValor: setCanal }}
+          viagem={{ opcoes: viagens, sel: viagemSel, setSel: setViagemSel, nova: novaViagem, setNova: setNovaViagem }}
+          frequencia={{ valor: freq, setValor: (v) => setFreq(v as "6h" | "12h" | "24h") }}
+          monitorAte={{ valor: monitorAte, setValor: setMonitorAte, min: hoje, dica: "Depois dessa data o alerta é pausado sozinho." }}
+          rodape="O alerta usa as datas e os hóspedes da busca acima."
+          botao={{ texto: "Salvar alerta", salvando: salvandoAlerta, disabled: !podeBuscar, onClick: salvarAlerta }}
+        />
       </Secao>
     </Secao>
   );

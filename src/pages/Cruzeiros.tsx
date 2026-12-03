@@ -19,6 +19,7 @@ import { converter, moedaExibida, paraBRL, useCambio } from "@/lib/cambio";
 import { GraficoPreco, LinksCompra, resumoSerie } from "@/components/AlertaVisual";
 import FiltrosOfertas, { aplicarFiltros, linhasFiltro, useFiltrosOfertas } from "@/components/FiltrosOfertas";
 import CanalAviso from "@/components/CanalAviso";
+import SalvarAlerta, { SEM_VIAGEM as SEM_VIAGEM_SA, viagemEscolhida } from "@/components/SalvarAlerta";
 import AuthDialog from "@/components/AuthDialog";
 import ProfileDialog from "@/components/ProfileDialog";
 import { supabase } from "@/integrations/supabase/client";
@@ -209,7 +210,8 @@ function DialogoAlerta({ pedido, viagens, pax, precoAtual, alvoSugerido, onFecha
   });
   const [base, setBase] = useState<Monitorado["target_basis"]>("pessoa");
   const moeda = useCambio().exibir; // alvo na moeda em que a pessoa está vendo os preços
-  const [viagem, setViagem] = useState("");
+  const [viagemSel, setViagemSel] = useState(SEM_VIAGEM_SA);
+  const [novaViagem, setNovaViagem] = useState("");
   const [canal, setCanal] = useState("");
   const [ate, setAte] = useState(() => {
     const sugerida = s ? somaDias(s.embark_date, -1) : pedido.filtros?.ate || "";
@@ -220,7 +222,7 @@ function DialogoAlerta({ pedido, viagens, pax, precoAtual, alvoSugerido, onFecha
     const valor = alvo.trim() ? lerValor(alvo) : null;
     if (alvo.trim() && valor === null) return void toast.error("Preço-alvo inválido. Ex.: 1.500 ou 1500,00");
     setSalvando(true);
-    await onSalvar({ alvo: valor, base, moeda, viagem: viagem.trim() || null, ate: ate || null, nome: nome.trim() || nomePadrao, canal });
+    await onSalvar({ alvo: valor, base, moeda, viagem: viagemEscolhida(viagemSel, novaViagem) || null, ate: ate || null, nome: nome.trim() || nomePadrao, canal });
     setSalvando(false);
   };
   return (
@@ -233,26 +235,15 @@ function DialogoAlerta({ pedido, viagens, pax, precoAtual, alvoSugerido, onFecha
             {precoAtual && <> Hoje: <b>{fmtPreco(precoAtual.price, precoAtual.currency)}</b> por pessoa ({precoAtual.source}).</>}
           </div>
           <div><Label htmlFor="a-nome">Nome do alerta</Label><Input id="a-nome" value={nome} onChange={(e) => setNome(e.target.value)} /></div>
-          <div className="grid grid-cols-2 gap-2">
-            <div><Label htmlFor="a-alvo">Avisar abaixo de ({SIMBOLO[moeda]})</Label><Input id="a-alvo" inputMode="decimal" placeholder="opcional" value={alvo} onChange={(e) => setAlvo(e.target.value)} /></div>
-            <div><Label htmlFor="a-base">Por</Label>
-              <select id="a-base" className="h-10 w-full rounded-md border bg-background px-2" value={base} onChange={(e) => setBase(e.target.value as Monitorado["target_basis"])}>
-                <option value="pessoa">pessoa (unitário)</option><option value="cabine">cabine</option><option value="total">total (todos)</option>
-              </select></div>
-          </div>
-          <CanalAviso id="a-canal" valor={canal} onChange={setCanal} />
-          <div><Label htmlFor="a-ate">Monitorar até</Label><Input id="a-ate" type="date" min={hojeSP()} value={ate} onChange={(e) => setAte(e.target.value)} />
-            <p className="mt-0.5 text-[11px] text-muted-foreground">Depois dessa data o alerta fica como encerrado (não some).</p></div>
-          <div>
-            <Label htmlFor="a-viagem">Viagem (opcional)</Label>
-            <Input id="a-viagem" list="viagens-cruzeiro" placeholder="Ex.: Férias janeiro, Europa 2027" value={viagem} onChange={(e) => setViagem(e.target.value)} />
-            <datalist id="viagens-cruzeiro">{viagens.map((v) => <option key={v} value={v} />)}</datalist>
-          </div>
-          <p className="text-[11px] text-muted-foreground">
-            {pax.adultos} adulto(s){pax.idades.length ? ` + crianças de ${pax.idades.join(", ")} anos` : ""} · {pax.cabines} cabine(s) · cabine {pax.tipo}.
-            As fontes publicam "a partir de, por pessoa em cabine dupla"; por cabine/total a comparação é estimada.
-          </p>
-          <Button className="w-full" size="lg" disabled={salvando} onClick={salvar}>{salvando ? "Salvando…" : "Salvar alerta"}</Button>
+          <SalvarAlerta
+            alvo={{ valor: alvo, setValor: setAlvo, tipo: base, setTipo: (v) => setBase(v as Monitorado["target_basis"]), simbolo: SIMBOLO[moeda],
+              opcoesTipo: [{ id: "pessoa", nome: "Por pessoa" }, { id: "cabine", nome: "Por cabine" }, { id: "total", nome: "Total (todos)" }],
+              dica: `${pax.adultos} adulto(s)${pax.idades.length ? ` + crianças de ${pax.idades.join(", ")} anos` : ""} · ${pax.cabines} cabine(s). As fontes publicam "a partir de, por pessoa em cabine dupla"; por cabine e total multiplicamos pelos passageiros.` }}
+            canal={{ valor: canal, setValor: setCanal }}
+            viagem={{ opcoes: viagens, sel: viagemSel, setSel: setViagemSel, nova: novaViagem, setNova: setNovaViagem }}
+            monitorAte={{ valor: ate, setValor: setAte, min: hojeSP(), dica: "Depois dessa data o alerta fica como encerrado (não some)." }}
+            botao={{ texto: "Salvar alerta", salvando, onClick: salvar }}
+          />
         </div>
       </DialogContent>
     </Dialog>
@@ -332,7 +323,7 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
     }
     const { error } = await db.from("cruise_alerts").update(campos).in("id", ids);
     if (error) { toast.error(error.message.includes("Limite") ? "Limite de 30 alertas de cruzeiro." : "Não foi possível salvar."); return false; }
-    toast.success(ok);
+    if (ok) toast.success(ok);
     onMudou();
     return true;
   };
@@ -368,6 +359,17 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
     } finally {
       setBuscando(new Set());
     }
+  };
+
+  // Reativar todos: pausados, atingidos e encerrados ("monitorar até" vencido → apaga a data, senão a pausa automática pausa de novo).
+  const reativarTodos = async (lista: Avaliado[]) => {
+    const alvo = lista.filter((a) => a.m.status !== "ativo" || a.encerrado);
+    if (!alvo.length) return;
+    const comData = alvo.filter((a) => a.encerrado).map((a) => a.m.id);
+    const semData = alvo.filter((a) => !a.encerrado).map((a) => a.m.id);
+    if (comData.length) await atualizar(comData, { status: "ativo", monitor_until: null }, "");
+    if (semData.length) await atualizar(semData, { status: "ativo" }, "");
+    toast.success(`${alvo.length} alerta(s) reativado(s)`);
   };
 
   const excluir = (lista: Monitorado[]) => setCaixa({
@@ -515,7 +517,7 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
     const fechado = !!fechados[g.chave];
     const comPreco = g.itens.filter((a) => a.preco).sort((x, y) => ordemReais(x.preco) - ordemReais(y.preco));
     const menor = comPreco[0];
-    const nAtivos = g.itens.filter((a) => a.m.status === "ativo").length;
+    const nAtivos = g.itens.filter((a) => a.m.status === "ativo" && !a.encerrado).length;
     const nPausados = g.itens.length - nAtivos;
     const ms = g.itens.map((a) => a.m);
     return (
@@ -536,8 +538,8 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
             <Button size="sm" className="min-w-[140px] flex-1 sm:flex-none" disabled={buscando.size > 0} onClick={() => buscarAgora(todosNaTela)}>
               <Search className="mr-1 h-4 w-4" aria-hidden />{buscando.size > 0 ? "Buscando…" : "Buscar agora"}
             </Button>
-            <Button size="sm" variant="outline" className="flex-1 sm:flex-none" disabled={!nAtivos} onClick={() => atualizar(ms.filter((m) => m.status === "ativo").map((m) => m.id), { status: "pausado" }, "Alertas pausados")}><Pause className="mr-1 h-4 w-4" aria-hidden />Pausar todos</Button>
-            <Button size="sm" variant="outline" className="flex-1 sm:flex-none" disabled={!nPausados} onClick={() => atualizar(ms.filter((m) => m.status !== "ativo").map((m) => m.id), { status: "ativo" }, "Alertas reativados")}><Play className="mr-1 h-4 w-4" aria-hidden />Reativar todos</Button>
+            <Button size="sm" variant="outline" className="flex-1 sm:flex-none" disabled={!nAtivos} onClick={() => atualizar(g.itens.filter((a) => a.m.status === "ativo" && !a.encerrado).map((a) => a.m.id), { status: "pausado" }, "Alertas pausados")}><Pause className="mr-1 h-4 w-4" aria-hidden />Pausar todos</Button>
+            <Button size="sm" variant="outline" className="flex-1 sm:flex-none" disabled={!nPausados} onClick={() => reativarTodos(g.itens)}><Play className="mr-1 h-4 w-4" aria-hidden />Reativar todos</Button>
             {modo === "viagem" && g.nome && <>
               <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => { setNomeTxt(g.nome ?? ""); setDlg({ modo: "renomear", grupo: g }); }}><Pencil className="mr-1 h-4 w-4" aria-hidden />Renomear</Button>
               <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => setCaixa({ titulo: "Desfazer viagem", acao: "Desfazer viagem", texto: `Desfazer a viagem "${g.nome}"? Os alertas continuam salvos em "Sem viagem".`,

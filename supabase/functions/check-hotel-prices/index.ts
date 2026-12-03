@@ -400,8 +400,12 @@ function validarPreview(p: any): { datas: { check_in: string; check_out: string 
 /** Preços da Booking gravados pelo robô diário (últimos 3 dias, mesmas datas do alerta) entram na decisão do aviso. */
 async function comBooking(admin: SupabaseClient, a: any, res: Awaited<ReturnType<typeof buscar>>) {
   const hoje = new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+  // Vale o preço da Booking de qualquer alerta do MESMO hotel com os mesmos hóspedes e quartos (alerta novo usa o que o robô já achou).
+  const { data: irmaos } = await admin.from("hotel_alerts").select("id, adults, rooms, children_ages").eq("hotel_id", a.hotel_id);
+  const mesmaOcupacao = (b: any) => b.adults === a.adults && b.rooms === a.rooms && JSON.stringify(b.children_ages ?? []) === JSON.stringify(a.children_ages ?? []);
+  const ids = [a.id, ...((irmaos ?? []) as any[]).filter((b) => b.id !== a.id && mesmaOcupacao(b)).map((b) => b.id)];
   const { data } = await admin.from("hotel_price_history").select("price_total, price_night, currency, url, check_in, check_out, checked_at")
-    .eq("alert_id", a.id).eq("source", "Booking.com").not("price_total", "is", null)
+    .in("alert_id", ids).eq("source", "Booking.com").not("price_total", "is", null)
     .gte("checked_at", new Date(Date.now() - 3 * 864e5).toISOString()).gte("check_in", hoje);
   const valeData = (ci: string, co: string) => a.search_mode === "exact" ? ci === a.check_in && co === a.check_out : !!a.depart_from && !!a.depart_to && ci >= a.depart_from && ci <= a.depart_to;
   const extras: Oferta[] = ((data ?? []) as any[]).filter((h) => h.check_in && h.check_out && valeData(h.check_in, h.check_out)).map((h) => ({

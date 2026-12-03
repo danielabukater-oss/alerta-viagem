@@ -21,6 +21,7 @@ import { FolderPlus, ChevronDown } from "lucide-react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import AirlineMultiSelect from "@/components/AirlineMultiSelect";
 import CampoNumero from "@/components/CampoNumero";
+import SalvarAlerta, { NOVA_VIAGEM, SEM_VIAGEM } from "@/components/SalvarAlerta";
 
 type Preview = { offers?: FlightOffer[]; top3?: FlightOffer[]; by_airline?: AirlinePrice[]; month_stats?: Array<{month: string; avg: number; min: number; samples: number}>; period_avg?: number | null; period_min?: number | null; samples?: number; best_price?: number | null; best_airline?: string | null; best_link?: string | null; best_flight_number?: string | null; best_google_flights_url?: string | null; best_skyscanner_url?: string | null; best_momondo_url?: string | null; serpapi_active?: boolean; error?: string };
 const AIRLINES = [ ["AD", "Azul"], ["LA", "LATAM"], ["G3", "GOL"], ["TP", "TAP"], ["AA", "American"], ["DL", "Delta"], ["UA", "United"], ["AF", "Air France"], ["KL", "KLM"], ["IB", "Iberia"], ["UX", "Air Europa"], ["LH", "Lufthansa"], ["BA", "British"], ["CM", "Copa"], ["AV", "Avianca"], ["EK", "Emirates"], ["QR", "Qatar"], ["TK", "Turkish"] ];
@@ -335,57 +336,14 @@ const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => vo
             })()}
           </section>}
 
-          <div className="grid sm:grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label htmlFor="targetPrice" className="flex items-center gap-2"><DollarSign className="w-4 h-4 text-accent" aria-hidden />Preço-Alvo (R$)</Label>
-              <Input id="targetPrice" inputMode="decimal" placeholder={f.targetType === "total" ? "Ex: 6000" : "Ex: 1500"} value={f.targetPrice}
-                onChange={(e) => set("targetPrice", limparReais(e.target.value))} />
-              <div className="grid grid-cols-2 gap-2">
-                <div className="space-y-1">
-                  <Label htmlFor="targetType" className="text-xs">Valor do alvo</Label>
-                  <Select value={f.targetType} onValueChange={(v) => set("targetType", v)}>
-                    <SelectTrigger id="targetType"><SelectValue /></SelectTrigger>
-                    <SelectContent><SelectItem value="pessoa">Por pessoa</SelectItem><SelectItem value="total">Total (todos)</SelectItem></SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs">Passageiros</Label>
-                  <CampoNumero aria-label="Passageiros" min={1} max={9} value={f.passengers} onChange={(n) => set("passengers", n)} />
-                </div>
-              </div>
-              {f.targetType === "total" && <p className="text-xs text-muted-foreground">Avisamos quando o preço por pessoa × {f.passengers} passageiro(s) ficar no alvo ou abaixo.</p>}
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="email" className="flex items-center gap-2"><Mail className="w-4 h-4 text-primary" aria-hidden />E-mail para Alertas</Label>
-              <Input id="email" type="email" placeholder="seu@email.com" value={f.email} onChange={(e) => set("email", e.target.value)} />
-            </div>
-          </div>
-          {preview?.period_min != null && Number(f.targetPrice) > 0 && Number(f.targetPrice) < preview.period_min * .5 && <p className="text-sm text-muted-foreground" role="status">Seu preço-alvo está abaixo de 50% do menor preço encontrado. Talvez seja difícil encontrar uma oferta nesse valor.</p>}
-
-          <Collapsible className="border-t pt-6">
+          <Collapsible className="border-t pt-4">
             <CollapsibleTrigger className="group flex w-full items-start justify-between gap-2 text-left rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-              <span className="min-w-0"><span className="block font-semibold text-sm text-muted-foreground">Preferências Opcionais</span>
-                <span className="block text-xs text-muted-foreground">{({ "6h": "A cada 6h", "12h": "A cada 12h", "24h": "1 vez por dia" } as Record<string, string>)[f.frequency] ?? f.frequency} · {({ any: "Qualquer escala", "0": "Voo direto", "1": "Até 1 escala", "2": "Até 2 escalas" } as Record<string, string>)[f.maxStops] ?? f.maxStops} · {({ any: "Qualquer bagagem", included: "Bagagem incluída", "not-required": "Sem bagagem" } as Record<string, string>)[f.checkedBaggage] ?? f.checkedBaggage}</span></span>
+              <span className="min-w-0"><span className="block font-semibold text-sm text-muted-foreground">Preferências do voo (opcional)</span>
+                <span className="block text-xs text-muted-foreground">{({ any: "Qualquer escala", "0": "Voo direto", "1": "Até 1 escala", "2": "Até 2 escalas" } as Record<string, string>)[f.maxStops] ?? f.maxStops} · {({ any: "Qualquer bagagem", included: "Bagagem incluída", "not-required": "Sem bagagem" } as Record<string, string>)[f.checkedBaggage] ?? f.checkedBaggage}</span></span>
               <ChevronDown className="h-4 w-4 mt-0.5 shrink-0 transition-transform group-data-[state=open]:rotate-180" aria-hidden />
             </CollapsibleTrigger>
             <CollapsibleContent className="pt-4">
             <div className="grid sm:grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="monitorUntil">Monitorar até (opcional)</Label>
-                <Input id="monitorUntil" type="date" min={todayStr()} value={f.monitorUntil} onChange={(e) => set("monitorUntil", e.target.value)} />
-                <p className="text-xs text-muted-foreground">Depois dessa data o alerta é pausado sozinho. Vazio = até a data da viagem.</p>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="frequency" className="flex items-center gap-2"><Clock className="w-4 h-4" aria-hidden />Frequência</Label>
-                <Select value={f.frequency} onValueChange={(v) => set("frequency", v)}>
-                  <SelectTrigger id="frequency"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="6h">A cada 6 horas</SelectItem>
-                    <SelectItem value="12h">A cada 12 horas</SelectItem>
-                    <SelectItem value="24h">1 vez por dia</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
               <div className="space-y-2">
                 <Label htmlFor="maxStops">Escalas</Label>
                 <Select value={f.maxStops} onValueChange={(v) => set("maxStops", v)}>
@@ -413,45 +371,23 @@ const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => vo
             </CollapsibleContent>
           </Collapsible>
 
-          <div className="border-t pt-6 space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="notifyChannel" className="flex items-center gap-2"><MessageCircle className="w-4 h-4" aria-hidden />Receber alerta por</Label>
-              <Select value={f.notifyChannel} onValueChange={(v) => set("notifyChannel", v)}>
-                <SelectTrigger id="notifyChannel"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="email">E-mail</SelectItem>
-                  <SelectItem value="whatsapp">WhatsApp</SelectItem>
-                  <SelectItem value="both">Ambos</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            {user && needsWa && !hasWa && (
-              <div className="flex flex-wrap items-center gap-3 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm" role="alert">
-                <AlertTriangle className="w-4 h-4 text-destructive shrink-0" aria-hidden />
-                <span className="flex-1 min-w-[180px]">Seu perfil ainda não tem celular e Chave CallMeBot.</span>
-                <Button type="button" size="sm" variant="outline" onClick={onOpenProfile}>Configurar WhatsApp</Button>
-              </div>
-            )}
-          </div>
-
-          {user && <div className="space-y-2">
-            <Label htmlFor="trip" className="flex items-center gap-2"><FolderPlus className="w-4 h-4" aria-hidden />Viagem (opcional)</Label>
-            <Select value={tripSel} onValueChange={setTripSel}>
-              <SelectTrigger id="trip"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="__none">Sem viagem</SelectItem>
-                {trips.map((t) => <SelectItem key={t} value={t}>{t}</SelectItem>)}
-                <SelectItem value="__new">+ Nova viagem</SelectItem>
-              </SelectContent>
-            </Select>
-            {tripSel === "__new" && <Input aria-label="Nome da nova viagem" maxLength={60} placeholder="Ex: Viagem Outubro" value={newTrip} onChange={(e) => setNewTrip(e.target.value)} />}
-          </div>}
+          {/* Bloco padrão "Salvar alerta" (igual em Hotéis e Cruzeiros). */}
+          <SalvarAlerta
+            alvo={{ valor: f.targetPrice, setValor: (v) => set("targetPrice", v), tipo: f.targetType, setTipo: (v) => set("targetType", v), obrigatorio: true,
+              opcoesTipo: [{ id: "pessoa", nome: "Por pessoa" }, { id: "total", nome: "Total (todos)" }],
+              extra: <div className="flex items-center gap-2 pt-1"><span className="text-xs">Passageiros</span><div className="w-36"><CampoNumero aria-label="Passageiros" min={1} max={9} value={f.passengers} onChange={(n) => set("passengers", n)} /></div></div>,
+              dica: preview?.period_min != null && Number(f.targetPrice) > 0 && Number(f.targetPrice) < preview.period_min * .5 ? "Seu preço-alvo está abaixo de 50% do menor preço encontrado. Talvez seja difícil encontrar uma oferta nesse valor."
+                : f.targetType === "total" ? `Avisamos quando o preço por pessoa × ${f.passengers} passageiro(s) ficar no alvo ou abaixo.` : "Compara com o preço por pessoa." }}
+            canal={{ valor: f.notifyChannel, setValor: (v) => set("notifyChannel", v), semPadrao: true }}
+            viagem={user ? { opcoes: trips, sel: tripSel === "__none" ? SEM_VIAGEM : tripSel === "__new" ? NOVA_VIAGEM : tripSel, setSel: (v) => setTripSel(v === SEM_VIAGEM ? "__none" : v === NOVA_VIAGEM ? "__new" : v), nova: newTrip, setNova: setNewTrip } : undefined}
+            frequencia={{ valor: f.frequency, setValor: (v) => set("frequency", v) }}
+            monitorAte={{ valor: f.monitorUntil, setValor: (v) => set("monitorUntil", v), min: todayStr(), dica: "Depois dessa data o alerta é pausado sozinho. Vazio = até a data da viagem." }}
+            extras={<div className="space-y-1"><label htmlFor="email" className="text-xs font-medium">E-mail para os avisos</label><Input id="email" type="email" placeholder="seu@email.com" value={f.email} onChange={(e) => set("email", e.target.value)} /></div>}
+            onConfigurarWhatsApp={onOpenProfile}
+            botao={{ texto: user ? "Criar alerta de preço" : "Entre para criar seu alerta", salvando: saving, submit: true }}
+          />
           {savedTrip && <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border/50 p-3 text-sm" role="status"><span className="flex-1">Alerta salvo na viagem <strong>{savedTrip}</strong>.</span><Button type="button" size="sm" variant="outline" onClick={() => { setTripSel(savedTrip); setSavedTrip(null); document.getElementById("origin")?.focus(); }}>Criar outro alerta nesta viagem</Button></div>}
 
-          <Button type="submit" disabled={saving} className="w-full bg-gradient-sky hover:opacity-90 transition-opacity text-lg py-6">
-            {!user && <Lock className="w-5 h-5 mr-2" aria-hidden />}
-            {user ? (saving ? "Salvando..." : "Criar Alerta de Preço") : "Entre para criar seu alerta"}
-          </Button>
         </form>
       </CardContent>
     </Card>

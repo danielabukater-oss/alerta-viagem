@@ -214,14 +214,16 @@ const AlertsPanel = () => {
   };
 
   const reactivateGroup = async (g: Group) => {
-    const targets = g.alerts.filter((a) => a.status !== "active");
+    // Inclui os encerrados ("monitorar até" vencido): reativa e apaga a data vencida, senão a pausa automática pausa de novo.
+    const targets = g.alerts.filter((a) => a.status !== "active" || encerrado(a.monitor_until));
     if (!targets.length) return;
     let slots = Math.max(0, 10 - activeCount);
     let ok = 0, failed = 0;
     for (const a of targets) {
-      if (slots <= 0) { failed++; continue; }
-      const { error } = await supabase.from("flight_alerts").update({ status: "active" }).eq("id", a.id);
-      if (error) failed++; else { ok++; slots--; }
+      const jaAtivo = a.status === "active";
+      if (!jaAtivo && slots <= 0) { failed++; continue; }
+      const { error } = await supabase.from("flight_alerts").update({ status: "active", ...(encerrado(a.monitor_until) ? { monitor_until: null } : {}) } as never).eq("id", a.id);
+      if (error) failed++; else { ok++; if (!jaAtivo) slots--; }
     }
     toast(failed
       ? { title: ok ? `${ok} reativado(s), ${failed} não` : "Nenhum alerta reativado", description: `${failed} alerta(s) não puderam ser reativados: o limite é de 10 alertas ativos.`, variant: "destructive" }
@@ -477,7 +479,7 @@ const AlertsPanel = () => {
             <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => pauseGroup(g)} disabled={!g.alerts.some((a) => a.status === "active")}>
               <Pause className="w-4 h-4 mr-1" aria-hidden />Pausar todos
             </Button>
-            <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => reactivateGroup(g)} disabled={!g.alerts.some((a) => a.status !== "active")}>
+            <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => reactivateGroup(g)} disabled={!g.alerts.some((a) => a.status !== "active" || encerrado(a.monitor_until))}>
               <Play className="w-4 h-4 mr-1" aria-hidden />Reativar todos
             </Button>
             {modo === "viagem" && g.name && <>

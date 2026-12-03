@@ -165,12 +165,15 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
   const groups = groupAlerts(alerts);
   const tripNames = groups.filter((g) => g.name).map((g) => g.name as string).sort((a, b) => a.localeCompare(b, "pt-BR"));
   // Preço comparável ao alvo: diária (menor diária das ofertas/observações recentes) ou total.
+  // Alertas do mesmo hotel com os mesmos hóspedes/quartos: o preço da Booking de um vale para os outros (alerta novo já mostra).
+  const mesmoHotel = (a: HotelAlert) => new Set(alerts.filter((b) => b.hotel_id === a.hotel_id && b.adults === a.adults && b.rooms === a.rooms
+    && JSON.stringify(b.children_ages ?? []) === JSON.stringify(a.children_ages ?? [])).map((b) => b.id));
   const noites = (a: HotelAlert) => (a.check_in && a.check_out ? Math.max(1, Math.round((Date.parse(a.check_out) - Date.parse(a.check_in)) / 864e5)) : null);
   // Menor diária (por noite) das ofertas/observações recentes: é o que a página mostra (gráfico, valores, grupo).
   const menorDiaria = (a: HotelAlert): number | null => {
     const ofs = ((a.last_result?.ofertas ?? []) as Oferta[]).filter((o) => obsDoAlerta(a, o.check_in, o.check_out)).map((o) => o.price_night).filter((v): v is number => v != null);
     const desde = Date.now() - 3 * 864e5;
-    const obs = (data?.hist ?? []).filter((h) => h.alert_id === a.id && h.price_night != null && Date.parse(h.checked_at) >= desde && obsDoAlerta(a, h.check_in, h.check_out)).map((h) => Number(h.price_night));
+    const obs = (data?.hist ?? []).filter((h) => (h.alert_id === a.id || (h.source === "Booking.com" && mesmoHotel(a).has(h.alert_id))) && h.price_night != null && Date.parse(h.checked_at) >= desde && obsDoAlerta(a, h.check_in, h.check_out)).map((h) => Number(h.price_night));
     const todas = [...ofs, ...obs];
     if (todas.length) return Math.min(...todas);
     const n = noites(a);
@@ -212,21 +215,27 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
     const t = toast({ title: `Atualizando 1 de ${total}…` });
     let best: { price: number; url: string | null; a: HotelAlert; src: string } | null = null;
     let fails = 0;
-    for (let i = 0; i < total; i++) {
-      const a = g.alerts[i];
-      t.update({ id: t.id, title: `Atualizando ${i + 1} de ${total}…`, description: a.hotels?.name ?? "" });
+    const avisados: string[] = [];
+    // 3 hotéis ao mesmo tempo (cada um leva ~20 s): termina antes de a pessoa sair da página.
+    let feitos = 0;
+    const umAlerta = async (a: HotelAlert) => {
       const { data: r, error } = await supabase.functions.invoke("check-hotel-prices", { body: { alert_id: a.id } });
-      if (error || r?.error) { fails++; continue; }
+      feitos++;
+      t.update({ id: t.id, title: `Atualizando… ${feitos} de ${total} prontos`, description: a.hotels?.name ?? "" });
+      if (r?.avisado) avisados.push(a.hotels?.name ?? "Hotel");
+      if (error || r?.error) { fails++; return; }
       const ofertas = (r?.ofertas ?? []) as Oferta[];
       // Compara pela diária (por noite): estadias de tamanhos diferentes ficam comparáveis.
       const diaria = (o: Oferta) => o.price_night != null ? Number(o.price_night) : o.check_in && o.check_out ? o.price_total! / Math.max(1, Math.round((Date.parse(o.check_out) - Date.parse(o.check_in)) / 864e5)) : o.price_total!;
       const m = ofertas.filter((o) => o.price_total != null).sort((x, y) => diaria(x) - diaria(y))[0];
       if (m && (!best || diaria(m) < best.price)) best = { price: diaria(m), url: m.url, a, src: m.source };
       setOpenOffers((o) => ({ ...o, [a.id]: true }));
-    }
+    };
+    const fila = [...g.alerts];
+    await Promise.all(Array.from({ length: Math.min(3, fila.length) }, async () => { while (fila.length) await umAlerta(fila.shift()!); }));
     setBusyGroup(null);
     refresh();
-    const failTxt = fails ? ` · ${fails} sem resposta` : "";
+    const failTxt = (fails ? ` · ${fails} sem resposta` : "") + (avisados.length ? ` · ALVO ATINGIDO, aviso enviado: ${avisados.join(", ")}` : "");
     if (best) {
       const url = best.url;
       t.update({ id: t.id, title: `Menor diária do grupo: ${brl(best.price)}/noite`, description: `${best.a.hotels?.name ?? ""} · ${best.src} · ${total} alerta(s) atualizado(s)${failTxt}`,
@@ -253,14 +262,16 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
   };
 
   const reactivateGroup = async (g: Group) => {
-    const targets = g.alerts.filter((a) => a.status !== "active" && a.status !== "expired");
+    // Inclui os encerrados ("monitorar até" vencido): reativa e apaga a data vencida (expirado = datas da viagem já passaram, não volta).
+    const targets = g.alerts.filter((a) => a.status !== "expired" && (a.status !== "active" || encerrado(a.monitor_until)));
     if (!targets.length) return;
     let slots = Math.max(0, LIMITE_ATIVOS - activeCount);
     let ok = 0, failed = 0;
     for (const a of targets) {
-      if (slots <= 0) { failed++; continue; }
-      const { error } = await db.from("hotel_alerts").update({ status: "active", fail_count: 0, next_check_at: new Date().toISOString() }).eq("id", a.id);
-      if (error) failed++; else { ok++; slots--; }
+      const jaAtivo = a.status === "active";
+      if (!jaAtivo && slots <= 0) { failed++; continue; }
+      const { error } = await db.from("hotel_alerts").update({ status: "active", fail_count: 0, next_check_at: new Date().toISOString(), ...(encerrado(a.monitor_until) ? { monitor_until: null } : {}) }).eq("id", a.id);
+      if (error) failed++; else { ok++; if (!jaAtivo) slots--; }
     }
     toast(failed
       ? { title: ok ? `${ok} reativado(s), ${failed} não` : "Nenhum alerta reativado", description: `O limite é de ${LIMITE_ATIVOS} alertas de hotel ativos.`, variant: "destructive" }
@@ -406,7 +417,7 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
     // Ofertas da última verificação + preço da Booking do robô diário (últimos 3 dias, a observação mais nova por datas).
     const desde = Date.now() - 3 * 864e5;
     const booking = new Map<string, Oferta>();
-    for (const h of (data?.hist ?? []).filter((h) => h.alert_id === a.id && h.source === "Booking.com" && h.price_total != null && Date.parse(h.checked_at) >= desde && obsDoAlerta(a, h.check_in, h.check_out))) {
+    for (const h of (data?.hist ?? []).filter((h) => mesmoHotel(a).has(h.alert_id) && h.source === "Booking.com" && h.price_total != null && Date.parse(h.checked_at) >= desde && obsDoAlerta(a, h.check_in, h.check_out))) {
       booking.set(`${h.check_in}|${h.check_out}`, { source: `Booking.com (robô diário, ${fmtDT(h.checked_at)})`, tipo: "ota_api", price_total: Number(h.price_total), price_night: h.price_night != null ? Number(h.price_night) : null, url: h.url ?? null, promo_text: null, check_in: h.check_in!, check_out: h.check_out! });
     }
     const ofertas = [...((a.last_result?.ofertas ?? []) as Oferta[]), ...booking.values()];
@@ -549,7 +560,7 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
               {running ? <Loader2 className="w-4 h-4 mr-1 animate-spin" aria-hidden /> : <Search className="w-4 h-4 mr-1" aria-hidden />}Buscar agora
             </Button>
             <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => pauseGroup(g)} disabled={!g.alerts.some((a) => a.status === "active")}><Pause className="w-4 h-4 mr-1" aria-hidden />Pausar todos</Button>
-            <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => reactivateGroup(g)} disabled={!g.alerts.some((a) => a.status !== "active" && a.status !== "expired")}><Play className="w-4 h-4 mr-1" aria-hidden />Reativar todos</Button>
+            <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => reactivateGroup(g)} disabled={!g.alerts.some((a) => a.status !== "expired" && (a.status !== "active" || encerrado(a.monitor_until)))}><Play className="w-4 h-4 mr-1" aria-hidden />Reativar todos</Button>
             {modo === "viagem" && g.name && <>
               <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => openRename(g)}><Pencil className="w-4 h-4 mr-1" aria-hidden />Renomear</Button>
               <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => ungroup(g)}><Ungroup className="w-4 h-4 mr-1" aria-hidden />Desfazer viagem</Button>
