@@ -22,7 +22,8 @@ import { obsDoAlerta, useHotelAlerts } from "@/components/HotelAlertsPanel";
 import { ChaveAgrupar, encerrado, lerPreferencia, gravarPreferencia, type ModoAgrupar } from "@/components/PriceVisuals";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
-import type { Monitorado } from "@/lib/cruzeiros";
+import { FILTROS_PADRAO, linksDaSaida, linksDeBusca, type Monitorado, type Saida } from "@/lib/cruzeiros";
+import { linksComparacao } from "@/lib/hotelBuscaLocal";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = supabase as any;
@@ -65,10 +66,10 @@ const dinheiro = (v: number, moeda = "BRL") => v.toLocaleString("pt-BR", { style
 
 const PLURAL: Record<Tipo, string> = { passagem: "Passagens", hotel: "Hotéis", cruzeiro: "Cruzeiros" };
 // Cores por categoria (iguais às dos sites: azul passagens, laranja hotéis, verde-água cruzeiros).
-const COR_TIPO: Record<Tipo, { nome: string; cls: string; Icone: typeof Plane; borda: string; fundo: string; bola: string; chipOn: string }> = {
-  passagem: { nome: "Passagem", cls: "bg-blue-100 text-blue-900", Icone: Plane, borda: "border-l-blue-500", fundo: "bg-blue-50/60", bola: "bg-gradient-to-br from-blue-500 to-violet-600", chipOn: "bg-blue-600 text-white border-blue-600" },
-  hotel: { nome: "Hotel", cls: "bg-amber-100 text-amber-900", Icone: BedDouble, borda: "border-l-amber-500", fundo: "bg-amber-50/60", bola: "bg-gradient-to-br from-amber-500 to-rose-500", chipOn: "bg-amber-500 text-white border-amber-500" },
-  cruzeiro: { nome: "Cruzeiro", cls: "bg-teal-100 text-teal-900", Icone: Ship, borda: "border-l-teal-500", fundo: "bg-teal-50/60", bola: "bg-gradient-to-br from-sky-500 to-teal-600", chipOn: "bg-teal-600 text-white border-teal-600" },
+const COR_TIPO: Record<Tipo, { nome: string; cls: string; Icone: typeof Plane; borda: string; fundo: string; bola: string; chipOn: string; chipOff: string }> = {
+  passagem: { nome: "Passagem", cls: "bg-blue-100 text-blue-900", Icone: Plane, borda: "border-l-blue-500", fundo: "bg-blue-50/60", bola: "bg-gradient-to-br from-blue-500 to-violet-600", chipOn: "bg-blue-600 text-white border-blue-600", chipOff: "border-blue-300 bg-white text-blue-800" },
+  hotel: { nome: "Hotel", cls: "bg-amber-100 text-amber-900", Icone: BedDouble, borda: "border-l-amber-500", fundo: "bg-amber-50/60", bola: "bg-gradient-to-br from-amber-500 to-rose-500", chipOn: "bg-amber-500 text-white border-amber-500", chipOff: "border-amber-300 bg-white text-amber-800" },
+  cruzeiro: { nome: "Cruzeiro", cls: "bg-teal-100 text-teal-900", Icone: Ship, borda: "border-l-teal-500", fundo: "bg-teal-50/60", bola: "bg-gradient-to-br from-sky-500 to-teal-600", chipOn: "bg-teal-600 text-white border-teal-600", chipOff: "border-teal-300 bg-white text-teal-800" },
 };
 
 export default function MeusAlertas() {
@@ -80,8 +81,11 @@ export default function MeusAlertas() {
   const [pessoasPassagem, setPessoasPassagem] = useState<Record<string, number>>({});
   // Filtros fixos (linhas de botões), lembrados no navegador.
 
-  const [cat, setCatState] = useState<"todas" | Tipo>(() => lerPreferencia<"todas" | Tipo>("meus-alertas-categoria", "todas"));
-  const setCat = (v: typeof cat) => { setCatState(v); gravarPreferencia("meus-alertas-categoria", v); };
+  // Filtros de seleção múltipla: categorias e viagens marcadas. Conjunto vazio = mostra tudo.
+  const [cats, setCats] = useState<Set<Tipo>>(new Set());
+  const [viagensSel, setViagensSel] = useState<Set<string>>(new Set());
+  const alternarCat = (t: Tipo) => setCats((x) => { const n = new Set(x); if (n.has(t)) n.delete(t); else n.add(t); return n; });
+  const alternarViagem = (v: string) => setViagensSel((x) => { const n = new Set(x); if (n.has(v)) n.delete(v); else n.add(v); return n; });
   const soAtivos = false; // a central mostra ativos e pausados (para poder reativar)
   const [modo, setModoState] = useState<ModoAgrupar>(() => lerPreferencia("meus-alertas-agrupar", "viagem"));
   const setModo = (v: ModoAgrupar) => { setModoState(v); gravarPreferencia("meus-alertas-agrupar", v); };
@@ -105,12 +109,12 @@ export default function MeusAlertas() {
     queryKey: ["cruise-sailings-alertas", idsSaidas.join(",")], enabled: idsSaidas.length > 0,
     queryFn: async () => {
       const [{ data, error }, { data: pr }] = await Promise.all([
-        db.from("cruise_sailings").select("id, ship, line, embark_port, embark_date, disembark_port, disembark_date, nights, itinerary, official_url").in("id", idsSaidas),
+        db.from("cruise_sailings").select("id, ship, line, embark_port, embark_country, embark_date, disembark_port, disembark_date, nights, itinerary, official_url").in("id", idsSaidas),
         db.from("cruise_prices").select("sailing_id, price, currency, basis, source, source_url, observed_at").in("sailing_id", idsSaidas).order("observed_at", { ascending: false }).limit(500),
       ]);
       if (error) throw error;
       return {
-        saidas: (data ?? []) as { id: string; ship: string; line: string | null; embark_port: string | null; embark_date: string; disembark_port: string | null; disembark_date: string | null; nights: number | null; itinerary: string[] | null; official_url: string | null }[],
+        saidas: (data ?? []) as { id: string; ship: string; line: string | null; embark_port: string | null; embark_country: string | null; embark_date: string; disembark_port: string | null; disembark_date: string | null; nights: number | null; itinerary: string[] | null; official_url: string | null }[],
         precos: (pr ?? []) as { sailing_id: string; price: number; currency: string; basis: string | null; source: string; source_url: string | null; observed_at: string }[],
       };
     },
@@ -203,6 +207,14 @@ export default function MeusAlertas() {
         ...(a.hotels?.booking_url ? [{ nome: "Booking.com", url: a.hotels.booking_url }] : []),
         ...(a.hotels?.official_url ? [{ nome: "Site oficial", url: a.hotels.official_url }] : []),
         ...(a.hotels?.tripadvisor_key ? [{ nome: "TripAdvisor", url: `https://www.tripadvisor.com.br/Hotel_Review-${a.hotels.tripadvisor_key}` }] : []),
+        // Opções de compra já com as datas e hóspedes (melhor oferta, datas fixas ou 1ª data da busca flexível).
+        ...(() => {
+          const ci = mo?.ci ?? a.check_in ?? a.depart_from ?? null;
+          const co = mo?.co ?? a.check_out ?? (ci ? somaDias(ci, a.nights_min ?? 1) : null);
+          if (!ci || !co || !a.hotels?.name) return [];
+          return linksComparacao(a.hotels.name, a.hotels.city ?? null, { check_in: ci, check_out: co, adults: a.adults, children_ages: a.children_ages ?? [], rooms: a.rooms })
+            .map((l) => ({ nome: `${l.source} (${fmtData(ci)} > ${fmtData(co)})`, url: l.url }));
+        })(),
       ].filter((l, i, arr) => arr.findIndex((x) => x.url === l.url) === i);
       out.push({
         ficha: fichaHotel, links: linksHotel,
@@ -243,8 +255,13 @@ export default function MeusAlertas() {
       ];
       const linksCruzeiro = [
         ...(pc?.source_url ? [{ nome: `Preço (${pc.source})`, url: pc.source_url }] : []),
-        ...(saida?.official_url ? [{ nome: "Página oficial", url: saida.official_url }] : []),
-      ];
+        // Onde comprar: links da própria saída (oficial, MSC/Costa, CVC, Vacations To Go, Google) ou da busca salva.
+        ...(() => {
+          const paxL = { adultos: m.adults, criancas: m.children_ages?.length ?? 0 };
+          const ls = saida ? linksDaSaida({ ...saida, itinerary: saida.itinerary ?? [] } as unknown as Saida, paxL) : linksDeBusca({ ...FILTROS_PADRAO, ...(m.search ?? {}) }, paxL);
+          return ls.map((l) => ({ nome: l.fonte, url: l.url }));
+        })(),
+      ].filter((l, i, arr) => arr.findIndex((x) => x.url === l.url) === i).slice(0, 6);
       out.push({
         ficha: fichaCruzeiro, links: linksCruzeiro,
         id: `cruzeiro:${m.id}`, tipo: "cruzeiro", titulo: m.label,
@@ -267,7 +284,8 @@ export default function MeusAlertas() {
 
   const norm = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   const visiveis = itens.filter((i) =>
-    (cat === "todas" || i.tipo === cat)
+    (!cats.size || cats.has(i.tipo))
+    && (!viagensSel.size || viagensSel.has(i.viagem ?? "__sem"))
   );
 
   // Sugestão por preço: o mais barato (em reais) de cada categoria dentro de cada viagem.
@@ -513,21 +531,37 @@ export default function MeusAlertas() {
         </section>
 
         <div className="space-y-3 rounded-2xl border bg-card p-3 text-sm shadow-sm">
-          <div className="grid grid-cols-3 gap-2" role="group" aria-label="Mostrar categoria">
-            {(["passagem", "hotel", "cruzeiro"] as Tipo[]).map((t) => {
-              const T = COR_TIPO[t];
-              const on = cat === "todas" || cat === t;
-              return (
-                <button key={t} type="button" aria-pressed={cat === t} onClick={() => setCat(cat === t ? "todas" : t)}
-                  className={`flex flex-col items-center gap-0.5 rounded-xl border-2 px-1 py-2 text-xs font-semibold transition-colors ${on ? T.chipOn : "border-dashed bg-background text-muted-foreground"}`}>
-                  <T.Icone className="h-5 w-5" aria-hidden />
-                  <span>{PLURAL[t]}</span>
-                  <span className={`rounded-full px-1.5 text-[10px] ${on ? "bg-white/25" : "bg-muted"}`}>{itens.filter((i) => i.tipo === t).length}</span>
-                </button>
-              );
-            })}
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Categorias">
+              {(["passagem", "hotel", "cruzeiro"] as Tipo[]).map((t) => {
+                const T = COR_TIPO[t];
+                const on = cats.has(t);
+                return (
+                  <button key={t} type="button" aria-pressed={on} onClick={() => alternarCat(t)}
+                    className={`inline-flex items-center gap-1.5 rounded-full border-2 px-3 py-1.5 text-xs font-semibold transition-colors ${on ? T.chipOn : T.chipOff}`}>
+                    <T.Icone className="h-4 w-4" aria-hidden />{PLURAL[t]}
+                    <span className={`rounded-full px-1.5 text-[10px] ${on ? "bg-white/25" : "bg-muted text-foreground"}`}>{itens.filter((i) => i.tipo === t).length}</span>
+                  </button>
+                );
+              })}
+            </div>
+            {nomesViagens.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Viagens">
+                {[...nomesViagens, ...(itens.some((i) => !i.viagem) ? ["__sem"] : [])].map((v) => {
+                  const on = viagensSel.has(v);
+                  return (
+                    <button key={v} type="button" aria-pressed={on} onClick={() => alternarViagem(v)}
+                      className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${on ? "border-emerald-600 bg-emerald-600 text-white" : "border-emerald-300 bg-white text-emerald-900"}`}>
+                      {v === "__sem" ? "Sem viagem" : v}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            <p className="text-[11px] text-muted-foreground">
+              {cats.size || viagensSel.size ? <>Mostrando só o que está marcado. <button type="button" className="text-blue-700 underline" onClick={() => { setCats(new Set()); setViagensSel(new Set()); }}>Mostrar tudo</button></> : "Toque nas categorias ou viagens para ver só elas (dá para escolher mais de uma)."}
+            </p>
           </div>
-          {cat !== "todas" && <p className="-mt-1 text-center text-[11px] text-muted-foreground">Mostrando só {PLURAL[cat].toLowerCase()}. Toque de novo para ver todas.</p>}
           <ChaveAgrupar modo={modo} onChange={setModo} rotuloDestino="Categoria" />
           <Button className="w-full bg-gradient-to-r from-emerald-600 to-cyan-700 text-white hover:opacity-90" onClick={sugerir} disabled={!visiveis.some((i) => i.preco != null)}>
             <Lightbulb className="mr-1 h-4 w-4" aria-hidden />Sugerir a combinação mais barata
