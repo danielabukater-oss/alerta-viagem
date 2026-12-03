@@ -873,6 +873,40 @@ export type Database = {
         }
         Relationships: []
       }
+      notification_log: {
+        Row: {
+          alert_id: string | null
+          channel: string
+          created_at: string
+          id: number
+          ok: boolean
+          reply: string | null
+          site: string
+          user_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          alert_id?: string | null
+          channel: string
+          created_at?: string
+          id?: number
+          ok: boolean
+          reply?: string | null
+          site: string
+          user_id?: string | null
+        }
+        Update: {
+          alert_id?: string | null
+          channel?: string
+          created_at?: string
+          id?: number
+          ok?: boolean
+          reply?: string | null
+          site?: string
+          user_id?: string | null
+        }
+        Relationships: []
+      }
       profiles: {
         Row: {
           callmebot_apikey: string | null
