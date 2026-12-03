@@ -12,6 +12,7 @@ import { buscarPrecosLocal, combinacoes, linkBookingHotel, ofertasBooking, type 
 import HotelMap from "@/components/HotelMap";
 import CampoNumero from "@/components/CampoNumero";
 import { hojeSP, lerReais, limparReais } from "@/lib/datas";
+import { normalizarBooking, type LinksAuto } from "@/lib/linksAuto";
 import CriancasIdades, { idadesOk } from "@/components/CriancasIdades";
 import HotelAlertsPanel, { useHotelAlerts } from "@/components/HotelAlertsPanel";
 import HotelBestOffers, { contarOfertasHotel, ofertasDeHotel } from "@/components/HotelBestOffers";
@@ -71,6 +72,7 @@ interface HotelRow {
   booking_name?: string | null;
   booking_status?: string | null;
   booking_checked_at?: string | null;
+  links_auto?: LinksAuto | null;
 }
 
 interface Oferta {
@@ -477,6 +479,65 @@ function EscolherHotel({ onSalvar, onSalvarManual, onSalvarLink }: { onSalvar: (
   );
 }
 
+// ---------------- Links achados automaticamente (Booking / TripAdvisor) ----------------
+
+// O robô diário procura o hotel na Booking e no TripAdvisor quando a pessoa não colou os links.
+// Só grava sozinho quando o nome bate e a localização confere (ou as duas fontes concordam entre si);
+// no meio-termo deixa uma sugestão para a pessoa confirmar aqui. "Não é este hotel" desfaz e bloqueia o link.
+function LinksAchados({ hotel, onAtualizar }: { hotel: HotelRow; onAtualizar: () => Promise<unknown> }) {
+  const la = hotel.links_auto;
+  const [salvando, setSalvando] = useState(false);
+  if (!la || la.status === "usuario" || la.status === "rejeitado") return null;
+  const bk = la.booking, ta = la.tripadvisor;
+  const quando = la.conferido_em ? new Date(la.conferido_em).toLocaleDateString("pt-BR") : "";
+  const gravar = async (dados: Record<string, unknown>, ok: string) => {
+    setSalvando(true);
+    const { error } = await db.from("hotels").update(dados).eq("id", hotel.id);
+    setSalvando(false);
+    if (error) return toast.error("Não foi possível salvar. Tente de novo.");
+    toast.success(ok);
+    await onAtualizar();
+  };
+  const rejeitados = [...(la.rejeitados ?? []), ...(bk?.url ? [bk.url] : []), ...(ta?.key ? [ta.key] : [])];
+  // Desfaz só o que o robô pôs (link colado pela pessoa fica).
+  const naoEEste = () => gravar({
+    ...(bk?.auto && hotel.booking_url === bk.url ? { booking_url: null, booking_status: null, booking_name: null } : {}),
+    ...(ta?.auto && hotel.tripadvisor_key === ta.key ? { tripadvisor_key: null } : {}),
+    links_auto: { ...la, status: "rejeitado", rejeitados, conferido_em: new Date().toISOString() },
+  }, "Pronto: links tirados. O robô não vai sugerir esse de novo — se quiser, cole o link certo.");
+  const confirmar = () => gravar({
+    ...(bk?.url && !hotel.booking_url ? { booking_url: bk.url, booking_status: null } : {}),
+    ...(ta?.key && !hotel.tripadvisor_key ? { tripadvisor_key: ta.key } : {}),
+    links_auto: { ...la, status: "auto", motivo: `confirmado por você · ${la.motivo ?? ""}`, conferido_em: new Date().toISOString() },
+  }, "Links confirmados. Os preços entram na próxima verificação.");
+  const nomes = [bk?.nome && `Booking: ${bk.nome}`, ta?.nome && `TripAdvisor: ${ta.nome}`].filter(Boolean).join(" · ");
+
+  if (la.status === "auto") {
+    return (
+      <div className="mt-2 rounded-md border border-green-200 bg-green-50 p-2 text-xs text-green-900">
+        <p><b>Links achados automaticamente</b>{quando && ` em ${quando}`}{nomes && ` — ${nomes}`}.</p>
+        {la.motivo && <p className="text-green-800">Conferido: {la.motivo}</p>}
+        <button type="button" disabled={salvando} className="mt-1 text-red-700 underline" onClick={naoEEste}>Não é este hotel</button>
+      </div>
+    );
+  }
+  if (la.status === "sugestao") {
+    return (
+      <div className="mt-2 rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">
+        <p><b>Achei um hotel parecido — é este?</b> {nomes}</p>
+        {la.motivo && <p>{la.motivo}</p>}
+        <div className="mt-1 flex flex-wrap gap-3">
+          {bk?.url && <a className="text-blue-700 underline" href={bk.url} target="_blank" rel="noreferrer">ver na Booking</a>}
+          {ta?.key && <a className="text-blue-700 underline" href={`https://www.tripadvisor.com.br/Hotel_Review-${ta.key}`} target="_blank" rel="noreferrer">ver no TripAdvisor</a>}
+          <Button size="sm" className="h-7" disabled={salvando} onClick={confirmar}>Sim, é este</Button>
+          <Button size="sm" variant="outline" className="h-7" disabled={salvando} onClick={naoEEste}>Não é</Button>
+        </div>
+      </div>
+    );
+  }
+  return null;
+}
+
 // ---------------- Card do hotel (site oficial) ----------------
 
 function CardHotel({ hotel, ativo, onAtivar, onAtualizar, onRemover }: {
@@ -513,8 +574,8 @@ function CardHotel({ hotel, ativo, onAtivar, onAtualizar, onRemover }: {
     const url = site.trim();
     const key = ta.trim() ? extrairTripadvisorKey(ta) : null;
     if (ta.trim() && !key) return toast.error("Link do TripAdvisor sem o código gNNN-dNNN.");
-    const bkUrl = bk.trim();
-    if (bkUrl && !/^https?:\/\/(www\.)?booking\.com\/hotel\//i.test(bkUrl)) return toast.error("Cole o link da página do hotel na Booking (booking.com/hotel/...).");
+    const bkUrl = bk.trim() ? normalizarBooking(bk) : "";
+    if (bkUrl === null) return toast.error("Cole o link da página do hotel na Booking (booking.com/hotel/...).");
     // Site oficial não pode ser loja/comparador (a Booking não é lida por robô; o link vai no campo da Booking).
     if (url && ehSiteDeLoja(url)) {
       return toast.error("Esse link é de uma loja de hotéis, não do site oficial. Cole links da Booking ou do TripAdvisor nos campos próprios.");
@@ -526,6 +587,9 @@ function CardHotel({ hotel, ativo, onAtivar, onAtualizar, onRemover }: {
         tripadvisor_key: key, booking_url: bkUrl || null,
         ...(siteMudou ? { official_url: url || null, official_source: url ? "usuario" : null, official_status: "nao_verificado", official_reason: null } : {}),
         ...(bkUrl !== (hotel.booking_url || "") ? { booking_status: null, booking_name: null } : {}),
+        // Links mexidos pela pessoa valem mais que os achados pelo robô (que não sobrescreve depois).
+        ...(key !== (hotel.tripadvisor_key || null) || bkUrl !== (hotel.booking_url || "")
+          ? { links_auto: { ...(hotel.links_auto ?? {}), status: "usuario", conferido_em: new Date().toISOString() } } : {}),
       })
       .eq("id", hotel.id);
     if (error) return toast.error("Não foi possível salvar. Tente de novo.");
@@ -564,6 +628,7 @@ function CardHotel({ hotel, ativo, onAtivar, onAtualizar, onRemover }: {
           <span className="text-muted-foreground">vazio — o robô vai procurar</span>
         )}
       </p>
+      <LinksAchados hotel={hotel} onAtualizar={onAtualizar} />
       <p className="mt-1 text-xs">
         Booking:{" "}
         {hotel.booking_status === "confirmado" ? (
@@ -583,7 +648,7 @@ function CardHotel({ hotel, ativo, onAtivar, onAtualizar, onRemover }: {
           <a className="text-green-700 underline" href={`https://www.tripadvisor.com.br/Hotel_Review-${hotel.tripadvisor_key}`} target="_blank" rel="noreferrer">ligado pelo TripAdvisor</a>
         ) : (
           <>
-            <span className="text-amber-700">falta o link do TripAdvisor — sem ele a verificação automática não traz preço.</span>{" "}
+            <span className="text-amber-700">{hotel.links_auto?.status === "nao_encontrado" ? "o robô não achou este hotel no TripAdvisor — cole o link." : "ainda sem TripAdvisor — o robô procura sozinho na próxima rodada (toda madrugada)."}</span>{" "}
             <a className="text-blue-700 underline" target="_blank" rel="noreferrer"
               href={`https://www.google.com/search?q=${encodeURIComponent(`${hotel.name} ${hotel.city ?? ""} tripadvisor Hotel_Review`)}`}>Achar no TripAdvisor</a>
             {" · "}
