@@ -33,7 +33,7 @@ BEGIN
   SELECT coalesce(sum(count),0) INTO total FROM public.api_usage WHERE provider='serpapi' AND day >= m AND day < next_m;
   IF p_action='block' THEN
     IF p_reason NOT IN ('monthly_limit','unauthorized','rate_limit') OR p_reason IS NULL THEN RAISE EXCEPTION 'Invalid block reason'; END IF;
-    UPDATE public.api_usage SET blocked_until=next_m, block_reason=p_reason, account_lease_until=NULL WHERE provider='serpapi' AND day=d;
+    UPDATE public.api_usage SET blocked_until=CASE WHEN p_reason='rate_limit' THEN d + 1 ELSE next_m END, block_reason=p_reason, account_lease_until=NULL WHERE provider='serpapi' AND day=d;
     RETURN jsonb_build_object('allowed',false,'reason',p_reason);
   END IF;
   IF blocked IS NOT NULL OR total >= 240 THEN RETURN jsonb_build_object('allowed',false,'reason',coalesce(blocked,'monthly_limit')); END IF;

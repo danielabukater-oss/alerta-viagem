@@ -14,7 +14,9 @@ const friendly = (msg: string) => {
   if (m.includes("invalid login")) return "E-mail ou senha incorretos.";
   if (m.includes("not confirmed")) return "Seu e-mail ainda não foi confirmado. Abra o link que enviamos.";
   if (m.includes("already registered") || m.includes("already been registered")) return "Este e-mail já tem conta. Use a aba Entrar.";
-  if (m.includes("password")) return "A senha deve ter pelo menos 6 caracteres.";
+  if (m.includes("at least 6") || m.includes("should be at least")) return "A senha deve ter pelo menos 6 caracteres.";
+  if (m.includes("weak") || m.includes("pwned") || m.includes("leaked")) return "Essa senha é fraca ou já vazou em outro site. Escolha outra.";
+  if (m.includes("different from the old")) return "A nova senha precisa ser diferente da anterior.";
   if (m.includes("rate")) return "Muitas tentativas. Aguarde um pouco e tente de novo.";
   if (m.includes("banned")) return "Este acesso está bloqueado.";
   if (m.includes("database error saving new user") || m.includes("cadastro bloqueado")) return "Cadastro não permitido para este e-mail.";
@@ -60,6 +62,8 @@ const AuthDialog = ({ open, onOpenChange }: { open: boolean; onOpenChange: (o: b
     setLoading(false);
     if (error) return setError(friendly(error.message));
     if (data.session) { onOpenChange(false); reset(); return; }
+    // Com confirmação de e-mail ligada, e-mail já cadastrado volta sem erro e sem identidades.
+    if (data.user && (data.user.identities ?? []).length === 0) return setError("Este e-mail já tem conta. Use a aba Entrar ou \"Esqueci minha senha\".");
     setInfo(`Conta criada! Enviamos um link de confirmação para ${email.trim()}.`);
   };
 

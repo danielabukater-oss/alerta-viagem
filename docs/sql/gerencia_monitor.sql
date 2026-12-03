@@ -17,7 +17,7 @@ begin
         'job', j.jobname, 'agenda', j.schedule, 'ativo', j.active,
         'ultimo_inicio', u.start_time, 'ultimo_fim', u.end_time, 'ultimo_status', u.status, 'ultima_msg', left(u.return_message, 300),
         'execucoes_24h', (select count(*) from cron.job_run_details d where d.jobid = j.jobid and d.start_time > now() - interval '24 hours'),
-        'falhas_7d', (select count(*) from cron.job_run_details d where d.jobid = j.jobid and d.start_time > now() - interval '7 days' and d.status <> 'succeeded')
+        'falhas_7d', (select count(*) from cron.job_run_details d where d.jobid = j.jobid and d.start_time > now() - interval '7 days' and d.status = 'failed')
       ) order by j.jobname), '[]'::jsonb)
       from cron.job j
       left join lateral (select d.* from cron.job_run_details d where d.jobid = j.jobid order by d.start_time desc limit 1) u on true),
@@ -71,7 +71,7 @@ begin
       'precos_dia', (select coalesce(jsonb_agg(jsonb_build_object('dia', dia, 'fonte', fonte, 'n', n) order by dia, fonte), '[]'::jsonb) from (
           select (checked_at at time zone 'America/Sao_Paulo')::date dia, case when source = 'Booking.com' then 'Booking (robô)' else 'Xotelo/outras' end fonte, count(*) n
           from public.hotel_price_history where checked_at > now() - interval '7 days' and price_total is not null group by 1, 2) s),
-      'leituras_site_hoje', (select coalesce(sum(count), 0) from public.hotel_fetch_log where day = current_date),
+      'leituras_site_hoje', (select coalesce(sum(count), 0) from public.hotel_fetch_log where day = (now() at time zone 'America/Sao_Paulo')::date),
       'avisos_7d', (select count(*) from public.hotel_alerts where last_notified_at > now() - interval '7 days')),
 
     'cruzeiros', jsonb_build_object(

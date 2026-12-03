@@ -7,7 +7,8 @@ import { useFlightAlerts, cheapestOffer, destLabel, type FlightAlert } from "@/c
 import { airlineText, offerLinkInput, type FlightOffer } from "@/components/OfferCard";
 import { brl, getPreferredLink } from "@/lib/flightLinks";
 import { usePreferredEngine } from "@/hooks/usePreferredEngine";
-import { COR_SITUACAO, ChaveAgrupar, PrecoDestaque, gravarPreferencia, lerPreferencia, pctAlvo, situacaoPreco, type ModoAgrupar } from "@/components/PriceVisuals";
+import { COR_SITUACAO, ChaveAgrupar, PrecoDestaque, encerrado, gravarPreferencia, lerPreferencia, pctAlvo, situacaoPreco, type ModoAgrupar } from "@/components/PriceVisuals";
+import { hojeSP } from "@/lib/datas";
 
 const fmt = (d: string | null | undefined) => (d ? new Date(d.slice(0, 10) + "T00:00:00").toLocaleDateString("pt-BR") : "—");
 
@@ -16,11 +17,13 @@ export interface ItemOferta { alerta: FlightAlert; oferta: FlightOffer }
 /** Até 3 ofertas válidas por alerta (sem "só ida" de reserva e sem médias mensais), sem repetir companhia+data. */
 export function melhoresOfertas(alertas: FlightAlert[]): ItemOferta[] {
   const out: ItemOferta[] = [];
-  for (const a of alertas) {
+  const hoje = hojeSP();
+  // Só alertas ativos e voos que ainda não partiram.
+  for (const a of alertas.filter((x) => x.status === "active" && !encerrado(x.monitor_until))) {
     const precisaVolta = !!(a.search_mode === "flexible" ? a.trip_days : a.return_date);
     const vistos = new Set<string>();
     const validas = [...(a.last_offers ?? [])]
-      .filter((o) => !o.one_way_fallback && o.source !== "month_stats" && (!precisaVolta || !!o.return_at))
+      .filter((o) => !o.one_way_fallback && o.source !== "month_stats" && (!precisaVolta || !!o.return_at) && (!o.depart_at || o.depart_at.slice(0, 10) >= hoje))
       .sort((x, y) => x.price - y.price)
       .filter((o) => { const k = `${o.airline}|${o.depart_at}|${o.return_at}`; if (vistos.has(k)) return false; vistos.add(k); return true; })
       .slice(0, 3);
@@ -35,7 +38,7 @@ export function contarOfertas(alertas: FlightAlert[]) {
 }
 
 export default function FlightBestOffers({ onCriarAlerta }: { onCriarAlerta: () => void }) {
-  const { data, isLoading } = useFlightAlerts();
+  const { data, isLoading, isError, refetch } = useFlightAlerts();
   const { engine } = usePreferredEngine();
   const [modo, setModoState] = useState<ModoAgrupar>(() => lerPreferencia("passagens-ofertas-agrupar", "lista"));
   const setModo = (v: ModoAgrupar) => { setModoState(v); gravarPreferencia("passagens-ofertas-agrupar", v); };
@@ -43,6 +46,7 @@ export default function FlightBestOffers({ onCriarAlerta }: { onCriarAlerta: () 
   const itens = useMemo(() => melhoresOfertas(data?.alerts ?? []).filter((i) => !soAlvo || i.oferta.price <= Number(i.alerta.target_price)), [data, soAlvo]);
 
   if (isLoading) return <p className="text-muted-foreground">Carregando…</p>;
+  if (isError) return <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm">Não foi possível carregar suas ofertas. <button type="button" className="underline" onClick={() => refetch()}>Tentar de novo</button></p>;
   if (!(data?.alerts ?? []).length) {
     return (
       <div className="rounded-xl border border-dashed p-6 text-center text-sm">

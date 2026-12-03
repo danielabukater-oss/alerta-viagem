@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useRef, useEffect, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -43,13 +43,17 @@ const ProfileDialog = ({ open, onOpenChange }: { open: boolean; onOpenChange: (o
     toast({ title: "Mensagem enviada! Confira seu WhatsApp" });
   };
 
+  // Preenche só quando o diálogo ABRE (ou quando o perfil chega pela 1ª vez), para não apagar o que a pessoa
+  // está digitando se outro campo (ex.: buscador preferido) atualizar o perfil.
+  const preenchido = useRef(false);
   useEffect(() => {
-    if (open) {
-      setPhone(profile?.whatsapp_phone ?? "");
-      setApikey(profile?.callmebot_apikey ?? "");
-      setChannel(profile?.notify_channel ?? "email");
-      setError("");
-    }
+    if (!open) { preenchido.current = false; return; }
+    if (preenchido.current || profile === undefined) return;
+    preenchido.current = true;
+    setPhone(profile?.whatsapp_phone ?? "");
+    setApikey(profile?.callmebot_apikey ?? "");
+    setChannel(profile?.notify_channel ?? "email");
+    setError("");
   }, [open, profile]);
 
   const save = async (e: React.FormEvent) => {

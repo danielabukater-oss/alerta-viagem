@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { hojeSP } from "@/lib/datas";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -50,7 +51,7 @@ const destLabel = (a: Alert) => a.destination_type === "region" ? regionLabel(a.
 
 /** Agrupa por trip_name; viagens pela data de ida mais próxima (futuras primeiro) e "Sem viagem" por último. */
 function groupAlerts(alerts: Alert[]): Group[] {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = hojeSP();
   const map = new Map<string, Group>();
   for (const a of alerts) {
     const key = a.trip_name ?? NONE;
@@ -78,9 +79,12 @@ export function useFlightAlerts() {
       const ids = (alerts ?? []).map((a) => a.id);
       let hist: Hist[] = [];
       if (ids.length) {
-        const { data: h } = await supabase.from("flight_price_history").select("alert_id, price, checked_at")
-          .in("alert_id", ids).order("checked_at", { ascending: true }).limit(1000);
-        hist = (h ?? []) as Hist[];
+        // Os MAIS RECENTES (últimos 120 dias): o banco devolve no máximo 1000 linhas por consulta.
+        const { data: h, error: eh } = await supabase.from("flight_price_history").select("alert_id, price, checked_at")
+          .in("alert_id", ids).gte("checked_at", new Date(Date.now() - 120 * 864e5).toISOString())
+          .order("checked_at", { ascending: false }).limit(1000);
+        if (eh) throw eh;
+        hist = ((h ?? []) as Hist[]).reverse();
       }
       return { alerts: (alerts ?? []) as unknown as Alert[], hist };
     },
@@ -97,7 +101,7 @@ const AlertsPanel = () => {
   const { engine } = usePreferredEngine();
   const qc = useQueryClient();
 
-  const { data, isLoading } = useFlightAlerts();
+  const { data, isLoading, isError, refetch } = useFlightAlerts();
 
   const [busyGroup, setBusyGroup] = useState<string | null>(null);
   const [openOffers, setOpenOffers] = useState<Record<string, boolean>>({});
@@ -498,7 +502,9 @@ const AlertsPanel = () => {
         </div>
       )}
 
-      {isLoading ? (
+      {isError ? (
+        <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm">Não foi possível carregar seus alertas. <button type="button" className="underline" onClick={() => refetch()}>Tentar de novo</button></p>
+      ) : isLoading ? (
         <p className="text-muted-foreground">Carregando...</p>
       ) : alerts.length === 0 ? (
         <Card className="border-dashed">

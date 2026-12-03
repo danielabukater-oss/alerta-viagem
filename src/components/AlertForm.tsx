@@ -12,6 +12,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import PlaceInput from "@/components/PlaceInput";
 import { REGIONS } from "@/lib/regions";
+import { dataValida, hojeSP, lerReais, limparReais } from "@/lib/datas";
 import { OfferRow, AirlineTable, EngineLinks, EngineSelect, NOTES, NearBadge, airlineText, offerLinkInput, resultLinkInput, type AirlinePrice, type FlightOffer } from "@/components/OfferCard";
 import { brl, getPreferredLink } from "@/lib/flightLinks";
 import { usePreferredEngine } from "@/hooks/usePreferredEngine";
@@ -59,8 +60,14 @@ const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => vo
     },
   });
 
+  // Troca de conta sem recarregar: o e-mail do aviso passa a ser o da conta nova (não o da anterior).
+  const ultimoUsuario = useRef<string | null>(null);
   useEffect(() => {
-    if (user?.email) setF((p) => ({ ...p, email: p.email || user.email }));
+    const id = user?.id ?? null;
+    if (id !== ultimoUsuario.current) {
+      ultimoUsuario.current = id;
+      setF((p) => ({ ...p, email: user?.email ?? "" }));
+    }
   }, [user]);
   useEffect(() => {
     if (profile?.notify_channel) setF((p) => ({ ...p, notifyChannel: profile.notify_channel }));
@@ -143,8 +150,10 @@ const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => vo
         departure_date: f.departFrom, return_date: null, trip_days: days, trip_days_flex: Number(f.tripFlex),
       };
     }
-    const price = Number(f.targetPrice);
-    if (!(price > 0)) return fail("O preço-alvo deve ser maior que zero.");
+    const price = lerReais(f.targetPrice) ?? 0;
+    if (!(price > 0)) return fail("Informe o preço-alvo em reais. Ex.: 1500 ou 1.500");
+    if (price < 50) return fail("Preço-alvo muito baixo. Confira: \"1.500\" são mil e quinhentos reais.");
+    if (f.monitorUntil && (!dataValida(f.monitorUntil) || f.monitorUntil < hojeSP())) return fail("\"Monitorar até\" precisa ser uma data válida a partir de hoje.");
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.trim())) return fail("Informe um e-mail válido.");
     if (needsWa && !hasWa) return fail("Configure o WhatsApp no seu perfil para receber por WhatsApp.");
     const trip = tripSel === "__new" ? newTrip.trim() : tripSel === "__none" ? "" : tripSel;
@@ -300,7 +309,9 @@ const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => vo
               const cheapest = [...options].filter((o) => !o.one_way_fallback && (!wantsReturn || !!o.return_at && o.source !== "month_stats")).sort((a, b) => a.price - b.price)[0] ?? null;
               const bestOffer = airlines.length ? cheapest : (preview.offers || []).find((o) => o.price === preview.best_price) ?? cheapest;
               const bestPrice = airlines.length ? cheapest?.price : preview.best_price;
-              const fallback: FlightOffer = { destination: f.destCode || (preview.offers?.[0]?.destination ?? f.destRegion), depart_at: f.departureDate || f.departFrom, return_at: f.returnDate || null, price: 0 };
+              const flexivel = f.searchMode === "flexible";
+              const voltaFlex = flexivel && f.departFrom && Number(f.tripDays) ? new Date(Date.parse(`${f.departFrom}T12:00:00Z`) + Number(f.tripDays) * 864e5).toISOString().slice(0, 10) : null;
+              const fallback: FlightOffer = { destination: f.destCode || (preview.offers?.[0]?.destination ?? f.destRegion), depart_at: flexivel ? f.departFrom : f.departureDate, return_at: flexivel ? voltaFlex : f.returnDate || null, price: 0 };
               const linkInput = offerLinkInput(bestOffer ?? fallback, f.origin);
               return <div className="space-y-4">
                 <EngineSelect id="engine-preview" />
@@ -317,8 +328,8 @@ const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => vo
           <div className="grid sm:grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label htmlFor="targetPrice" className="flex items-center gap-2"><DollarSign className="w-4 h-4 text-accent" aria-hidden />Preço-Alvo (R$)</Label>
-              <Input id="targetPrice" type="number" inputMode="decimal" placeholder="Ex: 1500" value={f.targetPrice}
-                onChange={(e) => set("targetPrice", e.target.value)} min="1" step="0.01" />
+              <Input id="targetPrice" inputMode="decimal" placeholder="Ex: 1500" value={f.targetPrice}
+                onChange={(e) => set("targetPrice", limparReais(e.target.value))} />
             </div>
             <div className="space-y-2">
               <Label htmlFor="email" className="flex items-center gap-2"><Mail className="w-4 h-4 text-primary" aria-hidden />E-mail para Alertas</Label>

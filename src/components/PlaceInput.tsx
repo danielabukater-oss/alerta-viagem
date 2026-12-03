@@ -31,7 +31,7 @@ const PlaceInput = ({
 
   useEffect(() => {
     const q = text.trim();
-    if (q.length < 2) { setPlaces([]); return; }
+    if (q.length < 2) { ++reqId.current; setPlaces([]); return; } // invalida respostas ainda a caminho
     const my = ++reqId.current;
     const t = setTimeout(async () => {
       setLoading(true);

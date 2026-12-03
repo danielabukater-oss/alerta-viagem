@@ -151,14 +151,16 @@ const Gerencia = () => {
 
   const recarregar = () => qc.invalidateQueries({ queryKey: ["admin"] });
 
-  const executar = async (chave: string, acao: () => Promise<unknown>, ok: string) => {
+  const executar = async (chave: string, acao: () => Promise<unknown>, ok: string): Promise<boolean> => {
     setOcupado(chave);
     try {
       await acao();
       toast.success(ok);
       recarregar();
+      return true;
     } catch (e) {
       toast.error(erroAmigavel(e));
+      return false;
     } finally {
       setOcupado(null);
     }
@@ -190,7 +192,8 @@ const Gerencia = () => {
     const v = valor.trim();
     if (tipo === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) return toast.error("E-mail inválido.");
     if (tipo === "phone" && !normalizePhone(v)) return toast.error("Telefone inválido. Use DDD + número.");
-    executar("block", () => rpc("admin_block_contact", { p_kind: tipo, p_value: tipo === "phone" ? normalizePhone(v) : v, p_note: nota }), "Bloqueio salvo").then(() => {
+    executar("block", () => rpc("admin_block_contact", { p_kind: tipo, p_value: tipo === "phone" ? normalizePhone(v) : v, p_note: nota }), "Bloqueio salvo").then((salvou) => {
+      if (!salvou) return; // em caso de erro, mantém o que foi digitado
       setValor("");
       setNota("");
     });
@@ -224,24 +227,27 @@ const Gerencia = () => {
 
   // ---- Saúde de cada parte ----
   const rotina = (job: string) => m?.rotinas.find((r) => r.job === job);
+  // "failed" = falha; "starting"/"running" = ainda rodando (não é problema).
   const saudeRotina = (r: Rotina | undefined, limiteMin: number): Saude =>
-    !r || !r.ultimo_inicio ? "sem_dados" : r.ultimo_status && r.ultimo_status !== "succeeded" ? "erro" : minutos(r.ultimo_inicio) > limiteMin ? "erro" : r.falhas_7d > 0 ? "atencao" : "ok";
+    !r || !r.ultimo_inicio ? "sem_dados" : r.ultimo_status === "failed" ? "erro" : minutos(r.ultimo_inicio) > limiteMin ? "erro" : r.falhas_7d > 0 ? "atencao" : "ok";
+  // Rotina de hora em hora que não existe ou nunca rodou é problema, não "sem dados".
+  const saudeObrigatoria = (r: Rotina | undefined, limiteMin: number): Saude => (!r || !r.ultimo_inicio ? "erro" : saudeRotina(r, limiteMin));
   const pior = (...s: Saude[]): Saude => (s.includes("erro") ? "erro" : s.includes("atencao") ? "atencao" : s.every((x) => x === "sem_dados") ? "sem_dados" : "ok");
 
   const rFlight = rotina("check-flight-prices-hourly");
   const rHotel = rotina("check-hotel-prices-hourly");
   const serpBloq = (m?.passagens.uso_api ?? []).find((u) => u.blocked_until && Date.parse(u.blocked_until) > Date.now());
-  const saudePassagens = m ? pior(saudeRotina(rFlight, 90), m.passagens.atrasados.length || serpBloq ? "atencao" : "ok") : "sem_dados";
+  const saudePassagens = m ? pior(saudeObrigatoria(rFlight, 90), m.passagens.atrasados.length || serpBloq ? "atencao" : "ok") : "sem_dados";
   const errosHotelReais = (m?.hoteis.com_erro ?? []).map((h) => ({ ...h, partes: (h.erro ?? "").split("; ").filter((p) => p && !ehSemTarifa(p)) })).filter((h) => h.partes.length || h.status === "error" || h.falhas > 0);
   const avisosHotel = (m?.hoteis.com_erro ?? []).filter((h) => (h.erro ?? "").split("; ").some(ehSemTarifa));
-  const saudeHoteis = m ? pior(saudeRotina(rHotel, 90), m.hoteis.atrasados || errosHotelReais.length || m.hoteis.sem_tripadvisor.length ? "atencao" : "ok") : "sem_dados";
+  const saudeHoteis = m ? pior(saudeObrigatoria(rHotel, 90), m.hoteis.atrasados || errosHotelReais.length || m.hoteis.sem_tripadvisor.length ? "atencao" : "ok") : "sem_dados";
   const saudeBooking: Saude = !m ? "sem_dados" : !m.hoteis.booking_ultima ? "sem_dados" : minutos(m.hoteis.booking_ultima) > 30 * 60 ? "atencao" : "ok";
   const saudeCruzeiros: Saude = !m ? "sem_dados" : !m.cruzeiros.ultimo_preco ? "sem_dados" : minutos(m.cruzeiros.ultimo_preco) > 14 * 1440 ? "erro" : minutos(m.cruzeiros.ultimo_preco) > 8 * 1440 ? "atencao" : "ok";
   const httpReais = (m?.http.erros ?? []).filter((e) => !ehTimeout(e.erro));
   const httpTimeouts = (m?.http.erros ?? []).filter((e) => ehTimeout(e.erro));
   const nErros = errosHotelReais.length + httpReais.length + (m?.rotinas.reduce((s, r) => s + r.falhas_7d, 0) ?? 0) + (m?.passagens.atrasados.length ?? 0);
 
-  const execucoes = (m?.execucoes ?? []).filter((e) => (filtroJob === "todas" || e.job === filtroJob) && (!soFalhas || e.status !== "succeeded"));
+  const execucoes = (m?.execucoes ?? []).filter((e) => (filtroJob === "todas" || e.job === filtroJob) && (!soFalhas || e.status === "failed"));
 
   return (
     <div className="min-h-screen overflow-x-clip bg-background">
@@ -272,7 +278,7 @@ const Gerencia = () => {
         {aba === "geral" && m && (
           <div className="space-y-3">
             <CartaoSaude titulo="Passagens" Icone={Plane} saude={saudePassagens}
-              motivo={saudePassagens === "erro" ? "A rotina de preços não roda há mais de 1h30 ou a última execução falhou." : m.passagens.atrasados.length ? `${m.passagens.atrasados.length} alerta(s) ativo(s) sem verificação há mais de 1 dia.` : serpBloq ? `Google Voos (SerpApi) pausado até ${dataHora(serpBloq.blocked_until)}: ${serpBloq.block_reason ?? ""}` : undefined}
+              motivo={saudePassagens === "erro" ? (!rFlight?.ultimo_inicio ? "A rotina de preços de passagens não existe ou nunca rodou." : "A rotina de preços não roda há mais de 1h30 ou a última execução falhou.") : m.passagens.atrasados.length ? `${m.passagens.atrasados.length} alerta(s) ativo(s) sem verificação há mais de 1 dia.` : serpBloq ? `Google Voos (SerpApi) pausado até ${dataHora(serpBloq.blocked_until)}: ${serpBloq.block_reason ?? ""}` : undefined}
               linhas={[
                 ["Última rodada", `${haQuanto(rFlight?.ultimo_inicio)} (${dataHora(rFlight?.ultimo_inicio)})`],
                 ["Rodadas nas últimas 24h", rFlight?.execucoes_24h ?? 0],
@@ -282,7 +288,7 @@ const Gerencia = () => {
                 ["Avisos enviados (7 dias)", m.passagens.avisos_7d],
               ]} />
             <CartaoSaude titulo="Hotéis — verificação automática" Icone={BedDouble} saude={saudeHoteis}
-              motivo={saudeHoteis === "erro" ? "A rotina de hotéis não roda há mais de 1h30 ou a última execução falhou." : m.hoteis.sem_tripadvisor.length ? `Sem link do TripAdvisor (sem preço automático): ${m.hoteis.sem_tripadvisor.join(", ")}.` : errosHotelReais.length ? `${errosHotelReais.length} alerta(s) com erro — veja a aba Erros.` : undefined}
+              motivo={saudeHoteis === "erro" ? (!rHotel?.ultimo_inicio ? "A rotina de preços de hotéis não existe ou nunca rodou." : "A rotina de hotéis não roda há mais de 1h30 ou a última execução falhou.") : m.hoteis.sem_tripadvisor.length ? `Sem link do TripAdvisor (sem preço automático): ${m.hoteis.sem_tripadvisor.join(", ")}.` : errosHotelReais.length ? `${errosHotelReais.length} alerta(s) com erro — veja a aba Erros.` : undefined}
               linhas={[
                 ["Última rodada", `${haQuanto(rHotel?.ultimo_inicio)} (${dataHora(rHotel?.ultimo_inicio)})`],
                 ["Rodadas nas últimas 24h", rHotel?.execucoes_24h ?? 0],
@@ -318,7 +324,7 @@ const Gerencia = () => {
                   return (
                     <li key={r.job} className={`rounded-lg border-2 p-2 text-xs ${COR_SAUDE[s].cls}`}>
                       <p className="font-semibold">{info?.nome ?? r.job} <span className="font-normal opacity-80">· {info?.site ?? ""} · {info?.quando ?? r.agenda}{r.ativo ? "" : " · DESLIGADA"}</span></p>
-                      <p>Última: {dataHora(r.ultimo_inicio)} ({haQuanto(r.ultimo_inicio)}) · {r.ultimo_status === "succeeded" ? "sucesso" : r.ultimo_status ?? "ainda não rodou"} · 24h: {r.execucoes_24h} · falhas em 7 dias: {r.falhas_7d}</p>
+                      <p>Última: {dataHora(r.ultimo_inicio)} ({haQuanto(r.ultimo_inicio)}) · {r.ultimo_status === "succeeded" ? "sucesso" : r.ultimo_status === "failed" ? "falhou" : r.ultimo_status ? "rodando agora" : "ainda não rodou"} · 24h: {r.execucoes_24h} · falhas em 7 dias: {r.falhas_7d}</p>
                     </li>
                   );
                 })}
@@ -365,14 +371,15 @@ const Gerencia = () => {
             <p className="text-xs text-muted-foreground">Últimas {m.execucoes.length} execuções das rotinas do servidor. "Sucesso" = a rotina disparou a verificação; o resultado de cada alerta aparece em Erros e nos cartões da Visão geral.</p>
             <ul className="divide-y rounded-lg border text-sm">
               {execucoes.map((e, i) => {
-                const ok = e.status === "succeeded";
+                const ok = e.status !== "failed";
+                const rodando = e.status === "starting" || e.status === "running";
                 const dur = e.fim ? Math.max(0, (Date.parse(e.fim) - Date.parse(e.inicio)) / 1000) : null;
                 return (
                   <li key={`${e.inicio}-${i}`} className="flex items-start gap-2 px-3 py-2">
                     {ok ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-green-600" aria-label="Sucesso" /> : <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" aria-label="Falha" />}
                     <div className="min-w-0 flex-1">
                       <p className="font-medium">{NOME_ROTINA[e.job]?.nome ?? e.job}</p>
-                      <p className="text-xs text-muted-foreground">{dataHora(e.inicio)} · {ok ? "sucesso" : e.status}{dur != null ? ` · ${dur < 1 ? "<1" : dur.toFixed(0)} s` : ""}{!ok && e.msg ? ` · ${e.msg}` : ""}</p>
+                      <p className="text-xs text-muted-foreground">{dataHora(e.inicio)} · {rodando ? "rodando agora" : ok ? "sucesso" : "falhou"}{dur != null ? ` · ${dur < 1 ? "<1" : dur.toFixed(0)} s` : ""}{!ok && e.msg ? ` · ${e.msg}` : ""}</p>
                     </div>
                   </li>
                 );
