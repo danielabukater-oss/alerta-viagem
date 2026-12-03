@@ -17,6 +17,7 @@ import SiteHeader from "@/components/SiteHeader";
 import HeroSecao from "@/components/HeroSecao";
 import { converter, paraBRL, useCambio } from "@/lib/cambio";
 import { GraficoPreco, LinksCompra, resumoSerie } from "@/components/AlertaVisual";
+import FiltrosOfertas, { aplicarFiltros, linhasFiltro, useFiltrosOfertas } from "@/components/FiltrosOfertas";
 import AuthDialog from "@/components/AuthDialog";
 import ProfileDialog from "@/components/ProfileDialog";
 import { supabase } from "@/integrations/supabase/client";
@@ -717,10 +718,12 @@ function MelhoresOfertas({ logado, itens, saidas, precos, onBuscar, onEntrar, on
   const hoje = hojeSP();
   const [modo, setModoState] = useState<ModoAgrupar>(() => lerPreferencia("cruzeiros-ofertas-agrupar", "lista"));
   const setModo = (v: ModoAgrupar) => { setModoState(v); gravarPreferencia("cruzeiros-ofertas-agrupar", v); };
-  const [soAlvo, setSoAlvo] = useState(false);
+  const filtros = useFiltrosOfertas();
   const [aberto, setAberto] = useState<string | null>(null);
   const todas = useMemo(() => ofertasDosAlertas(itens, saidas, precos, hoje), [itens, saidas, precos, hoje]);
-  const lista = todas.filter((o) => !soAlvo || o.sit === "atingido");
+  const defFiltro = { viagem: (o: OfertaCruzeiro) => o.m.trip_name, destino: (o: OfertaCruzeiro) => o.saida.embark_port, situacao: (o: OfertaCruzeiro) => o.sit as string };
+  const linhasF = linhasFiltro(todas, { ...defFiltro, rotuloSituacao: (k) => COR_SITUACAO[k as keyof typeof COR_SITUACAO]?.rotulo ?? k, rotuloDestino: "Saída" });
+  const lista = aplicarFiltros(todas, filtros.sel, defFiltro);
   const temporada = useMemo(() => ordenarPorPreco(saidas.filter((s) => s.kind !== "escala" && s.embark_date >= hoje && ultimoPreco(precos, s.id)), precos).slice(0, 10), [saidas, precos, hoje]);
 
   const ordemSit = ["atingido", "perto", "acima", "sem_alvo", "nao_comparavel", "sem_preco"] as const;
@@ -738,7 +741,7 @@ function MelhoresOfertas({ logado, itens, saidas, precos, onBuscar, onEntrar, on
           <p className="text-xs text-muted-foreground">Até 5 saídas mais baratas de cada alerta ativo, do menor preço para o maior (reais primeiro). Preço "a partir de, por pessoa em cabine dupla", com fonte e data; o robô atualiza todo domingo.</p>
           {logado && !!itens.length && <>
             <ChaveAgrupar modo={modo} onChange={setModo} rotuloDestino="Porto de saída" />
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4" checked={soAlvo} onChange={(e) => setSoAlvo(e.target.checked)} />Só ofertas no alvo ou abaixo</label>
+            <FiltrosOfertas linhas={linhasF} {...filtros} />
           </>}
         </div>
         {!logado ? (
@@ -750,7 +753,7 @@ function MelhoresOfertas({ logado, itens, saidas, precos, onBuscar, onEntrar, on
             <Button className="mt-3" onClick={onBuscar}><Search className="mr-1 h-4 w-4" aria-hidden />Buscar cruzeiros</Button>
           </div>
         ) : !lista.length ? (
-          <p className="rounded-md border border-dashed p-4 text-center text-sm text-muted-foreground">{soAlvo ? "Nenhuma oferta no alvo ainda." : "Ainda sem preços confirmados para as saídas dos seus alertas."}</p>
+          <p className="rounded-md border border-dashed p-4 text-center text-sm text-muted-foreground">{filtros.ativos ? "Nenhuma oferta com esses filtros." : "Ainda sem preços confirmados para as saídas dos seus alertas."}</p>
         ) : grupos.map((g) => (
           <div key={g.chave} className="space-y-2">
             {g.titulo && (

@@ -7,6 +7,7 @@ import { obsDoAlerta, useHotelAlerts, type HotelAlert, type HotelHist } from "@/
 import { encerrado } from "@/components/PriceVisuals";
 import { COR_SITUACAO, ChaveAgrupar, PrecoDestaque, gravarPreferencia, lerPreferencia, pctAlvo, situacaoPreco, type ModoAgrupar } from "@/components/PriceVisuals";
 import { fmtExibir } from "@/lib/cambio";
+import FiltrosOfertas, { aplicarFiltros, linhasFiltro, useFiltrosOfertas } from "@/components/FiltrosOfertas";
 
 const brl = (v: number | null | undefined) => (v == null ? "—" : fmtExibir(Number(v), "BRL")); // moeda escolhida no topo
 const fmt = (d: string | null | undefined) => (d ? new Date(d.slice(0, 10) + "T00:00:00").toLocaleDateString("pt-BR") : "—");
@@ -48,9 +49,13 @@ export default function HotelBestOffers({ onBuscar }: { onBuscar: () => void }) 
   const { data, isLoading } = useHotelAlerts();
   const [modo, setModoState] = useState<ModoAgrupar>(() => lerPreferencia("hoteis-ofertas-agrupar", "lista"));
   const setModo = (v: ModoAgrupar) => { setModoState(v); gravarPreferencia("hoteis-ofertas-agrupar", v); };
-  const [soAlvo, setSoAlvo] = useState(false);
+  const filtros = useFiltrosOfertas();
   const todas = useMemo(() => ofertasDeHotel(data?.alerts ?? [], data?.hist ?? []), [data]);
-  const itens = todas.filter((o) => !soAlvo || (o.alerta.target_price && comparavel(o) <= Number(o.alerta.target_price)));
+  const sit = (o: OfertaHotel) => situacaoPreco(comparavel(o), o.alerta.target_price == null ? null : Number(o.alerta.target_price));
+  const nomeHotel = (o: OfertaHotel) => o.alerta.hotels?.name ?? "Hotel";
+  const defFiltro = { viagem: (o: OfertaHotel) => o.alerta.trip_name, destino: (o: OfertaHotel) => o.alerta.hotels?.city || nomeHotel(o), situacao: (o: OfertaHotel) => sit(o) as string };
+  const linhas = linhasFiltro(todas, { ...defFiltro, rotuloSituacao: (k) => COR_SITUACAO[k as keyof typeof COR_SITUACAO]?.rotulo ?? k, rotuloDestino: "Cidade" });
+  const itens = aplicarFiltros(todas, filtros.sel, defFiltro);
 
   if (isLoading) return <p className="text-muted-foreground">Carregando…</p>;
   if (!(data?.alerts ?? []).length) {
@@ -62,8 +67,6 @@ export default function HotelBestOffers({ onBuscar }: { onBuscar: () => void }) 
       </div>
     );
   }
-  const sit = (o: OfertaHotel) => situacaoPreco(comparavel(o), o.alerta.target_price == null ? null : Number(o.alerta.target_price));
-  const nomeHotel = (o: OfertaHotel) => o.alerta.hotels?.name ?? "Hotel";
   const grupos: { chave: string; titulo: string | null; itens: OfertaHotel[] }[] =
     modo === "lista" ? [{ chave: "todos", titulo: null, itens }]
     : modo === "situacao" ? (["atingido", "perto", "acima", "sem_alvo"] as const).map((k) => ({ chave: k, titulo: COR_SITUACAO[k].rotulo, itens: itens.filter((o) => sit(o) === k) })).filter((g) => g.itens.length)
@@ -76,9 +79,9 @@ export default function HotelBestOffers({ onBuscar }: { onBuscar: () => void }) 
         <h2 id="melhores-ofertas-hotel" className="text-xl font-bold">Melhores ofertas dos seus alertas</h2>
         <p className="text-xs text-muted-foreground">Da menor diária para a maior. Fontes: site oficial, OTAs (Xotelo) e Booking.com (robô diário, últimos 3 dias). Confirme o valor final no link.</p>
         <ChaveAgrupar modo={modo} onChange={setModo} rotuloDestino="Cidade" />
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4" checked={soAlvo} onChange={(e) => setSoAlvo(e.target.checked)} />Só ofertas no alvo ou abaixo</label>
+        <FiltrosOfertas linhas={linhas} {...filtros} />
       </div>
-      {!itens.length && <p className="rounded-md border border-dashed p-4 text-center text-sm text-muted-foreground">{soAlvo ? "Nenhuma oferta no alvo ainda." : "Ainda sem ofertas com preço — o robô da Booking roda todo dia às 07:37."}</p>}
+      {!itens.length && <p className="rounded-md border border-dashed p-4 text-center text-sm text-muted-foreground">{filtros.ativos ? "Nenhuma oferta com esses filtros." : "Ainda sem ofertas com preço — o robô da Booking roda todo dia às 07:37."}</p>}
       {grupos.map((g) => (
         <div key={g.chave} className="space-y-2">
           {g.titulo && (

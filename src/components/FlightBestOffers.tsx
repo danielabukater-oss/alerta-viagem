@@ -2,6 +2,7 @@
 // do menor preço para o maior, com cor pela situação em relação ao alvo de cada alerta.
 import { useMemo, useState } from "react";
 import { ExternalLink, Plane } from "lucide-react";
+import FiltrosOfertas, { aplicarFiltros, linhasFiltro, useFiltrosOfertas } from "@/components/FiltrosOfertas";
 import { Button } from "@/components/ui/button";
 import { useFlightAlerts, cheapestOffer, destLabel, type FlightAlert } from "@/components/AlertsPanel";
 import { airlineText, offerLinkInput, type FlightOffer } from "@/components/OfferCard";
@@ -42,8 +43,12 @@ export default function FlightBestOffers({ onCriarAlerta }: { onCriarAlerta: () 
   const { engine } = usePreferredEngine();
   const [modo, setModoState] = useState<ModoAgrupar>(() => lerPreferencia("passagens-ofertas-agrupar", "lista"));
   const setModo = (v: ModoAgrupar) => { setModoState(v); gravarPreferencia("passagens-ofertas-agrupar", v); };
-  const [soAlvo, setSoAlvo] = useState(false);
-  const itens = useMemo(() => melhoresOfertas(data?.alerts ?? []).filter((i) => !soAlvo || i.oferta.price <= Number(i.alerta.target_price)), [data, soAlvo]);
+  const filtros = useFiltrosOfertas();
+  const todas = useMemo(() => melhoresOfertas(data?.alerts ?? []), [data]);
+  const sitF = (i: ItemOferta) => situacaoPreco(i.oferta.price, Number(i.alerta.target_price)) as string;
+  const defFiltro = { viagem: (i: ItemOferta) => i.alerta.trip_name ?? null, destino: (i: ItemOferta) => destLabel(i.alerta), situacao: sitF };
+  const linhas = linhasFiltro(todas, { ...defFiltro, rotuloSituacao: (k) => COR_SITUACAO[k as keyof typeof COR_SITUACAO]?.rotulo ?? k, rotuloDestino: "Destino" });
+  const itens = aplicarFiltros(todas, filtros.sel, defFiltro);
 
   if (isLoading) return <p className="text-muted-foreground">Carregando…</p>;
   if (isError) return <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm">Não foi possível carregar suas ofertas. <button type="button" className="underline" onClick={() => refetch()}>Tentar de novo</button></p>;
@@ -72,9 +77,9 @@ export default function FlightBestOffers({ onCriarAlerta }: { onCriarAlerta: () 
         <h2 id="melhores-ofertas" className="text-xl font-bold">Melhores ofertas dos seus alertas</h2>
         <p className="text-xs text-muted-foreground">Do menor preço para o maior. Cores comparam com o alvo de cada alerta. Preços de referência das últimas verificações — confirme no buscador.</p>
         <ChaveAgrupar modo={modo} onChange={setModo} />
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4" checked={soAlvo} onChange={(e) => setSoAlvo(e.target.checked)} />Só ofertas no alvo ou abaixo</label>
+        <FiltrosOfertas linhas={linhas} {...filtros} />
       </div>
-      {!itens.length && <p className="rounded-md border border-dashed p-4 text-center text-sm text-muted-foreground">{soAlvo ? "Nenhuma oferta no alvo ainda." : "Ainda sem ofertas — os alertas são verificados de hora em hora."}</p>}
+      {!itens.length && <p className="rounded-md border border-dashed p-4 text-center text-sm text-muted-foreground">{filtros.ativos ? "Nenhuma oferta com esses filtros." : "Ainda sem ofertas — os alertas são verificados de hora em hora."}</p>}
       {grupos.map((g) => (
         <div key={g.chave} className="space-y-2">
           {g.titulo && (
