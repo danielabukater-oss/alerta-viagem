@@ -123,7 +123,9 @@ async function avisar(admin: SupabaseClient, a: any, s: any, p: any, precoNaMoed
           method: "POST", headers: { "api-key": key, "Content-Type": "application/json", accept: "application/json" },
           body: JSON.stringify({ sender: { email: sender, name: "Alerta de Viagem" }, to: [{ email }], subject: `${titulo}: preço no seu alvo`.slice(0, 150), htmlContent: html }),
         });
-        if (r.ok) enviado = true; else console.error(`Brevo ${r.status}: ${await r.text()}`);
+        const txt = await r.text();
+        await admin.from("notification_log").insert({ user_id: a.user_id, site: "cruzeiro", alert_id: a.id, channel: "email", ok: r.ok, reply: `${r.status} ${txt.slice(0, 300)}` }).then(() => {}, () => {});
+        if (r.ok) enviado = true; else console.error(`Brevo ${r.status}: ${txt}`);
       } catch (e) { console.error("Brevo erro:", e instanceof Error ? e.message : e); }
     } else console.error(`Cruzeiro ${a.id}: e-mail não configurado.`);
   }
@@ -134,7 +136,9 @@ async function avisar(admin: SupabaseClient, a: any, s: any, p: any, precoNaMoed
       try {
         const r = await fetch(`https://api.callmebot.com/whatsapp.php?phone=${encodeURIComponent(String(phone).replace(/^\+/, ""))}&text=${encodeURIComponent(text)}&apikey=${encodeURIComponent(key)}`);
         const b = await r.text();
-        if (r.ok && !/error|invalid/i.test(b)) enviado = true; else console.error(`CallMeBot ${r.status}: ${b.slice(0, 200)}`);
+        const ok = r.ok && /queued|message sent/i.test(b) && !/error|invalid|too many|wait/i.test(b);
+        await admin.from("notification_log").insert({ user_id: a.user_id, site: "cruzeiro", alert_id: a.id, channel: "whatsapp", ok, reply: `${r.status} ${b.replace(/<[^>]+>/g, " ").slice(0, 300)}` }).then(() => {}, () => {});
+        if (ok) enviado = true; else console.error(`CallMeBot ${r.status}: ${b.slice(0, 200)}`);
       } catch (e) { console.error("CallMeBot erro:", e instanceof Error ? e.message : e); }
     } else console.error(`Cruzeiro ${a.id}: WhatsApp sem telefone ou chave.`);
   }

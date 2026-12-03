@@ -438,6 +438,14 @@ const menorPreco = (res: Awaited<ReturnType<typeof buscar>>) =>
 
 // ---------- avisos (CallMeBot + Brevo, mesmos da check-flight-prices) ----------
 
+// Registro de cada envio (tabela notification_log, só service role) para conferir o que a CallMeBot/Brevo respondeu.
+async function registrarEnvio(linha: { user_id: string; site: string; alert_id: string; channel: string; ok: boolean; reply: string }) {
+  try {
+    const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+    await admin.from("notification_log").insert(linha);
+  } catch (_e) { /* registro é opcional */ }
+}
+
 const brl = (v: number | null | undefined) => v == null ? "—" : Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
 const fmtD = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("pt-BR", { timeZone: "UTC" });
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
@@ -467,7 +475,10 @@ async function sendWhatsApp(phone: string | null, key: string | null, a: any, ho
     ].filter(Boolean).join("\n");
     const res = await fetch(`https://api.callmebot.com/whatsapp.php?phone=${encodeURIComponent(String(phone).replace(/^\+/, ""))}&text=${encodeURIComponent(text)}&apikey=${encodeURIComponent(key)}`);
     const body = await res.text();
-    if (!res.ok || /error|invalid/i.test(body)) { console.error(`CallMeBot falhou ${a.id}: ${res.status} ${body.slice(0, 200)}`); return false; }
+    // Só conta como enviado se a CallMeBot confirmar a fila ("Message queued"); senão o alerta segue ativo e tenta de novo.
+    const ok = res.ok && /queued|message sent/i.test(body) && !/error|invalid|too many|wait/i.test(body);
+    await registrarEnvio({ user_id: a.user_id, site: "hotel", alert_id: a.id, channel: "whatsapp", ok, reply: `${res.status} ${body.replace(/<[^>]+>/g, " ").slice(0, 300)}` });
+    if (!ok) { console.error(`CallMeBot falhou ${a.id}: ${res.status} ${body.slice(0, 200)}`); return false; }
     return true;
   } catch (e) { console.error(`CallMeBot erro ${a.id}:`, e instanceof Error ? e.message : e); return false; }
 }
@@ -495,7 +506,9 @@ ${links}
       headers: { "api-key": apiKey, "Content-Type": "application/json", accept: "application/json" },
       body: JSON.stringify({ sender: { email: sender, name: "Alerta de Viagem" }, to: [{ email: to }], subject: `${t.titulo}: ${av.motivo}`.slice(0, 150), htmlContent: html }),
     });
-    if (!res.ok) { console.error(`Brevo ${res.status}: ${await res.text()}`); return false; }
+    const txt = await res.text();
+    await registrarEnvio({ user_id: a.user_id, site: "hotel", alert_id: a.id, channel: "email", ok: res.ok, reply: `${res.status} ${txt.slice(0, 300)}` });
+    if (!res.ok) { console.error(`Brevo ${res.status}: ${txt}`); return false; }
     return true;
   } catch (e) { console.error("Brevo erro:", e instanceof Error ? e.message : e); return false; }
 }
