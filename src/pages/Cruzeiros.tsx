@@ -834,7 +834,10 @@ export default function Cruzeiros() {
   const qc = useQueryClient();
   const [authOpen, setAuthOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
-  const [aba, setAba] = useState<Aba>("buscar");
+  // Vindo de "Meus alertas", abre direto na aba pedida (uma vez).
+  const [aba, setAba] = useState<Aba>(() => {
+    try { const v = sessionStorage.getItem("cruzeiros-aba") as Aba | null; sessionStorage.removeItem("cruzeiros-aba"); return v ?? "buscar"; } catch { return "buscar"; }
+  });
 
   const navios = useQuery({ queryKey: ["cruise-ships"], queryFn: async () => {
     const { data, error } = await db.from("cruise_ships").select("*");

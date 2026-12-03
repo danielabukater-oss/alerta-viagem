@@ -1,5 +1,5 @@
 import { Link, useLocation } from "react-router-dom";
-import { BedDouble, LogIn, LogOut, Plane, ShieldCheck, Ship, User } from "lucide-react";
+import { BedDouble, Bell, LogIn, LogOut, Plane, ShieldCheck, Ship, User } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/useAuth";
 import { hoteisVisiveis } from "@/lib/features";
@@ -41,6 +41,9 @@ const SiteHeader = ({ onLogin, onProfile }: Props) => {
                 <Link to="/gerencia"><ShieldCheck className="w-4 h-4 sm:mr-1" aria-hidden /><span className="hidden sm:inline">Gerência</span></Link>
               </Button>
             )}
+            <Button asChild variant={pathname.startsWith("/meus-alertas") ? "default" : "outline"} size="sm" aria-label="Meus alertas">
+              <Link to="/meus-alertas"><Bell className="w-4 h-4 sm:mr-1" aria-hidden /><span className="hidden sm:inline">Meus alertas</span></Link>
+            </Button>
             <Button variant="outline" size="sm" onClick={onProfile} aria-label="Meu perfil"><User className="w-4 h-4 sm:mr-1" aria-hidden /><span className="hidden sm:inline">Meu perfil</span></Button>
             <Button variant="outline" size="sm" onClick={signOut} aria-label="Sair"><LogOut className="w-4 h-4 sm:mr-1" aria-hidden /><span className="hidden sm:inline">Sair</span></Button>
           </div>

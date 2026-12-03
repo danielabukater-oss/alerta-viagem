@@ -7,6 +7,7 @@ export const CORES_HERO = {
   hoteis: "from-amber-500 to-rose-600",
   cruzeiros: "from-sky-600 to-teal-600",
   gerencia: "from-slate-700 to-slate-900",
+  meus: "from-emerald-600 to-cyan-700",
 } as const;
 
 export default function HeroSecao({ Icone, titulo, subtitulo, numeros, cor }: {
