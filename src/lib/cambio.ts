@@ -123,6 +123,7 @@ const ouvintes = new Set<() => void>();
 const mudar = (novo: Partial<typeof estado>) => { estado = { ...estado, ...novo }; ouvintes.forEach((f) => f()); };
 
 export function setMoedaExibicao(m: MoedaExibicao) { gravar(CHAVE_EXIBIR, m); mudar({ exibir: m }); }
+export const moedaExibida = (): MoedaExibicao => estado.exibir;
 
 let emAndamento: Promise<void> | null = null;
 export function garantirCotacao(): Promise<void> {

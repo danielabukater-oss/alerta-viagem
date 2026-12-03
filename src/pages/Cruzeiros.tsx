@@ -15,7 +15,7 @@ import { Badge } from "@/components/ui/badge";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import SiteHeader from "@/components/SiteHeader";
 import HeroSecao from "@/components/HeroSecao";
-import { converter, paraBRL, useCambio } from "@/lib/cambio";
+import { converter, moedaExibida, paraBRL, useCambio } from "@/lib/cambio";
 import { GraficoPreco, LinksCompra, resumoSerie } from "@/components/AlertaVisual";
 import FiltrosOfertas, { aplicarFiltros, linhasFiltro, useFiltrosOfertas } from "@/components/FiltrosOfertas";
 import AuthDialog from "@/components/AuthDialog";
@@ -188,8 +188,10 @@ function CartaoSaida({ s, precos, pax, onAlertar }: { s: Saida; precos: Preco[];
 
 interface PedidoAlerta { saida: Saida | null; filtros: FiltrosBusca | null }
 
-function DialogoAlerta({ pedido, viagens, pax, precoAtual, onFechar, onSalvar }: {
+function DialogoAlerta({ pedido, viagens, pax, precoAtual, alvoSugerido, onFechar, onSalvar }: {
   pedido: PedidoAlerta;
+  /** "Preço até (por pessoa)" digitado na busca: já vem preenchido como alvo (não pede de novo). */
+  alvoSugerido?: { valor: number; moeda: string } | null;
   viagens: string[];
   pax: { adultos: number; idades: number[]; cabines: number; tipo: Monitorado["cabin_type"] };
   precoAtual: Preco | null;
@@ -199,7 +201,11 @@ function DialogoAlerta({ pedido, viagens, pax, precoAtual, onFechar, onSalvar }:
   const s = pedido.saida;
   const nomePadrao = s ? `${s.ship} · ${s.embark_port} ${fmtData(s.embark_date)}` : resumoFiltros(pedido.filtros);
   const [nome, setNome] = useState(nomePadrao);
-  const [alvo, setAlvo] = useState("");
+  const [alvo, setAlvo] = useState(() => {
+    if (!alvoSugerido) return "";
+    const v = converter(alvoSugerido.valor, alvoSugerido.moeda, moedaExibida());
+    return v != null ? String(Math.round(v)) : "";
+  });
   const [base, setBase] = useState<Monitorado["target_basis"]>("pessoa");
   const moeda = useCambio().exibir; // alvo na moeda em que a pessoa está vendo os preços
   const [viagem, setViagem] = useState("");
@@ -336,15 +342,22 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
       const dados = await onRecarregar();
       const agora = new Date().toISOString();
       const novos: Record<string, ResultadoBusca> = {};
+      const atingidos: string[] = [];
       for (const m of lista) {
         const [a] = avaliarAlertas([m], dados.saidas, dados.precos, hoje);
         const ofertas = a.casa.filter((s) => s.embark_date >= hoje).map((s) => ({ saida: s, preco: ultimoPreco(dados.precos, s.id) })).filter((o): o is { saida: Saida; preco: Preco } => !!o.preco).slice(0, 5);
         novos[m.id] = { em: agora, ofertas, qtd: a.qtd };
         const { error } = await db.from("cruise_alerts").update({ last_price: a.preco?.price ?? null, last_price_currency: a.preco?.currency ?? null, last_checked_at: agora }).eq("id", m.id);
         if (error) throw error;
+        // Confere no servidor: se o preço está no alvo, avisa (e-mail/WhatsApp do perfil) e marca "atingido".
+        if (m.status === "ativo" && m.target_price) {
+          const { data: r } = await supabase.functions.invoke("check-cruise-alerts", { body: { alert_id: m.id, sailing_id: a.saida?.id ?? null } });
+          if (r?.status === "atingido") atingidos.push(`${m.label}${r.avisado ? " (aviso enviado)" : ""}`);
+        }
       }
       setResultados((r) => ({ ...r, ...novos }));
-      toast.success(lista.length > 1 ? `${lista.length} alertas atualizados com os preços mais recentes.` : "Alerta atualizado com os preços mais recentes.");
+      if (atingidos.length) toast.success(`Alvo atingido: ${atingidos.join(" · ")}`, { duration: 10000 });
+      else toast.success(lista.length > 1 ? `${lista.length} alertas atualizados com os preços mais recentes.` : "Alerta atualizado com os preços mais recentes.");
       onMudou();
     } catch {
       toast.error("Não foi possível buscar agora. Tente de novo em instantes.");
@@ -438,7 +451,7 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
           <div className="min-w-0 flex-1">
             <p className="font-semibold leading-tight">{m.label}</p>
             <p className={`text-xs font-medium ${cor.texto}`}>
-              {encerrado ? "Encerrado" : m.status === "pausado" ? "Pausado" : cor.rotulo}
+              {encerrado ? "Encerrado" : m.status === "pausado" ? "Pausado" : m.status === "atingido" ? "Alvo atingido · aviso enviado (pausado até reativar)" : cor.rotulo}
               {cmp && cmp.comparavel && !encerrado && m.status !== "pausado" ? ` · ${cmp.pct > 0 ? "+" : ""}${cmp.pct.toFixed(0)}% do alvo${cmp.estimado ? " (estimado)" : ""}` : ""}
             </p>
           </div>
@@ -472,8 +485,8 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
           <Button size="sm" variant="outline" className="flex-1" onClick={() => abrirMover([m.id], m.label, m.trip_name)}><FolderInput className="mr-1 h-4 w-4 shrink-0" aria-hidden />Mover</Button>
           <Button size="sm" variant="outline" className="flex-1" onClick={() => setEditando(m)}><Pencil className="mr-1 h-4 w-4" aria-hidden />Editar</Button>
           <Button size="sm" variant="outline" className="flex-1" onClick={() => setEditando(m)}>Período</Button>
-          <Button size="sm" variant="outline" className="flex-1" onClick={() => atualizar([m.id], { status: m.status === "pausado" ? "ativo" : "pausado" }, m.status === "pausado" ? "Reativado" : "Pausado")}>
-            {m.status === "pausado" ? <><Play className="mr-1 h-4 w-4" aria-hidden />Reativar</> : <><Pause className="mr-1 h-4 w-4" aria-hidden />Pausar</>}
+          <Button size="sm" variant="outline" className="flex-1" onClick={() => atualizar([m.id], { status: m.status !== "ativo" ? "ativo" : "pausado" }, m.status !== "ativo" ? "Reativado" : "Pausado")}>
+            {m.status !== "ativo" ? <><Play className="mr-1 h-4 w-4" aria-hidden />Reativar</> : <><Pause className="mr-1 h-4 w-4" aria-hidden />Pausar</>}
           </Button>
           <Button size="sm" variant="outline" className="text-destructive hover:text-destructive" aria-label="Excluir alerta" onClick={() => excluir([m])}><Trash2 className="h-4 w-4" aria-hidden /></Button>
         </div>
@@ -498,7 +511,7 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
     const fechado = !!fechados[g.chave];
     const comPreco = g.itens.filter((a) => a.preco).sort((x, y) => ordemReais(x.preco) - ordemReais(y.preco));
     const menor = comPreco[0];
-    const nAtivos = g.itens.filter((a) => a.m.status !== "pausado").length;
+    const nAtivos = g.itens.filter((a) => a.m.status === "ativo").length;
     const nPausados = g.itens.length - nAtivos;
     const ms = g.itens.map((a) => a.m);
     return (
@@ -519,8 +532,8 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
             <Button size="sm" className="min-w-[140px] flex-1 sm:flex-none" disabled={buscando.size > 0} onClick={() => buscarAgora(todosNaTela)}>
               <Search className="mr-1 h-4 w-4" aria-hidden />{buscando.size > 0 ? "Buscando…" : "Buscar agora"}
             </Button>
-            <Button size="sm" variant="outline" className="flex-1 sm:flex-none" disabled={!nAtivos} onClick={() => atualizar(ms.filter((m) => m.status !== "pausado").map((m) => m.id), { status: "pausado" }, "Alertas pausados")}><Pause className="mr-1 h-4 w-4" aria-hidden />Pausar todos</Button>
-            <Button size="sm" variant="outline" className="flex-1 sm:flex-none" disabled={!nPausados} onClick={() => atualizar(ms.filter((m) => m.status === "pausado").map((m) => m.id), { status: "ativo" }, "Alertas reativados")}><Play className="mr-1 h-4 w-4" aria-hidden />Reativar todos</Button>
+            <Button size="sm" variant="outline" className="flex-1 sm:flex-none" disabled={!nAtivos} onClick={() => atualizar(ms.filter((m) => m.status === "ativo").map((m) => m.id), { status: "pausado" }, "Alertas pausados")}><Pause className="mr-1 h-4 w-4" aria-hidden />Pausar todos</Button>
+            <Button size="sm" variant="outline" className="flex-1 sm:flex-none" disabled={!nPausados} onClick={() => atualizar(ms.filter((m) => m.status !== "ativo").map((m) => m.id), { status: "ativo" }, "Alertas reativados")}><Play className="mr-1 h-4 w-4" aria-hidden />Reativar todos</Button>
             {modo === "viagem" && g.nome && <>
               <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => { setNomeTxt(g.nome ?? ""); setDlg({ modo: "renomear", grupo: g }); }}><Pencil className="mr-1 h-4 w-4" aria-hidden />Renomear</Button>
               <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => setCaixa({ titulo: "Desfazer viagem", acao: "Desfazer viagem", texto: `Desfazer a viagem "${g.nome}"? Os alertas continuam salvos em "Sem viagem".`,
@@ -1198,6 +1211,7 @@ export default function Cruzeiros() {
         <DialogoAlerta key={pedido.saida?.id ?? "busca"} pedido={pedido} viagens={[...new Set((meus.data ?? []).map((m) => m.trip_name).filter(Boolean) as string[])]}
           pax={{ adultos, idades, cabines, tipo: tipoCabine }} precoAtual={pedido.saida ? ultimoPreco(precos, pedido.saida.id)
             : pedido.filtros ? melhorPreco(filtrarPorPreco(filtrarSaidas(saidas, pedido.filtros, hoje).filter((x) => x.kind !== "escala"), precos, pedido.filtros.precoMax, pedido.filtros.moedaMax), precos)?.preco ?? null : null}
+          alvoSugerido={(() => { const f = pedido.filtros ?? aplicado?.f; return f?.precoMax ? { valor: f.precoMax, moeda: f.moedaMax ?? "BRL" } : null; })()}
           onFechar={() => setPedido(null)} onSalvar={salvarAlerta} />
       )}
       <AuthDialog open={authOpen} onOpenChange={setAuthOpen} />

@@ -605,7 +605,7 @@ Deno.serve(async (req) => {
       return json(await buscar(admin, hotel, v.datas, v.base));
     }
 
-    // Por alerta (botão "Buscar agora" do painel) — atualiza, mas não envia aviso
+    // Por alerta (botão "Buscar agora" do painel) — atualiza e, como na verificação automática, avisa se atingiu o alvo
     const { data: alerta } = await admin.from("hotel_alerts").select("*, hotels(*)").eq("id", body.alert_id).eq("user_id", u.user.id).maybeSingle();
     if (!alerta) return json({ error: "Alerta não encontrado." }, 404);
     const datas = datasDoAlerta(alerta);
@@ -613,14 +613,25 @@ Deno.serve(async (req) => {
     const res = await buscar(admin, alerta.hotels, datas, { adults: alerta.adults, children_ages: alerta.children_ages || [], rooms: alerta.rooms });
     await gravarHistorico(admin, alerta.id, res);
     const menor = menorPreco(res);
-    await admin.from("hotel_alerts").update({
+    const update: Record<string, unknown> = {
       last_checked_at: res.checked_at,
       last_price: menor?.price_total ?? alerta.last_price,
       last_result: res,
       last_promo_text: res.promo ?? alerta.last_promo_text,
       last_error: !menor && !res.promo && res.erros.length ? res.erros.map((e) => `${e.fonte}: ${e.erro}`).join("; ").slice(0, 500) : null,
-    }).eq("id", alerta.id);
-    return json(res);
+    };
+    let avisado = false;
+    if (alerta.status === "active") {
+      const av = decidirAviso(alerta, res);
+      if (av && (await avisar(admin, alerta, alerta.hotels, av))) {
+        update.last_notified_at = res.checked_at;
+        update.last_notified_price = av.preco ?? alerta.last_notified_price;
+        update.status = "triggered";
+        avisado = true;
+      }
+    }
+    await admin.from("hotel_alerts").update(update).eq("id", alerta.id);
+    return json({ ...res, avisado });
   } catch (e) {
     return json({ error: (e as Error).message || "erro" }, 500);
   }

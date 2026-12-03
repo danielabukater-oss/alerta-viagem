@@ -116,3 +116,11 @@ revoke all on function public.cruise_alerts_limit() from public, anon, authentic
 
 -- 02/12/2026: período de monitoramento do alerta.
 alter table public.cruise_alerts add column if not exists monitor_until date;
+
+-- Avisos de alerta de cruzeiro (função check-cruise-alerts, 03/12/2026)
+alter table public.cruise_alerts
+  add column if not exists last_notified_at timestamptz,
+  add column if not exists last_notified_price numeric,
+  add column if not exists best_sailing_id uuid references public.cruise_sailings (id) on delete set null;
+-- Cron diário (11:41 UTC = 08:41 em São Paulo) com a chave anon, como o de hotéis:
+-- select cron.schedule('check-cruise-alerts-daily', '41 11 * * *', $$select net.http_post(url:='https://aekhfdaxzvznrjssottc.supabase.co/functions/v1/check-cruise-alerts', headers:='{"Content-Type":"application/json","Authorization":"Bearer <ANON_KEY>"}'::jsonb, body:='{}'::jsonb, timeout_milliseconds:=60000)$$);

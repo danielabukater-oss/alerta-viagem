@@ -1,0 +1,170 @@
+// Avisos dos alertas de cruzeiro (igual a Passagens e Hotéis): quando o preço "a partir de, por pessoa"
+// fica no alvo ou abaixo, avisa por e-mail (Brevo) e/ou WhatsApp (CallMeBot), conforme o perfil, e muda o
+// alerta para "atingido" (fica pausado até a pessoa reativar).
+//
+// Chamadas:
+//  - POST { alert_id, sailing_id? } com o token da pessoa: botão "Buscar agora" / abertura da página.
+//    sailing_id é a saída mais barata que o site achou para alertas de busca flexível.
+//  - POST {} (cron diário): todos os alertas ativos com saída conhecida (sailing_id ou best_sailing_id);
+//    também pausa alertas de saídas que já partiram.
+// Regras: nunca inventa preço (usa o último cruise_prices da saída, com fonte e data); só "por pessoa" conta
+// como atingido (cabine/total são estimativas, como no site); outra moeda é convertida pela PTAX do Banco Central.
+import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
+
+const cors = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+};
+const SITE = "https://alerta-viagem.lovable.app";
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
+const hojeSP = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+const fmt = (v: number, moeda: string) => { try { return v.toLocaleString("pt-BR", { style: "currency", currency: moeda, maximumFractionDigits: 0 }); } catch { return `${moeda} ${Math.round(v)}`; } };
+const fmtD = (d: string | null) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : "—");
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
+
+// PTAX (venda) do Banco Central, último fechamento dos últimos 10 dias.
+const ptaxCache = new Map<string, number | null>();
+async function ptax(moeda: string): Promise<number | null> {
+  if (moeda === "BRL") return 1;
+  if (ptaxCache.has(moeda)) return ptaxCache.get(moeda)!;
+  const d = (x: Date) => `${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}-${x.getFullYear()}`;
+  const fim = new Date(), ini = new Date(Date.now() - 10 * 864e5);
+  const url = "https://olinda.bcb.gov.br/olinda/servico/PTAX/versao/v1/odata/CotacaoMoedaPeriodo(moeda=@moeda,dataInicial=@dataInicial,dataFinalCotacao=@dataFinalCotacao)" +
+    `?@moeda='${moeda}'&@dataInicial='${d(ini)}'&@dataFinalCotacao='${d(fim)}'&$format=json&$select=cotacaoVenda,dataHoraCotacao,tipoBoletim`;
+  let v: number | null = null;
+  try {
+    const r = await fetch(url, { signal: AbortSignal.timeout(10000) });
+    const j = await r.json();
+    const linhas = ((j?.value ?? []) as { cotacaoVenda: number; dataHoraCotacao: string; tipoBoletim: string }[]).sort((a, b) => a.dataHoraCotacao.localeCompare(b.dataHoraCotacao));
+    const fech = linhas.filter((l) => l.tipoBoletim === "Fechamento");
+    v = (fech.length ? fech : linhas).at(-1)?.cotacaoVenda ?? null;
+  } catch (e) { console.error("PTAX:", e instanceof Error ? e.message : e); }
+  ptaxCache.set(moeda, v);
+  return v;
+}
+async function converter(v: number, de: string, para: string): Promise<number | null> {
+  if (de === para) return v;
+  const a = await ptax(de), b = await ptax(para);
+  return a && b ? (v * a) / b : null;
+}
+
+// Grava no alerta; se as colunas novas (last_notified_*, best_sailing_id) ainda não existirem, grava sem elas.
+const NOVAS = ["last_notified_at", "last_notified_price", "best_sailing_id"];
+async function gravar(admin: SupabaseClient, id: string, campos: Record<string, unknown>) {
+  const { error } = await admin.from("cruise_alerts").update(campos).eq("id", id);
+  if (error && /column|schema cache/i.test(error.message)) {
+    const sem = Object.fromEntries(Object.entries(campos).filter(([k]) => !NOVAS.includes(k)));
+    const r = await admin.from("cruise_alerts").update(sem).eq("id", id);
+    if (r.error) console.error(`Cruzeiro ${id}:`, r.error.message);
+  } else if (error) console.error(`Cruzeiro ${id}:`, error.message);
+}
+
+type Resultado = { status: "atingido" | "acima" | "sem_preco" | "sem_alvo" | "encerrado" | "nao_comparavel"; avisado?: boolean; preco?: number; moeda?: string };
+
+async function avaliar(admin: SupabaseClient, a: any, sailingId: string | null): Promise<Resultado> {
+  const hoje = hojeSP();
+  const sid = a.sailing_id ?? sailingId ?? a.best_sailing_id ?? null;
+  if (!sid) return { status: "sem_preco" };
+  const { data: s } = await admin.from("cruise_sailings").select("*").eq("id", sid).maybeSingle();
+  if (!s) return { status: "sem_preco" };
+  // Saída de alerta fixo que já partiu: pausa (igual Passagens com data passada).
+  if (a.sailing_id && s.embark_date < hoje) {
+    await gravar(admin, a.id, { status: "pausado" });
+    return { status: "encerrado" };
+  }
+  if (s.embark_date < hoje) return { status: "sem_preco" };
+  const { data: p } = await admin.from("cruise_prices").select("*").eq("sailing_id", sid).order("observed_at", { ascending: false }).limit(1).maybeSingle();
+  if (!p) return { status: "sem_preco" };
+  const upd: Record<string, unknown> = { last_price: p.price, last_price_currency: p.currency, last_checked_at: new Date().toISOString(), best_sailing_id: a.sailing_id ? null : sid };
+  if (!a.target_price) { await gravar(admin, a.id, upd); return { status: "sem_alvo" }; }
+  if (a.target_basis !== "pessoa") { await gravar(admin, a.id, upd); return { status: "acima" }; } // estimativa: não dispara
+  const precoNaMoeda = await converter(Number(p.price), p.currency, a.currency);
+  if (precoNaMoeda == null) { await gravar(admin, a.id, upd); return { status: "nao_comparavel" }; }
+  if (precoNaMoeda > Number(a.target_price)) { await gravar(admin, a.id, upd); return { status: "acima", preco: precoNaMoeda, moeda: a.currency }; }
+  // Atingido: avisa (no máx. 1 vez por preço) e marca "atingido".
+  // Já avisado por este preço (ou menor) e a pessoa reativou: não repete o aviso nem pausa de novo.
+  const jaAvisado = a.last_notified_price != null && Number(a.last_notified_price) <= precoNaMoeda;
+  if (jaAvisado) { await gravar(admin, a.id, upd); return { status: "atingido", avisado: false, preco: precoNaMoeda, moeda: a.currency }; }
+  const avisado = await avisar(admin, a, s, p, precoNaMoeda);
+  await gravar(admin, a.id, { ...upd, status: "atingido", ...(avisado ? { last_notified_at: new Date().toISOString(), last_notified_price: precoNaMoeda } : {}) });
+  return { status: "atingido", avisado, preco: precoNaMoeda, moeda: a.currency };
+}
+
+async function avisar(admin: SupabaseClient, a: any, s: any, p: any, precoNaMoeda: number): Promise<boolean> {
+  const { data: prof } = await admin.from("profiles").select("*").eq("user_id", a.user_id).maybeSingle();
+  const ch = prof?.notify_channel ?? "email";
+  const titulo = `Cruzeiro: ${s.ship} · ${s.embark_port} ${fmtD(s.embark_date)}`;
+  const porDia = s.nights ? ` (${fmt(precoNaMoeda / s.nights, a.currency)} por dia por pessoa, ${s.nights} noites)` : "";
+  const preco = `${fmt(precoNaMoeda, a.currency)} por pessoa${porDia}${p.currency !== a.currency ? ` · na fonte ${fmt(Number(p.price), p.currency)}` : ""}`;
+  const alvo = `${fmt(Number(a.target_price), a.currency)} por pessoa`;
+  const link = p.source_url || s.official_url || s.source_url || `${SITE}/cruzeiros`;
+  let enviado = false;
+  if (ch === "email" || ch === "both") {
+    const key = Deno.env.get("BREVO_API_KEY"), sender = Deno.env.get("ALERT_SENDER_EMAIL");
+    const { data: u } = await admin.auth.admin.getUserById(a.user_id);
+    const email = u?.user?.email;
+    if (key && sender && email) {
+      const html = `<!doctype html><html lang="pt-BR"><body style="font-family:Arial,sans-serif;background:#f4f6fb;padding:24px;color:#1a1d24">
+<div style="max-width:580px;margin:auto;background:#fff;border-radius:12px;padding:28px">
+<h1 style="font-size:22px;margin:0 0 8px">${esc(titulo)}</h1>
+<p style="font-size:16px;margin:0 0 12px">Preço dentro do seu alvo — alerta "${esc(a.label)}"</p>
+<p style="font-size:15px;margin:0 0 6px"><strong style="color:#15803d;font-size:18px">${esc(preco)}</strong></p>
+<p style="font-size:14px;margin:0 0 6px">Alvo: ${esc(alvo)} · a partir de, cabine dupla · fonte: ${esc(p.source)} (${fmtD(String(p.observed_at).slice(0, 10))})</p>
+<p style="font-size:14px;margin:0 0 12px">${esc(s.embark_port)} ${fmtD(s.embark_date)} → ${esc(s.disembark_port ?? "?")} ${fmtD(s.disembark_date)}</p>
+<p style="margin:0 0 12px"><a href="${esc(link)}" style="display:inline-block;background:#15803d;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:bold">Ver oferta</a></p>
+<p style="font-size:13px;margin-top:24px"><a href="${SITE}/cruzeiros" style="color:#3b82f6">Gerenciar meus alertas de cruzeiro</a> — o alerta ficou como "atingido"; reative no site para continuar monitorando.</p>
+<p style="font-size:12px;color:#888">Preço de referência; confirme o valor final, a cabine e as taxas no site.</p>
+</div></body></html>`;
+      try {
+        const r = await fetch("https://api.brevo.com/v3/smtp/email", {
+          method: "POST", headers: { "api-key": key, "Content-Type": "application/json", accept: "application/json" },
+          body: JSON.stringify({ sender: { email: sender, name: "Alerta de Viagem" }, to: [{ email }], subject: `${titulo}: preço no seu alvo`.slice(0, 150), htmlContent: html }),
+        });
+        if (r.ok) enviado = true; else console.error(`Brevo ${r.status}: ${await r.text()}`);
+      } catch (e) { console.error("Brevo erro:", e instanceof Error ? e.message : e); }
+    } else console.error(`Cruzeiro ${a.id}: e-mail não configurado.`);
+  }
+  if (ch === "whatsapp" || ch === "both") {
+    const phone = prof?.whatsapp_phone, key = prof?.callmebot_apikey;
+    if (phone && key) {
+      const text = [`🚢 Alerta de Cruzeiro: ${titulo}`, "Preço dentro do seu alvo", `Preço: ${preco} · fonte: ${p.source}`, `Alvo: ${alvo}`, link, `${SITE}/cruzeiros`].join("\n");
+      try {
+        const r = await fetch(`https://api.callmebot.com/whatsapp.php?phone=${encodeURIComponent(String(phone).replace(/^\+/, ""))}&text=${encodeURIComponent(text)}&apikey=${encodeURIComponent(key)}`);
+        const b = await r.text();
+        if (r.ok && !/error|invalid/i.test(b)) enviado = true; else console.error(`CallMeBot ${r.status}: ${b.slice(0, 200)}`);
+      } catch (e) { console.error("CallMeBot erro:", e instanceof Error ? e.message : e); }
+    } else console.error(`Cruzeiro ${a.id}: WhatsApp sem telefone ou chave.`);
+  }
+  return enviado;
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  try {
+    const url = Deno.env.get("SUPABASE_URL")!;
+    const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+    const body = await req.json().catch(() => ({}));
+    if (body?.alert_id) {
+      const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
+      const { data: u } = await admin.auth.getUser(token);
+      if (!u?.user) return json({ error: "Faça login." }, 401);
+      const { data: a } = await admin.from("cruise_alerts").select("*").eq("id", body.alert_id).eq("user_id", u.user.id).maybeSingle();
+      if (!a) return json({ error: "Alerta não encontrado." }, 404);
+      if (a.status !== "ativo") return json({ status: a.status });
+      const sid = typeof body.sailing_id === "string" && /^[0-9a-f-]{36}$/i.test(body.sailing_id) ? body.sailing_id : null;
+      return json(await avaliar(admin, a, sid));
+    }
+    // Cron: todos os ativos
+    const { data: alertas, error } = await admin.from("cruise_alerts").select("*").eq("status", "ativo").limit(500);
+    if (error) return json({ error: error.message }, 500);
+    const resumo: Record<string, number> = {};
+    for (const a of alertas ?? []) {
+      try { const r = await avaliar(admin, a, null); resumo[r.status] = (resumo[r.status] ?? 0) + 1; if (r.avisado) resumo.avisos = (resumo.avisos ?? 0) + 1; }
+      catch (e) { console.error(`Cruzeiro ${a.id}:`, e instanceof Error ? e.message : e); resumo.erros = (resumo.erros ?? 0) + 1; }
+    }
+    console.log("Resumo cruzeiros:", JSON.stringify(resumo));
+    return json(resumo);
+  } catch (e) {
+    return json({ error: (e as Error).message || "erro" }, 500);
+  }
+});
