@@ -16,6 +16,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import SiteHeader from "@/components/SiteHeader";
 import HeroSecao from "@/components/HeroSecao";
 import { converter, paraBRL, useCambio } from "@/lib/cambio";
+import { GraficoPreco, LinksCompra, resumoSerie } from "@/components/AlertaVisual";
 import AuthDialog from "@/components/AuthDialog";
 import ProfileDialog from "@/components/ProfileDialog";
 import { supabase } from "@/integrations/supabase/client";
@@ -299,7 +300,6 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
   const [fechados, setFechados] = useState<Record<string, boolean>>({});
   const [buscando, setBuscando] = useState<Set<string>>(new Set());
   const [resultados, setResultados] = useState<Record<string, ResultadoBusca>>({});
-  const [linksAbertos, setLinksAbertos] = useState<string | null>(null);
   const [caixa, setCaixa] = useState<Caixa>(null);
   const [dlg, setDlg] = useState<DialogoGrupo>(null);
   const [nomeTxt, setNomeTxt] = useState("");
@@ -450,6 +450,21 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
           <span className="col-span-2">{m.adults} adulto(s){m.children_ages.length ? ` + ${m.children_ages.length} criança(s) (${m.children_ages.join(", ")} anos)` : ""} · {m.cabins} cabine(s){modo !== "viagem" && m.trip_name ? ` · Viagem: ${m.trip_name}` : ""}</span>
           <span className="col-span-2">{preco ? `Fonte: ${preco.source} · preço de ${dataHora(preco.observed_at)}` : "Ainda sem preço confirmado"}{m.last_checked_at ? ` · conferido ${dataHora(m.last_checked_at)}` : ""}</span>
         </div>
+        {/* Links de compra e gráfico, como nos alertas de Passagens. */}
+        <LinksCompra principal={preco?.source_url ? { rotulo: `Ver melhor preço · ${preco.source}${saida?.nights ? ` ${fmtPreco(preco.price / saida.nights, preco.currency)}/dia por pessoa` : ` ${fmtPreco(preco.price, preco.currency)}/pessoa`}`, url: preco.source_url } : null}
+          outros={links.map((l) => ({ nome: l.fonte, url: l.url }))} />
+        {(() => {
+          // Histórico da saída monitorada, em valor por dia e por pessoa (preço por pessoa ÷ noites).
+          const h = saida ? resumoHistorico(precos, saida.id) : null;
+          const n = saida?.nights && saida.nights > 0 ? saida.nights : 1;
+          const moedaSerie = h?.atual.currency ?? m.currency;
+          const serie = (h?.serie ?? []).map((p) => ({ price: p.price / n, t: p.observed_at }));
+          const paxN = m.adults + m.children_ages.length;
+          const alvoPessoa = !m.target_price ? null : m.target_basis === "pessoa" ? Number(m.target_price) : m.target_basis === "cabine" ? Number(m.target_price) / Math.max(1, Math.ceil(paxN / m.cabins)) : Number(m.target_price) / Math.max(1, paxN);
+          const alvoSerie = alvoPessoa == null ? null : converter(alvoPessoa, m.currency, moedaSerie);
+          const fmtDia = (v: number) => `${fmtPreco(v, moedaSerie)}/dia por pessoa`;
+          return <GraficoPreco serie={serie} alvo={alvoSerie != null ? alvoSerie / n : null} formatar={fmtDia} rotulo="Histórico do preço por dia e por pessoa" rodape={resumoSerie(serie, (v) => fmtPreco(v, moedaSerie))} />;
+        })()}
         <div className="flex flex-wrap gap-2 border-t pt-2">
           <Button size="sm" variant="outline" className="flex-1" onClick={() => abrirMover([m.id], m.label, m.trip_name)}><FolderInput className="mr-1 h-4 w-4 shrink-0" aria-hidden />Mover</Button>
           <Button size="sm" variant="outline" className="flex-1" onClick={() => setEditando(m)}><Pencil className="mr-1 h-4 w-4" aria-hidden />Editar</Button>
@@ -470,8 +485,6 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
                 </li>
               ))}
             </ul>
-            <button type="button" className="text-blue-700 underline" onClick={() => setLinksAbertos(linksAbertos === m.id ? null : m.id)}>{linksAbertos === m.id ? "Fechar links" : "Conferir o preço de agora nos sites"}</button>
-            {linksAbertos === m.id && <LinksLista links={links} />}
           </div>
         )}
       </li>
@@ -495,7 +508,7 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
                 <FolderOpen className="h-5 w-5 shrink-0 text-primary" aria-hidden /><span className="break-words">{g.titulo}</span>
                 <Badge variant="secondary">{g.itens.length} alerta(s)</Badge>
               </h3>
-              <p className="text-sm text-muted-foreground">{menor ? <>Menor preço: <strong className="text-foreground">{fmtPreco(menor.preco!.price, menor.preco!.currency)}</strong> / pessoa · {menor.m.label}</> : "Ainda sem preço"}</p>
+              <p className="text-sm text-muted-foreground">{menor ? <>Menor preço: <strong className="text-foreground">{menor.saida?.nights ? `${fmtPreco(menor.preco!.price / menor.saida.nights, menor.preco!.currency)}/dia por pessoa` : `${fmtPreco(menor.preco!.price, menor.preco!.currency)}/pessoa`}</strong> · {menor.m.label}</> : "Ainda sem preço"}</p>
               <p className="text-xs text-muted-foreground">{[nAtivos && `${nAtivos} ativo(s)`, nPausados && `${nPausados} pausado(s)`].filter(Boolean).join(" · ")}</p>
             </div>
             <ChevronDown className={`mt-1 h-5 w-5 shrink-0 transition-transform ${fechado ? "" : "rotate-180"}`} aria-hidden />

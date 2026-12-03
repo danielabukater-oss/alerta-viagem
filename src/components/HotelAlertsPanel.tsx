@@ -20,6 +20,8 @@ import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
 import { fmtExibir } from "@/lib/cambio";
+import { GraficoPreco, LinksCompra } from "@/components/AlertaVisual";
+import { linksComparacao } from "@/lib/hotelBuscaLocal";
 
 // As tabelas de hotéis podem ainda não estar em types.ts.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -408,6 +410,15 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
     const diariaMin = menorDiaria(a);
     const verif = resumoVerificacao(a.last_error, comPreco.length > 0 || a.last_price != null);
     const outras = ofertas.filter((o) => o.price_total == null);
+    const melhor = [...comPreco].filter((o) => o.url).sort((x, y) => (diariaDe(x.price_total!, x.price_night, x.check_in, x.check_out) ?? 0) - (diariaDe(y.price_total!, y.price_night, y.check_in, y.check_out) ?? 0))[0];
+    // Datas dos links: as da melhor oferta; senão as do alerta (flexível: 1º check-in possível + noites mínimas).
+    const ciL = melhor?.check_in ?? a.check_in ?? (a.depart_from && a.depart_from > hojeSP() ? a.depart_from : hojeSP());
+    const coL = melhor?.check_out ?? a.check_out ?? (ciL ? new Date(Date.parse(`${ciL}T12:00:00Z`) + (a.nights_min ?? 2) * 864e5).toISOString().slice(0, 10) : null);
+    const linksHotel = [
+      ...(a.hotels?.official_url ? [{ nome: "Site oficial", url: a.hotels.official_url }] : []),
+      ...(a.hotels?.booking_url ? [{ nome: "Booking (página do hotel)", url: a.hotels.booking_url }] : []),
+      ...(a.hotels && ciL && coL ? linksComparacao(a.hotels.name, a.hotels.city, { check_in: ciL, check_out: coL, adults: a.adults, children_ages: a.children_ages, rooms: a.rooms }).map((l) => ({ nome: l.source, url: l.url })) : []),
+    ];
     const isOpen = !!openOffers[a.id];
     const precos = series.map((s) => s.price);
     const min = precos.length ? Math.min(...precos) : null;
@@ -457,34 +468,17 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
           )}
           {a.last_promo_text && <p className="text-xs rounded bg-amber-100 text-amber-900 p-2 dark:bg-amber-900/30 dark:text-amber-100">Promoção no site oficial: {a.last_promo_text}</p>}
 
-          <div className="rounded-lg bg-muted/40 p-1">
-            <div className="h-16" aria-label="Histórico da diária">
-              {series.length > 1 ? (
-                <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={series}>
-                    <YAxis hide domain={["auto", "auto"]} />
-                    {alvoLinha && <ReferenceLine y={alvoLinha} stroke="hsl(var(--accent))" strokeDasharray="4 4" />}
-                    <Tooltip formatter={(v: number) => `${brl(v)}/noite`} labelFormatter={(_, p) => p?.[0] ? new Date(p[0].payload.t).toLocaleString("pt-BR") : ""}
-                      contentStyle={{ background: "hsl(var(--popover))", border: "1px solid hsl(var(--border))", borderRadius: 8 }} />
-                    <Line type="monotone" dataKey="price" stroke="hsl(var(--primary))" strokeWidth={2} dot={false} />
-                  </LineChart>
-                </ResponsiveContainer>
-              ) : (
-                <p className="h-full flex items-center justify-center text-xs text-muted-foreground">Histórico em formação</p>
-              )}
-            </div>
-            {series.length > 1 && (
-              <p className="px-1 text-[11px] text-muted-foreground">
-                Diária: menor {brl(min)} · maior {brl(max)} · média {brl(media)}{variacao !== null ? ` · ${variacao > 0 ? "+" : ""}${variacao}% desde o início` : ""}
-              </p>
-            )}
-          </div>
+          {/* Links de compra, como em Passagens: melhor oferta + outros sites com as mesmas datas e hóspedes. */}
+          <LinksCompra principal={melhor?.url ? { rotulo: `Ver melhor preço · ${melhor.source.replace(/\s*\(.*\)$/, "")} ${brl(diariaDe(melhor.price_total!, melhor.price_night, melhor.check_in, melhor.check_out))}/noite`, url: melhor.url } : null}
+            outros={linksHotel} />
+          <GraficoPreco serie={series} alvo={alvoLinha} formatar={(v) => `${brl(v)}/noite`} rotulo="Histórico da diária"
+            rodape={series.length > 1 ? `Diária: menor ${brl(min)} · maior ${brl(max)} · média ${brl(media)}${variacao !== null ? ` · ${variacao > 0 ? "+" : ""}${variacao}% desde o início` : ""}` : null} />
 
           {ofertas.length > 0 && (
             <div className="rounded-lg border border-border/50">
-              <Button type="button" variant="ghost" className="w-full flex items-center justify-between px-3 py-2 text-sm font-semibold"
+              <Button type="button" variant="ghost" className={`w-full flex items-center justify-between px-3 py-2 text-sm font-semibold ${isOpen ? "bg-green-700 text-white hover:bg-green-800 hover:text-white" : "bg-green-100 text-green-900 hover:bg-green-200 hover:text-green-900"}`}
                 aria-expanded={isOpen} onClick={() => setOpenOffers((o) => ({ ...o, [a.id]: !isOpen }))}>
-                Ofertas recentes ({comPreco.length} com preço)
+                Melhores opções encontradas ({comPreco.length} com preço)
                 <ChevronDown className={`w-4 h-4 transition-transform ${isOpen ? "rotate-180" : ""}`} aria-hidden />
               </Button>
               {isOpen && (
