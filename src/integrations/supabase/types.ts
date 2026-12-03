@@ -102,6 +102,7 @@ export type Database = {
           last_checked_at: string | null
           last_price: number | null
           last_price_currency: string | null
+          monitor_until: string | null
           sailing_id: string | null
           search: NonNullable<Json>
           status: string
@@ -123,6 +124,7 @@ export type Database = {
           last_checked_at?: string | null
           last_price?: number | null
           last_price_currency?: string | null
+          monitor_until?: string | null
           sailing_id?: string | null
           search?: NonNullable<Json>
           status?: string
@@ -143,6 +145,7 @@ export type Database = {
           last_checked_at?: string | null
           last_price?: number | null
           last_price_currency?: string | null
+          monitor_until?: string | null
           sailing_id?: string | null
           search?: NonNullable<Json>
           status?: string
@@ -353,6 +356,7 @@ export type Database = {
           last_price: number | null
           last_serpapi_at: string | null
           max_stops: string | null
+          monitor_until: string | null
           month_stats: Json | null
           notify_channel: string
           origin: string
@@ -387,6 +391,7 @@ export type Database = {
           last_price?: number | null
           last_serpapi_at?: string | null
           max_stops?: string | null
+          monitor_until?: string | null
           month_stats?: Json | null
           notify_channel?: string
           origin: string
@@ -420,6 +425,7 @@ export type Database = {
           last_price?: number | null
           last_serpapi_at?: string | null
           max_stops?: string | null
+          monitor_until?: string | null
           month_stats?: Json | null
           notify_channel?: string
           origin?: string
@@ -513,6 +519,7 @@ export type Database = {
           last_price: number | null
           last_promo_text: string | null
           last_result: Json | null
+          monitor_until: string | null
           next_check_at: string | null
           nights_max: number | null
           nights_min: number | null
@@ -547,6 +554,7 @@ export type Database = {
           last_price?: number | null
           last_promo_text?: string | null
           last_result?: Json | null
+          monitor_until?: string | null
           next_check_at?: string | null
           nights_max?: number | null
           nights_min?: number | null
@@ -580,6 +588,7 @@ export type Database = {
           last_price?: number | null
           last_promo_text?: string | null
           last_result?: Json | null
+          monitor_until?: string | null
           next_check_at?: string | null
           nights_max?: number | null
           nights_min?: number | null
@@ -757,13 +766,18 @@ export type Database = {
       hotels: {
         Row: {
           address: string | null
+          booking_checked_at: string | null
           booking_engine: string | null
           booking_engine_id: string | null
+          booking_name: string | null
+          booking_status: string | null
+          booking_url: string | null
           city: string | null
           country: string | null
           created_at: string
           id: string
           lat: number | null
+          links_auto: Json | null
           lon: number | null
           name: string
           official_checked_at: string | null
@@ -780,13 +794,18 @@ export type Database = {
         ComputedFields: never
         Insert: {
           address?: string | null
+          booking_checked_at?: string | null
           booking_engine?: string | null
           booking_engine_id?: string | null
+          booking_name?: string | null
+          booking_status?: string | null
+          booking_url?: string | null
           city?: string | null
           country?: string | null
           created_at?: string
           id?: string
           lat?: number | null
+          links_auto?: Json | null
           lon?: number | null
           name: string
           official_checked_at?: string | null
@@ -802,13 +821,18 @@ export type Database = {
         }
         Update: {
           address?: string | null
+          booking_checked_at?: string | null
           booking_engine?: string | null
           booking_engine_id?: string | null
+          booking_name?: string | null
+          booking_status?: string | null
+          booking_url?: string | null
           city?: string | null
           country?: string | null
           created_at?: string
           id?: string
           lat?: number | null
+          links_auto?: Json | null
           lon?: number | null
           name?: string
           official_checked_at?: string | null
@@ -935,6 +959,7 @@ export type Database = {
           phone: string
         }[]
       }
+      admin_monitor: { Args: Record<PropertyKey, never>; Returns: Json }
       admin_norm_phone: { Args: { p: string }; Returns: string }
       admin_set_user_blocked: {
         Args: { p_blocked: boolean; p_user: string }
