@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { accountLow, createSerpReserve, providerBlock, reserveDates, SERP_LIMITS } from "./serpReserve";
+import { accountLow, createSerpReserve, providerBlock, reserveDates, SERP_LIMITS } from "./serpReserve.ts";
 const now = new Date("2026-11-08T05:16:00Z");
 const trip = { origin: "GRU", destination: "MIA", departure_date: "2027-02-26", return_date: "2027-03-05" };
 const flight = { price: 1983, flights: [{ flight_number: "LA 123", departure_airport: { time: "2027-02-26 10:00" }, arrival_airport: { time: "2027-02-26 20:00" } }] };

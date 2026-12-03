@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mergeOfferLevels, priceSummary } from "./offerSelection";
+import { mergeOfferLevels, priceSummary } from "./offerSelection.ts";
 
 const one = { price: 705, depart_at: "2027-02-28", return_at: null, one_way_fallback: true };
 const faithful = { price: 1800, depart_at: "2027-02-01", return_at: "2027-02-08" };
