@@ -409,6 +409,8 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
   // Se a viagem filtrada sumiu (excluída, juntada, esvaziada), volta para "Todas".
   const filtroEf = grupos.some((g) => g.chave === filtro) ? filtro : "todas";
   const visiveis = modo === "viagem" && filtroEf !== "todas" ? grupos.filter((g) => g.chave === filtroEf) : grupos;
+  // "Buscar agora" (de qualquer grupo) busca TODOS os alertas da tela (sem filtro = todos), não só os daquele grupo.
+  const todosNaTela = [...new Map(visiveis.flatMap((g) => g.itens.map((a) => a.m)).map((m) => [m.id, m])).values()];
 
   if (!itens.length) {
     return (
@@ -498,7 +500,6 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
     const nAtivos = g.itens.filter((a) => a.m.status !== "pausado").length;
     const nPausados = g.itens.length - nAtivos;
     const ms = g.itens.map((a) => a.m);
-    const rodando = ms.some((m) => buscando.has(m.id));
     return (
       <section key={g.chave} className="min-w-0 rounded-xl border border-border/60 bg-card/40">
         <div className="space-y-3 p-3">
@@ -514,8 +515,8 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
             <ChevronDown className={`mt-1 h-5 w-5 shrink-0 transition-transform ${fechado ? "" : "rotate-180"}`} aria-hidden />
           </button>
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" className="min-w-[140px] flex-1 sm:flex-none" disabled={buscando.size > 0} onClick={() => buscarAgora(ms)}>
-              <Search className="mr-1 h-4 w-4" aria-hidden />{rodando ? "Buscando…" : `Buscar agora (${ms.length})`}
+            <Button size="sm" className="min-w-[140px] flex-1 sm:flex-none" disabled={buscando.size > 0} onClick={() => buscarAgora(todosNaTela)}>
+              <Search className="mr-1 h-4 w-4" aria-hidden />{buscando.size > 0 ? "Buscando…" : "Buscar agora"}
             </Button>
             <Button size="sm" variant="outline" className="flex-1 sm:flex-none" disabled={!nAtivos} onClick={() => atualizar(ms.filter((m) => m.status !== "pausado").map((m) => m.id), { status: "pausado" }, "Alertas pausados")}><Pause className="mr-1 h-4 w-4" aria-hidden />Pausar todos</Button>
             <Button size="sm" variant="outline" className="flex-1 sm:flex-none" disabled={!nPausados} onClick={() => atualizar(ms.filter((m) => m.status === "pausado").map((m) => m.id), { status: "ativo" }, "Alertas reativados")}><Play className="mr-1 h-4 w-4" aria-hidden />Reativar todos</Button>
@@ -566,15 +567,6 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
       )}
 
 
-      {/* "Buscar todos agora": todos os alertas da tela (sem filtro = todos), não só os de uma viagem. */}
-      {(() => {
-        const todos = [...new Map(visiveis.flatMap((g) => g.itens.map((a) => a.m)).map((m) => [m.id, m])).values()];
-        return todos.length > 1 ? (
-          <Button className="w-full" disabled={buscando.size > 0} onClick={() => buscarAgora(todos)}>
-            <Search className="mr-1 h-4 w-4" aria-hidden />{buscando.size > 0 ? "Buscando…" : `Buscar todos agora (${todos.length} alertas)`}
-          </Button>
-        ) : null;
-      })()}
       <div className="space-y-4">{visiveis.map(renderGrupo)}</div>
 
       <Dialog open={!!dlg} onOpenChange={(o) => !o && setDlg(null)}>
