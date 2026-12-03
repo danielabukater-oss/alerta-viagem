@@ -94,7 +94,7 @@ async function avaliar(admin: SupabaseClient, a: any, sailingId: string | null):
 
 async function avisar(admin: SupabaseClient, a: any, s: any, p: any, precoNaMoeda: number): Promise<boolean> {
   const { data: prof } = await admin.from("profiles").select("*").eq("user_id", a.user_id).maybeSingle();
-  const ch = prof?.notify_channel ?? "email";
+  const ch = a.notify_channel ?? prof?.notify_channel ?? "email"; // canal do alerta, senão o do perfil
   const titulo = `Cruzeiro: ${s.ship} · ${s.embark_port} ${fmtD(s.embark_date)}`;
   const base = a.target_basis === "total" ? "no total (todos)" : a.target_basis === "cabine" ? "por cabine" : "por pessoa";
   const porDia = s.nights && a.target_basis === "pessoa" ? ` (${fmt(precoNaMoeda / s.nights, a.currency)} por dia por pessoa, ${s.nights} noites)` : "";

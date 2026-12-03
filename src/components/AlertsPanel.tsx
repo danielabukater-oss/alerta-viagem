@@ -3,6 +3,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Badge } from "@/components/ui/badge";
 import { hojeSP, lerReais, limparReais } from "@/lib/datas";
 import CampoNumero from "@/components/CampoNumero";
+import CanalAviso from "@/components/CanalAviso";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -110,7 +111,7 @@ const AlertsPanel = () => {
   const [closed, setClosed] = useState<Record<string, boolean>>({});
   const [filter, setFilter] = useState<string>("all");
   const [dialog, setDialog] = useState<DialogState>(null);
-  const [editAlvo, setEditAlvo] = useState<{ a: Alert; valor: string; tipo: string; pax: number } | null>(null);
+  const [editAlvo, setEditAlvo] = useState<{ a: Alert; valor: string; tipo: string; pax: number; canal: string } | null>(null);
   const [salvandoAlvo, setSalvandoAlvo] = useState(false);
   const [nameInput, setNameInput] = useState("");
   const [moveSel, setMoveSel] = useState(NONE);
@@ -146,13 +147,13 @@ const AlertsPanel = () => {
     alerts: [...new Map((shown.length ? shown : viewGroups).flatMap((g) => g.alerts).map((a) => [a.id, a])).values()] };
   const refresh = () => qc.invalidateQueries({ queryKey: ["alerts"] });
   // Editar o preço-alvo (por pessoa ou total) e o número de passageiros, como em Hotéis.
-  const abrirEditar = (a: Alert) => setEditAlvo({ a, valor: String(a.target_price ?? "").replace(".", ","), tipo: a.target_type === "total" ? "total" : "pessoa", pax: Math.max(1, Number(a.passengers ?? 1) || 1) });
+  const abrirEditar = (a: Alert) => setEditAlvo({ a, valor: String(a.target_price ?? "").replace(".", ","), tipo: a.target_type === "total" ? "total" : "pessoa", pax: Math.max(1, Number(a.passengers ?? 1) || 1), canal: a.notify_channel ?? "email" });
   const salvarAlvo = async () => {
     if (!editAlvo) return;
     const v = lerReais(editAlvo.valor);
     if (!v || v < 50) return void toast({ title: "Informe o preço-alvo em reais. Ex.: 1500 ou 1.500", variant: "destructive" });
     setSalvandoAlvo(true);
-    const { error } = await supabase.from("flight_alerts").update({ target_price: v, target_type: editAlvo.tipo, passengers: editAlvo.pax, last_notified_at: null, ...(editAlvo.a.status === "triggered" ? { status: "active" } : {}) } as never).eq("id", editAlvo.a.id);
+    const { error } = await supabase.from("flight_alerts").update({ target_price: v, target_type: editAlvo.tipo, passengers: editAlvo.pax, notify_channel: editAlvo.canal, last_notified_at: null, ...(editAlvo.a.status === "triggered" ? { status: "active" } : {}) } as never).eq("id", editAlvo.a.id);
     setSalvandoAlvo(false);
     if (error) return void toast({ title: "Não foi possível salvar", description: /target_type|passengers|schema/i.test(error.message) ? "O banco ainda está sendo atualizado. Tente de novo em alguns minutos." : "Tente novamente.", variant: "destructive" });
     toast({ title: "Preço-alvo salvo" });
@@ -567,6 +568,7 @@ const AlertsPanel = () => {
                 </div>
               </div>
               {editAlvo.tipo === "total" && <p className="text-xs text-muted-foreground">Avisamos quando o preço por pessoa × {editAlvo.pax} passageiro(s) ficar no alvo ou abaixo.</p>}
+              <CanalAviso id="ea-canal" semPadrao valor={editAlvo.canal} onChange={(v) => setEditAlvo({ ...editAlvo, canal: v })} />
               <DialogFooter>
                 <Button type="button" variant="outline" onClick={() => setEditAlvo(null)}>Cancelar</Button>
                 <Button type="submit" disabled={salvandoAlvo}>{salvandoAlvo ? "Salvando…" : "Salvar"}</Button>

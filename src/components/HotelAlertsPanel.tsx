@@ -21,6 +21,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
 import { fmtExibir } from "@/lib/cambio";
 import { GraficoPreco, LinksCompra } from "@/components/AlertaVisual";
+import CanalAviso from "@/components/CanalAviso";
 import { linksComparacao } from "@/lib/hotelBuscaLocal";
 
 // As tabelas de hotéis podem ainda não estar em types.ts.
@@ -130,7 +131,7 @@ function groupAlerts(alerts: HotelAlert[]): Group[] {
 }
 
 type DialogState = { mode: "rename"; group: Group } | { mode: "move"; alert: HotelAlert } | null;
-type EditState = { alert: HotelAlert; check_in: string; check_out: string; depart_from: string; depart_to: string; nights_min: number; nights_max: number; adults: number; ages: number[]; rooms: number; target_type: "diaria" | "total"; target_price: string; frequency: "6h" | "12h" | "24h"; site: string } | null;
+type EditState = { alert: HotelAlert; check_in: string; check_out: string; depart_from: string; depart_to: string; nights_min: number; nights_max: number; adults: number; ages: number[]; rooms: number; target_type: "diaria" | "total"; target_price: string; frequency: "6h" | "12h" | "24h"; site: string; canal: string } | null;
 
 const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, url: string) => Promise<void> }) => {
   const { user } = useAuth();
@@ -363,7 +364,7 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
   const openEdit = (a: HotelAlert) => setEdit({
     alert: a, check_in: a.check_in ?? "", check_out: a.check_out ?? "", depart_from: a.depart_from ?? "", depart_to: a.depart_to ?? "",
     nights_min: a.nights_min ?? 2, nights_max: a.nights_max ?? 4, adults: a.adults, ages: [...a.children_ages], rooms: a.rooms,
-    target_type: a.target_type, target_price: a.target_price ? String(a.target_price) : "", frequency: a.frequency, site: a.hotels?.official_url ?? "",
+    target_type: a.target_type, target_price: a.target_price ? String(a.target_price) : "", frequency: a.frequency, site: a.hotels?.official_url ?? "", canal: a.notify_channel ?? "",
   });
 
   const saveEdit = async () => {
@@ -381,7 +382,7 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
       depart_from: exact ? null : edit.depart_from, depart_to: exact ? null : edit.depart_to,
       nights_min: exact ? null : edit.nights_min, nights_max: exact ? null : edit.nights_max,
       adults: edit.adults, children_ages: ages, rooms: edit.rooms, target_type: edit.target_type,
-      target_price: lerReais(edit.target_price), frequency: edit.frequency,
+      target_price: lerReais(edit.target_price), frequency: edit.frequency, notify_channel: edit.canal || null,
       next_check_at: new Date().toISOString(), last_price: null, last_result: null, last_error: null, last_promo_text: null,
     }).eq("id", a.id);
     const siteMudou = (edit.site.trim() || null) !== (a.hotels?.official_url ?? null);
@@ -707,6 +708,7 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
                   </Select>
                 </div>
               </div>
+              <CanalAviso id="he-canal" valor={edit.canal} onChange={(v) => setEdit({ ...edit, canal: v })} />
               <div className="space-y-1">
                 <Label className="text-xs">Site oficial do hotel (ao trocar, é revalidado)</Label>
                 <Input value={edit.site} onChange={(e) => setEdit({ ...edit, site: e.target.value })} placeholder="https://www.hotel.com.br" />

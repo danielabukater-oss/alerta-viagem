@@ -397,6 +397,21 @@ function validarPreview(p: any): { datas: { check_in: string; check_out: string 
 
 // ---------- histórico ----------
 
+/** Preços da Booking gravados pelo robô diário (últimos 3 dias, mesmas datas do alerta) entram na decisão do aviso. */
+async function comBooking(admin: SupabaseClient, a: any, res: Awaited<ReturnType<typeof buscar>>) {
+  const hoje = new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+  const { data } = await admin.from("hotel_price_history").select("price_total, price_night, currency, url, check_in, check_out, checked_at")
+    .eq("alert_id", a.id).eq("source", "Booking.com").not("price_total", "is", null)
+    .gte("checked_at", new Date(Date.now() - 3 * 864e5).toISOString()).gte("check_in", hoje);
+  const valeData = (ci: string, co: string) => a.search_mode === "exact" ? ci === a.check_in && co === a.check_out : !!a.depart_from && !!a.depart_to && ci >= a.depart_from && ci <= a.depart_to;
+  const extras: Oferta[] = ((data ?? []) as any[]).filter((h) => h.check_in && h.check_out && valeData(h.check_in, h.check_out)).map((h) => ({
+    source: "Booking.com", tipo: "ota_api" as Tipo, price_total: Number(h.price_total), price_night: h.price_night != null ? Number(h.price_night) : null,
+    currency: h.currency ?? "BRL", url: h.url, promo_text: null, checked_at: h.checked_at, check_in: h.check_in, check_out: h.check_out,
+    pensao: NAO_INFORMADO, estacionamento: NAO_INFORMADO, cancelamento: NAO_INFORMADO,
+  } as Oferta));
+  return { ...res, ofertas: [...res.ofertas, ...extras] };
+}
+
 async function gravarHistorico(admin: SupabaseClient, alertaId: string, res: Awaited<ReturnType<typeof buscar>>) {
   const linhas = res.ofertas
     .filter((o) => o.tipo !== "busca_externa" && (o.price_total !== null || o.promo_text))
@@ -554,7 +569,7 @@ async function rodarCron(admin: SupabaseClient) {
         fail_count: 0,
         last_error: semNada && res.erros.length ? res.erros.map((e) => `${e.fonte}: ${e.erro}`).join("; ").slice(0, 500) : null,
       };
-      const av = decidirAviso(a, res);
+      const av = decidirAviso(a, await comBooking(admin, a, res));
       if (av && (await avisar(admin, a, a.hotels, av))) {
         update.last_notified_at = res.checked_at;
         update.last_notified_price = av.preco ?? a.last_notified_price;
@@ -622,7 +637,7 @@ Deno.serve(async (req) => {
     };
     let avisado = false;
     if (alerta.status === "active") {
-      const av = decidirAviso(alerta, res);
+      const av = decidirAviso(alerta, await comBooking(admin, alerta, res));
       if (av && (await avisar(admin, alerta, alerta.hotels, av))) {
         update.last_notified_at = res.checked_at;
         update.last_notified_price = av.preco ?? alerta.last_notified_price;

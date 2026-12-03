@@ -398,6 +398,8 @@ export interface Monitorado {
   target_basis: "pessoa" | "cabine" | "total";
   currency: string;
   trip_name: string | null;
+  /** Canal do aviso deste alerta (nulo = padrão do perfil). */
+  notify_channel?: string | null;
   status: "ativo" | "pausado" | "atingido";
   last_price: number | null;
   last_price_currency: string | null;

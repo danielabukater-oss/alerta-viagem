@@ -18,6 +18,7 @@ import HeroSecao from "@/components/HeroSecao";
 import { converter, moedaExibida, paraBRL, useCambio } from "@/lib/cambio";
 import { GraficoPreco, LinksCompra, resumoSerie } from "@/components/AlertaVisual";
 import FiltrosOfertas, { aplicarFiltros, linhasFiltro, useFiltrosOfertas } from "@/components/FiltrosOfertas";
+import CanalAviso from "@/components/CanalAviso";
 import AuthDialog from "@/components/AuthDialog";
 import ProfileDialog from "@/components/ProfileDialog";
 import { supabase } from "@/integrations/supabase/client";
@@ -196,7 +197,7 @@ function DialogoAlerta({ pedido, viagens, pax, precoAtual, alvoSugerido, onFecha
   pax: { adultos: number; idades: number[]; cabines: number; tipo: Monitorado["cabin_type"] };
   precoAtual: Preco | null;
   onFechar: () => void;
-  onSalvar: (d: { alvo: number | null; base: Monitorado["target_basis"]; moeda: string; viagem: string | null; ate: string | null; nome: string }) => Promise<void>;
+  onSalvar: (d: { alvo: number | null; base: Monitorado["target_basis"]; moeda: string; viagem: string | null; ate: string | null; nome: string; canal: string }) => Promise<void>;
 }) {
   const s = pedido.saida;
   const nomePadrao = s ? `${s.ship} · ${s.embark_port} ${fmtData(s.embark_date)}` : resumoFiltros(pedido.filtros);
@@ -209,6 +210,7 @@ function DialogoAlerta({ pedido, viagens, pax, precoAtual, alvoSugerido, onFecha
   const [base, setBase] = useState<Monitorado["target_basis"]>("pessoa");
   const moeda = useCambio().exibir; // alvo na moeda em que a pessoa está vendo os preços
   const [viagem, setViagem] = useState("");
+  const [canal, setCanal] = useState("");
   const [ate, setAte] = useState(() => {
     const sugerida = s ? somaDias(s.embark_date, -1) : pedido.filtros?.ate || "";
     return sugerida && sugerida < hojeSP() ? hojeSP() : sugerida;
@@ -218,7 +220,7 @@ function DialogoAlerta({ pedido, viagens, pax, precoAtual, alvoSugerido, onFecha
     const valor = alvo.trim() ? lerValor(alvo) : null;
     if (alvo.trim() && valor === null) return void toast.error("Preço-alvo inválido. Ex.: 1.500 ou 1500,00");
     setSalvando(true);
-    await onSalvar({ alvo: valor, base, moeda, viagem: viagem.trim() || null, ate: ate || null, nome: nome.trim() || nomePadrao });
+    await onSalvar({ alvo: valor, base, moeda, viagem: viagem.trim() || null, ate: ate || null, nome: nome.trim() || nomePadrao, canal });
     setSalvando(false);
   };
   return (
@@ -238,6 +240,7 @@ function DialogoAlerta({ pedido, viagens, pax, precoAtual, alvoSugerido, onFecha
                 <option value="pessoa">pessoa (unitário)</option><option value="cabine">cabine</option><option value="total">total (todos)</option>
               </select></div>
           </div>
+          <CanalAviso id="a-canal" valor={canal} onChange={setCanal} />
           <div><Label htmlFor="a-ate">Monitorar até</Label><Input id="a-ate" type="date" min={hojeSP()} value={ate} onChange={(e) => setAte(e.target.value)} />
             <p className="mt-0.5 text-[11px] text-muted-foreground">Depois dessa data o alerta fica como encerrado (não some).</p></div>
           <div>
@@ -655,6 +658,7 @@ function EditarAlertaCruzeiro({ m, viagens, onFechar, onSalvar }: {
   const [base, setBase] = useState(m.target_basis);
   const [ate, setAte] = useState(m.monitor_until ?? "");
   const [viagem, setViagem] = useState(m.trip_name ?? "");
+  const [canal, setCanal] = useState(m.notify_channel ?? "");
   const [adultos, setAdultos] = useState(m.adults);
   const [cabines, setCabines] = useState(m.cabins);
   const [idades, setIdades] = useState<number[]>([...m.children_ages]);
@@ -664,7 +668,7 @@ function EditarAlertaCruzeiro({ m, viagens, onFechar, onSalvar }: {
     if (!idadesOk(idades)) return void toast.error("Escolha a idade de cada criança.");
     if (ate && ate < hojeSP()) return void toast.error("\"Monitorar até\" já passou. Escolha uma data a partir de hoje.");
     await onSalvar({
-      label: nome.trim() || m.label, target_price: valor, target_basis: base, currency: moeda, monitor_until: ate || null,
+      label: nome.trim() || m.label, target_price: valor, target_basis: base, currency: moeda, monitor_until: ate || null, notify_channel: canal || null,
       trip_name: viagem.trim().slice(0, 60) || null, adults: adultos, cabins: cabines, children_ages: idades,
       ...(m.status === "atingido" ? { status: "ativo" } : {}),
     });
@@ -687,6 +691,7 @@ function EditarAlertaCruzeiro({ m, viagens, onFechar, onSalvar }: {
             <div><Label htmlFor="e-viagem">Viagem</Label><Input id="e-viagem" list="e-viagens" placeholder="Sem viagem" value={viagem} onChange={(e) => setViagem(e.target.value)} />
               <datalist id="e-viagens">{viagens.map((v) => <option key={v} value={v} />)}</datalist></div>
           </div>
+          <CanalAviso id="e-canal" valor={canal} onChange={setCanal} />
           <div className="space-y-3 rounded-lg border bg-muted/30 p-3">
             <div className="grid grid-cols-2 gap-3">
               <div><Label htmlFor="e-ad" className="text-xs">Adultos</Label><CampoNumero id="e-ad" min={1} max={12} value={adultos} onChange={setAdultos} /></div>
@@ -976,14 +981,14 @@ export default function Cruzeiros() {
     setPedido({ saida: s, filtros: ff });
   };
 
-  const salvarAlerta = async (d: { alvo: number | null; base: Monitorado["target_basis"]; moeda: string; viagem: string | null; ate: string | null; nome: string }) => {
+  const salvarAlerta = async (d: { alvo: number | null; base: Monitorado["target_basis"]; moeda: string; viagem: string | null; ate: string | null; nome: string; canal: string }) => {
     if (!user || !pedido) return;
     const s = pedido.saida;
     const ult = s ? ultimoPreco(precos, s.id)
       : pedido.filtros ? melhorPreco(filtrarPorPreco(filtrarSaidas(saidas, pedido.filtros, hoje).filter((x) => x.kind !== "escala"), precos, pedido.filtros.precoMax, pedido.filtros.moedaMax), precos)?.preco ?? null : null;
     const { error } = await db.from("cruise_alerts").insert({
       user_id: user.id, sailing_id: s?.id ?? null, label: d.nome, search: pedido.filtros ?? {}, adults: adultos, children_ages: idades, cabins: cabines,
-      cabin_type: tipoCabine, target_price: d.alvo, target_basis: d.base, currency: d.moeda, monitor_until: d.ate,
+      cabin_type: tipoCabine, target_price: d.alvo, target_basis: d.base, currency: d.moeda, monitor_until: d.ate, notify_channel: d.canal || null,
       trip_name: d.viagem ? ((meus.data ?? []).map((x) => x.trip_name).find((v) => v && v.toLocaleLowerCase("pt-BR") === d.viagem!.toLocaleLowerCase("pt-BR")) ?? d.viagem) : null,
       last_price: ult?.price ?? null, last_price_currency: ult?.currency ?? null, last_checked_at: ult ? ult.observed_at : null,
     });
