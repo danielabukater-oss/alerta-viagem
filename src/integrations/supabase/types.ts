@@ -92,6 +92,7 @@ export type Database = {
       cruise_alerts: {
         Row: {
           adults: number
+          best_sailing_id: string | null
           cabin_type: string
           cabins: number
           children_ages: number[]
@@ -100,6 +101,8 @@ export type Database = {
           id: string
           label: string
           last_checked_at: string | null
+          last_notified_at: string | null
+          last_notified_price: number | null
           last_price: number | null
           last_price_currency: string | null
           monitor_until: string | null
@@ -114,6 +117,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           adults?: number
+          best_sailing_id?: string | null
           cabin_type?: string
           cabins?: number
           children_ages?: number[]
@@ -122,6 +126,8 @@ export type Database = {
           id?: string
           label: string
           last_checked_at?: string | null
+          last_notified_at?: string | null
+          last_notified_price?: number | null
           last_price?: number | null
           last_price_currency?: string | null
           monitor_until?: string | null
@@ -135,6 +141,7 @@ export type Database = {
         }
         Update: {
           adults?: number
+          best_sailing_id?: string | null
           cabin_type?: string
           cabins?: number
           children_ages?: number[]
@@ -143,6 +150,8 @@ export type Database = {
           id?: string
           label?: string
           last_checked_at?: string | null
+          last_notified_at?: string | null
+          last_notified_price?: number | null
           last_price?: number | null
           last_price_currency?: string | null
           monitor_until?: string | null
@@ -155,6 +164,13 @@ export type Database = {
           user_id?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "cruise_alerts_best_sailing_id_fkey"
+            columns: ["best_sailing_id"]
+            isOneToOne: false
+            referencedRelation: "cruise_sailings"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "cruise_alerts_sailing_id_fkey"
             columns: ["sailing_id"]
@@ -360,11 +376,13 @@ export type Database = {
           month_stats: Json | null
           notify_channel: string
           origin: string
+          passengers: number
           return_date: string | null
           search_mode: string
           serpapi_status: string | null
           status: string
           target_price: number
+          target_type: string
           trip_days: number | null
           trip_days_flex: number
           trip_name: string | null
@@ -395,11 +413,13 @@ export type Database = {
           month_stats?: Json | null
           notify_channel?: string
           origin: string
+          passengers?: number
           return_date?: string | null
           search_mode?: string
           serpapi_status?: string | null
           status?: string
           target_price: number
+          target_type?: string
           trip_days?: number | null
           trip_days_flex?: number
           trip_name?: string | null
@@ -429,11 +449,13 @@ export type Database = {
           month_stats?: Json | null
           notify_channel?: string
           origin?: string
+          passengers?: number
           return_date?: string | null
           search_mode?: string
           serpapi_status?: string | null
           status?: string
           target_price?: number
+          target_type?: string
           trip_days?: number | null
           trip_days_flex?: number
           trip_name?: string | null
