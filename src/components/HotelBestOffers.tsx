@@ -6,8 +6,9 @@ import { Button } from "@/components/ui/button";
 import { obsDoAlerta, useHotelAlerts, type HotelAlert, type HotelHist } from "@/components/HotelAlertsPanel";
 import { encerrado } from "@/components/PriceVisuals";
 import { COR_SITUACAO, ChaveAgrupar, PrecoDestaque, gravarPreferencia, lerPreferencia, pctAlvo, situacaoPreco, type ModoAgrupar } from "@/components/PriceVisuals";
+import { fmtExibir } from "@/lib/cambio";
 
-const brl = (v: number | null | undefined) => (v == null ? "—" : Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 }));
+const brl = (v: number | null | undefined) => (v == null ? "—" : fmtExibir(Number(v), "BRL")); // moeda escolhida no topo
 const fmt = (d: string | null | undefined) => (d ? new Date(d.slice(0, 10) + "T00:00:00").toLocaleDateString("pt-BR") : "—");
 const noites = (ci: string, co: string) => Math.max(1, Math.round((Date.parse(co) - Date.parse(ci)) / 864e5));
 

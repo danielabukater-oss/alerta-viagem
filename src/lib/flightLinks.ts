@@ -1,3 +1,4 @@
+import { fmtExibir } from "./cambio";
 export type FlightLinksInput = {
   origin: string; destination: string; depart_at?: string | null; return_at?: string | null;
   google_flights_url?: string | null; primary_link?: string | null; skyscanner_url?: string | null;
@@ -48,6 +49,7 @@ export function flightLinks(input: FlightLinksInput) {
   return { google: l.google!, skyscanner: l.skyscanner!, momondo: l.momondo!, kayak: l.kayak!, decolar: l.decolar! };
 }
 
-export const brl = (n: number) => Number(n).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+/** Preço (em reais na origem) na moeda escolhida no topo do site: R$ ou US$ (PTAX do Banco Central). */
+export const brl = (n: number) => fmtExibir(Number(n), "BRL");
 export const shortDate = (s?: string | null) => s ? `${s.slice(8, 10)}/${s.slice(5, 7)}` : "—";
 export const flightNumberText = (label?: string | null) => !label || /^Nº/.test(label) ? "Nº do voo não informado pela fonte" : `Voo ${label}`;

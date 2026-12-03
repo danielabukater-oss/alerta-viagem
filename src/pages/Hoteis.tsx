@@ -22,6 +22,7 @@ import HeroSecao from "@/components/HeroSecao";
 import AuthDialog from "@/components/AuthDialog";
 import ProfileDialog from "@/components/ProfileDialog";
 import { useAuth } from "@/hooks/useAuth";
+import { fmtExibir, useCambio } from "@/lib/cambio";
 import {
   RAIOS,
   buscarHoteisNoRaio,
@@ -111,7 +112,7 @@ const SELO_TIPO: Record<Oferta["tipo"], string> = {
 };
 
 const brl = (v: number | null) =>
-  v === null || v === undefined ? "—" : v.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
+  v === null || v === undefined ? "—" : fmtExibir(v, "BRL"); // moeda escolhida no topo (R$ ou US$)
 
 const fmtData = (d: string | null) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString("pt-BR") : "—");
 const NENHUMA = "__nenhuma";
@@ -1048,6 +1049,7 @@ function ComoFunciona() {
 // ---------------- Página ----------------
 
 export default function Hoteis() {
+  useCambio(); // re-desenha os preços ao trocar R$/US$ no topo
   const visivel = hoteisVisiveis();
   const { user, loading } = useAuth();
   const qc = useQueryClient();
@@ -1221,7 +1223,7 @@ export default function Hoteis() {
             numeros={[
               { valor: user ? hoteis.length : "—", rotulo: "hotéis salvos" },
               { valor: user ? alertasHotel.filter((a) => a.status === "active").length : "—", rotulo: "alertas ativos" },
-              { valor: menorDiaria != null ? menorDiaria.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 }) : "—", rotulo: "menor diária" },
+              { valor: menorDiaria != null ? brl(menorDiaria) : "—", rotulo: "menor diária" },
             ]} />
         </div>
 

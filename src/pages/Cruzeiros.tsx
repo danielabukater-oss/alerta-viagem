@@ -15,8 +15,7 @@ import { Badge } from "@/components/ui/badge";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import SiteHeader from "@/components/SiteHeader";
 import HeroSecao from "@/components/HeroSecao";
-import BotaoMoeda from "@/components/BotaoMoeda";
-import { paraBRL, useCambio } from "@/lib/cambio";
+import { converter, paraBRL, useCambio } from "@/lib/cambio";
 import AuthDialog from "@/components/AuthDialog";
 import ProfileDialog from "@/components/ProfileDialog";
 import { supabase } from "@/integrations/supabase/client";
@@ -40,7 +39,6 @@ import {
   filtrarSaidas,
   fmtData,
   fmtPreco,
-  fmtPrecoOriginal,
   lerValor,
   linksDaSaida,
   linksDeBusca,
@@ -68,6 +66,7 @@ const db = supabase as any;
 
 // Ordena preços em reais (outras moedas convertidas pela PTAX); sem cotação, os de outra moeda vão para o fim.
 const ordemReais = (p: Preco | null | undefined) => (p ? paraBRL(p.price, p.currency) ?? 1e12 + p.price : 2e12);
+const SIMBOLO: Record<string, string> = { BRL: "R$", USD: "US$", EUR: "€" };
 const hojeSP = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
 const dataHora = (s: string | null | undefined) => (s ? new Date(s).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—");
 const fimDoMes = (aaaamm: string) => new Date(Date.UTC(Number(aaaamm.slice(0, 4)), Number(aaaamm.slice(5, 7)), 0)).toISOString().slice(0, 10);
@@ -108,12 +107,9 @@ function Segmentado<T extends string>({ opcoes, valor, onChange, rotulo }: { opc
 function PrecoPill({ preco, grande = false }: { preco: Preco | null; grande?: boolean }) {
   if (!preco) return <span className="rounded-md bg-slate-100 px-2 py-1 text-xs text-slate-600">Preço não confirmado</span>;
   return (
-    <span className={`inline-flex flex-col rounded-md ${preco.currency === "BRL" ? "bg-emerald-600" : "bg-sky-700"} px-2.5 py-1 text-white`}>
+    <span className="inline-flex flex-col rounded-md bg-emerald-600 px-2.5 py-1 text-white">
       <span className="text-[10px] leading-tight opacity-90">a partir de / pessoa</span>
       <span className={`font-bold leading-tight ${grande ? "text-xl" : "text-base"}`}>{fmtPreco(preco.price, preco.currency)}</span>
-      {fmtPreco(preco.price, preco.currency) !== fmtPrecoOriginal(preco.price, preco.currency) && (
-        <span className="text-[10px] leading-tight opacity-90" title="Preço publicado pela fonte; convertido pela PTAX do Banco Central">fonte: {fmtPrecoOriginal(preco.price, preco.currency)}</span>
-      )}
     </span>
   );
 }
@@ -195,7 +191,7 @@ function DialogoAlerta({ pedido, viagens, pax, precoAtual, onFechar, onSalvar }:
   const [nome, setNome] = useState(nomePadrao);
   const [alvo, setAlvo] = useState("");
   const [base, setBase] = useState<Monitorado["target_basis"]>("pessoa");
-  const [moeda, setMoeda] = useState(precoAtual?.currency ?? "BRL");
+  const moeda = useCambio().exibir; // alvo na moeda em que a pessoa está vendo os preços
   const [viagem, setViagem] = useState("");
   const [ate, setAte] = useState(() => {
     const sugerida = s ? somaDias(s.embark_date, -1) : pedido.filtros?.ate || "";
@@ -216,18 +212,14 @@ function DialogoAlerta({ pedido, viagens, pax, precoAtual, onFechar, onSalvar }:
         <div className="space-y-3 text-sm">
           <div className="rounded-md bg-muted p-2 text-xs">
             {s ? <>Monitorar <b>esta saída</b>.</> : <>Monitorar <b>todas as saídas que combinam com a busca</b> (destino flexível). O alerta mostra sempre o melhor preço encontrado.</>}
-            {precoAtual && <> Hoje: <b>{fmtPreco(precoAtual.price, precoAtual.currency)}</b> por pessoa ({precoAtual.source}{fmtPreco(precoAtual.price, precoAtual.currency) !== fmtPrecoOriginal(precoAtual.price, precoAtual.currency) ? `: ${fmtPrecoOriginal(precoAtual.price, precoAtual.currency)}` : ""}).</>}
+            {precoAtual && <> Hoje: <b>{fmtPreco(precoAtual.price, precoAtual.currency)}</b> por pessoa ({precoAtual.source}).</>}
           </div>
           <div><Label htmlFor="a-nome">Nome do alerta</Label><Input id="a-nome" value={nome} onChange={(e) => setNome(e.target.value)} /></div>
-          <div className="grid grid-cols-3 gap-2">
-            <div><Label htmlFor="a-alvo">Avisar abaixo de</Label><Input id="a-alvo" inputMode="decimal" placeholder="opcional" value={alvo} onChange={(e) => setAlvo(e.target.value)} /></div>
+          <div className="grid grid-cols-2 gap-2">
+            <div><Label htmlFor="a-alvo">Avisar abaixo de ({SIMBOLO[moeda]})</Label><Input id="a-alvo" inputMode="decimal" placeholder="opcional" value={alvo} onChange={(e) => setAlvo(e.target.value)} /></div>
             <div><Label htmlFor="a-base">Por</Label>
               <select id="a-base" className="h-10 w-full rounded-md border bg-background px-2" value={base} onChange={(e) => setBase(e.target.value as Monitorado["target_basis"])}>
                 <option value="pessoa">pessoa</option><option value="cabine">cabine</option><option value="total">total</option>
-              </select></div>
-            <div><Label htmlFor="a-moeda">Moeda</Label>
-              <select id="a-moeda" className="h-10 w-full rounded-md border bg-background px-2" value={moeda} onChange={(e) => setMoeda(e.target.value)}>
-                <option>BRL</option><option>USD</option><option>EUR</option>
               </select></div>
           </div>
           <div><Label htmlFor="a-ate">Monitorar até</Label><Input id="a-ate" type="date" min={hojeSP()} value={ate} onChange={(e) => setAte(e.target.value)} />
@@ -465,7 +457,7 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
             <ul className="space-y-1">
               {res.ofertas.map(({ saida: s, preco: p }) => (
                 <li key={s.id} className="flex items-center justify-between gap-2 rounded border px-2 py-1">
-                  <span className="min-w-0">{s.ship} · {s.embark_port} {fmtData(s.embark_date)}{s.nights ? ` · ${s.nights} noites` : ""}<span className="block text-[11px] text-muted-foreground">{p.source} · {dataHora(p.observed_at)}{p.currency !== "BRL" ? ` · na fonte ${fmtPrecoOriginal(p.price, p.currency)}` : ""}</span></span>
+                  <span className="min-w-0">{s.ship} · {s.embark_port} {fmtData(s.embark_date)}{s.nights ? ` · ${s.nights} noites` : ""}<span className="block text-[11px] text-muted-foreground">{p.source} · {dataHora(p.observed_at)}</span></span>
                   {p.source_url ? <a href={p.source_url} target="_blank" rel="noopener noreferrer" className="shrink-0 font-semibold text-blue-700 underline">{fmtPreco(p.price, p.currency)}</a> : <b className="shrink-0">{fmtPreco(p.price, p.currency)}</b>}
                 </li>
               ))}
@@ -617,9 +609,13 @@ function EditarAlertaCruzeiro({ m, viagens, onFechar, onSalvar }: {
   m: Monitorado; viagens: string[]; onFechar: () => void; onSalvar: (campos: Record<string, unknown>) => Promise<void>;
 }) {
   const [nome, setNome] = useState(m.label);
-  const [alvo, setAlvo] = useState(m.target_price ? String(m.target_price).replace(".", ",") : "");
+  // Alvo mostrado e salvo na moeda em que a pessoa está vendo os preços (convertido pela PTAX se estava em outra).
+  const cambio = useCambio();
+  const alvoConvertido = m.target_price ? converter(Number(m.target_price), m.currency, cambio.exibir) : null;
+  const moeda = alvoConvertido != null || !m.target_price ? cambio.exibir : m.currency;
+  const alvoInicial = m.target_price ? (alvoConvertido != null ? Math.round(alvoConvertido) : Number(m.target_price)) : null;
+  const [alvo, setAlvo] = useState(alvoInicial != null ? String(alvoInicial).replace(".", ",") : "");
   const [base, setBase] = useState(m.target_basis);
-  const [moeda, setMoeda] = useState(m.currency);
   const [ate, setAte] = useState(m.monitor_until ?? "");
   const [viagem, setViagem] = useState(m.trip_name ?? "");
   const [adultos, setAdultos] = useState(m.adults);
@@ -642,15 +638,11 @@ function EditarAlertaCruzeiro({ m, viagens, onFechar, onSalvar }: {
         <DialogHeader><DialogTitle className="flex items-center gap-2"><Pencil className="h-5 w-5 text-primary" aria-hidden />Editar alerta</DialogTitle></DialogHeader>
         <form className="space-y-3 text-sm" onSubmit={(e) => { e.preventDefault(); void salvar(); }}>
           <div><Label htmlFor="e-nome">Nome do alerta</Label><Input id="e-nome" value={nome} onChange={(e) => setNome(e.target.value)} /></div>
-          <div className="grid grid-cols-3 gap-2">
-            <div><Label htmlFor="e-alvo">Avisar abaixo de</Label><Input id="e-alvo" inputMode="decimal" placeholder="opcional" value={alvo} onChange={(e) => setAlvo(e.target.value)} /></div>
+          <div className="grid grid-cols-2 gap-2">
+            <div><Label htmlFor="e-alvo">Avisar abaixo de ({SIMBOLO[moeda] ?? moeda})</Label><Input id="e-alvo" inputMode="decimal" placeholder="opcional" value={alvo} onChange={(e) => setAlvo(e.target.value)} /></div>
             <div><Label htmlFor="e-base">Por</Label>
               <select id="e-base" className="h-10 w-full rounded-md border bg-background px-2" value={base} onChange={(e) => setBase(e.target.value as Monitorado["target_basis"])}>
                 <option value="pessoa">pessoa</option><option value="cabine">cabine</option><option value="total">total</option>
-              </select></div>
-            <div><Label htmlFor="e-moeda">Moeda</Label>
-              <select id="e-moeda" className="h-10 w-full rounded-md border bg-background px-2" value={moeda} onChange={(e) => setMoeda(e.target.value)}>
-                <option>BRL</option><option>USD</option><option>EUR</option>
               </select></div>
           </div>
           <div className="grid grid-cols-2 gap-2">
@@ -929,7 +921,7 @@ export default function Cruzeiros() {
     if (f.de && f.ate && f.ate < f.de) { toast.error("A data final é antes da inicial."); return null; }
     const max = precoMaxTxt.trim() ? lerValor(precoMaxTxt) : null;
     if (precoMaxTxt.trim() && max === null) { toast.error("Preço máximo inválido."); return null; }
-    return { ...f, regioes: f.regioes?.length ? f.regioes : ["mundo"], precoMax: max, moedaMax: f.moedaMax ?? "BRL" };
+    return { ...f, regioes: f.regioes?.length ? f.regioes : ["mundo"], precoMax: max, moedaMax: cambio.exibir };
   };
   const buscar = () => {
     const ff = montarFiltros();
@@ -981,7 +973,6 @@ export default function Cruzeiros() {
           { valor: saidas.filter((s) => s.kind !== "escala" && s.embark_date >= hoje).length, rotulo: "saídas cadastradas" },
           { valor: melhorTemporada ? fmtPreco(melhorTemporada.preco.price, melhorTemporada.preco.currency) : "—", rotulo: "menor preço/pessoa" },
         ]} />
-        <BotaoMoeda />
 
         <AbasSecao<Aba> rotulo="Seções de cruzeiros" ativa={aba} onChange={setAba} abas={[
           { id: "buscar", nome: "Buscar", Icone: Search },
@@ -1050,11 +1041,7 @@ export default function Cruzeiros() {
               </div>
 
               <div className="grid grid-cols-2 gap-2">
-                <div><Label htmlFor="c-max" className="text-xs">Preço até (por pessoa)</Label><Input id="c-max" inputMode="decimal" placeholder="opcional" value={precoMaxTxt} onChange={(e) => setPrecoMaxTxt(e.target.value)} /></div>
-                <div><Label htmlFor="c-moeda-max" className="text-xs">Moeda</Label>
-                  <select id="c-moeda-max" className="h-10 w-full rounded-md border bg-background px-2 text-sm" value={f.moedaMax ?? "BRL"} onChange={(e) => set("moedaMax", e.target.value)}>
-                    <option>BRL</option><option>USD</option>
-                  </select></div>
+                <div><Label htmlFor="c-max" className="text-xs">Preço até (por pessoa, em {SIMBOLO[cambio.exibir]})</Label><Input id="c-max" inputMode="decimal" placeholder="opcional" value={precoMaxTxt} onChange={(e) => setPrecoMaxTxt(e.target.value)} /></div>
               </div>
 
               <button type="button" className="flex w-full items-center justify-between rounded-md bg-muted px-3 py-2 text-sm" aria-expanded={maisFiltros} onClick={() => setMaisFiltros(!maisFiltros)}>
@@ -1122,8 +1109,6 @@ export default function Cruzeiros() {
                   </div>
                   <div className="mt-2 flex flex-wrap gap-2 text-[11px]">
                     {(Object.keys(COR_TIPO) as (keyof typeof COR_TIPO)[]).map((k) => <span key={k} className={`rounded px-1.5 ${COR_TIPO[k].selo}`}>{ROTULO_TIPO[k]}</span>)}
-                    <span className="rounded bg-emerald-600 px-1.5 text-white">R$</span>
-                    <span className="rounded bg-sky-700 px-1.5 text-white">US$</span>
                   </div>
                   <p className="mt-2 text-[11px] text-muted-foreground">Consultado em {dataHora(aplicado.em)}. Preço "a partir de", por pessoa em cabine dupla, pode não valer para sua ocupação — confirme no site.</p>
                 </div>

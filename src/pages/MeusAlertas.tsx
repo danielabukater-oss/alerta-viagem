@@ -19,7 +19,6 @@ import { offerLinkInput } from "@/components/OfferCard";
 import { allLinks, flightNumberText } from "@/lib/flightLinks";
 import { exportarPdf } from "@/lib/exportarPdf";
 import { fmtDuplo, garantirCotacao, textoCotacao, useCambio } from "@/lib/cambio";
-import BotaoMoeda from "@/components/BotaoMoeda";
 import { obsDoAlerta, useHotelAlerts } from "@/components/HotelAlertsPanel";
 import { ChaveAgrupar, encerrado, lerPreferencia, gravarPreferencia, type ModoAgrupar } from "@/components/PriceVisuals";
 import { supabase } from "@/integrations/supabase/client";
@@ -476,7 +475,6 @@ export default function MeusAlertas() {
             { valor: marcados.length ? ver(totalBRL) : "—", rotulo: "total marcado" },
           ]} />
         </div>
-        <BotaoMoeda />
 
         {/* ---------- Planejador: quanto gasta e quanto tempo ---------- */}
         <section className="space-y-3 rounded-2xl border-2 border-emerald-200 bg-gradient-to-br from-emerald-50 to-cyan-50 p-3 shadow-sm" aria-labelledby="planeje">
@@ -540,7 +538,7 @@ export default function MeusAlertas() {
                 })}
               </ol>
               {[...totais.entries()].map(([m, v]) => <p key={m} className="text-xs text-amber-800">+ {ver(v, m)} em {m} (sem cotação do Banco Central agora, fora do total).</p>)}
-              {!!convertidos.length && <p className="text-[11px] text-muted-foreground">Inclui preço publicado em outra moeda, convertido pela {cambio.texto}.</p>}
+              {!!convertidos.length && <p className="text-[11px] text-muted-foreground">Inclui preço convertido pelo câmbio oficial do Banco Central.</p>}
               {!!semPreco.length && <p className="text-xs text-amber-800">Ainda sem preço (fora da soma): {semPreco.map((i) => i.titulo).join(", ")}.</p>}
               {aproximado && <p className="text-xs text-emerald-900">Período aproximado: há datas flexíveis ou alerta sem data.</p>}
               <p className="text-[11px] text-muted-foreground">Passagem: preço por pessoa × pessoas · hotel: total da estadia · cruzeiro: estimado por pessoa × passageiros. Preços das últimas verificações; confirme o valor final na loja.</p>

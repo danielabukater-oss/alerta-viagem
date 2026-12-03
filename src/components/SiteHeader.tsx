@@ -1,6 +1,7 @@
 import { Link, useLocation } from "react-router-dom";
 import { BedDouble, Bell, LogIn, LogOut, Plane, ShieldCheck, Ship, User } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import BotaoMoeda from "@/components/BotaoMoeda";
 import { useAuth } from "@/hooks/useAuth";
 import { hoteisVisiveis } from "@/lib/features";
 import { isAdminEmail } from "@/lib/admin";
@@ -45,10 +46,14 @@ const SiteHeader = ({ onLogin, onProfile }: Props) => {
               <Link to="/meus-alertas"><Bell className="w-4 h-4 sm:mr-1" aria-hidden /><span className="hidden sm:inline">Meus alertas</span></Link>
             </Button>
             <Button variant="outline" size="sm" onClick={onProfile} aria-label="Meu perfil"><User className="w-4 h-4 sm:mr-1" aria-hidden /><span className="hidden sm:inline">Meu perfil</span></Button>
+            <BotaoMoeda />
             <Button variant="outline" size="sm" onClick={signOut} aria-label="Sair"><LogOut className="w-4 h-4 sm:mr-1" aria-hidden /><span className="hidden sm:inline">Sair</span></Button>
           </div>
         ) : (
-          <Button size="sm" onClick={onLogin}><LogIn className="w-4 h-4 mr-1" aria-hidden />Entrar</Button>
+          <div className="flex items-center gap-2">
+            <BotaoMoeda />
+            <Button size="sm" onClick={onLogin}><LogIn className="w-4 h-4 mr-1" aria-hidden />Entrar</Button>
+          </div>
         )}
       </header>
       <nav className="mx-auto w-full max-w-3xl px-3 sm:px-4 pb-3" aria-label="Trocar de seção">

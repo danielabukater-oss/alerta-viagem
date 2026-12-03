@@ -19,6 +19,7 @@ import { ChaveAgrupar, COR_SITUACAO, LegendaSituacao, MODOS_AGRUPAR, ORDEM_SITUA
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
+import { fmtExibir } from "@/lib/cambio";
 
 // As tabelas de hotéis podem ainda não estar em types.ts.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -43,7 +44,8 @@ type Hist = { alert_id: string; price_total: number | null; price_night?: number
 export type HotelHist = Hist;
 type Group = { key: string; name: string | null; alerts: HotelAlert[]; nextDate: string; label?: string };
 
-const brl = (v: number | null | undefined) => v == null ? "—" : Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
+// Preços em reais na origem, mostrados na moeda escolhida no topo do site (R$ ou US$).
+const brl = (v: number | null | undefined) => v == null ? "—" : fmtExibir(Number(v), "BRL");
 const fmtDate = (d: string | null) => (d ? new Date(d + "T00:00:00").toLocaleDateString("pt-BR") : "—");
 const fmtDT = (d: string | null) => (d ? new Date(d).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "—");
 const freqLabel: Record<string, string> = { "6h": "a cada 6h", "12h": "a cada 12h", "24h": "1x por dia" };

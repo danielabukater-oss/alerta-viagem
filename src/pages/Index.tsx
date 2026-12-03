@@ -11,8 +11,10 @@ import WhatsAppGuide from "@/components/WhatsAppGuide";
 import SiteHeader from "@/components/SiteHeader";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { useAuth } from "@/hooks/useAuth";
+import { fmtExibir, useCambio } from "@/lib/cambio";
 
 const Index = () => {
+  useCambio(); // re-desenha os preços ao trocar R$/US$ no topo
   const { user } = useAuth();
   const [authOpen, setAuthOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -41,7 +43,7 @@ const Index = () => {
             numeros={user ? [
               { valor: alertasAtivos.length, rotulo: "alertas ativos" },
               { valor: atingidos, rotulo: "no alvo ou abaixo" },
-              { valor: menorPreco != null ? menorPreco.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 }) : "—", rotulo: "menor preço" },
+              { valor: menorPreco != null ? fmtExibir(menorPreco, "BRL") : "—", rotulo: "menor preço" },
             ] : [
               { valor: "24h", rotulo: "monitoramento automático" },
               { valor: "Grátis", rotulo: "sem custo" },
