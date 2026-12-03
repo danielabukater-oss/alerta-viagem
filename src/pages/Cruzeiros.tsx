@@ -278,8 +278,9 @@ function avaliarAlertas(itens: Monitorado[], saidas: Saida[], precos: Preco[], h
       const s = porId.get(m.sailing_id);
       return { m, saida: s ?? null, preco: s ? ultimoPreco(precos, s.id) : null, qtd: s ? 1 : 0, encerrado, casa: s ? [s] : [] };
     }
-    const f = { ...FILTROS_PADRAO, ...m.search } as FiltrosBusca;
-    const casa = filtrarPorPreco(filtrarSaidas(saidas, f, hoje).filter((s) => s.kind !== "escala"), precos, f.precoMax, f.moedaMax);
+    // "Preço até" antigo salvo na busca é ignorado: quem decide é o alvo do alerta (senão as saídas acima somem e fica "sem preço").
+    const f = { ...FILTROS_PADRAO, ...m.search, precoMax: null } as FiltrosBusca;
+    const casa = filtrarSaidas(saidas, f, hoje).filter((s) => s.kind !== "escala");
     // Melhor preço na moeda do alerta (para comparar com o alvo); se não houver, o melhor geral.
     const naMoeda = casa.filter((s) => ultimoPreco(precos, s.id)?.currency === m.currency);
     const melhor = melhorPreco(naMoeda.length ? naMoeda : casa, precos);
@@ -715,7 +716,7 @@ function ofertasDosAlertas(itens: Monitorado[], saidas: Saida[], precos: Preco[]
     if (m.status === "pausado" || (m.monitor_until && m.monitor_until < hoje) || saidaRemovida(m)) continue;
     const candidatas = m.sailing_id
       ? [porId.get(m.sailing_id)].filter(Boolean) as Saida[]
-      : (() => { const f = { ...FILTROS_PADRAO, ...m.search } as FiltrosBusca; return filtrarPorPreco(filtrarSaidas(saidas, f, hoje), precos, f.precoMax, f.moedaMax); })();
+      : (() => { const f = { ...FILTROS_PADRAO, ...m.search, precoMax: null } as FiltrosBusca; return filtrarSaidas(saidas, f, hoje); })();
     const comPreco = ordenarPorPreco(candidatas.filter((s) => s.kind !== "escala" && s.embark_date >= hoje && ultimoPreco(precos, s.id)), precos).slice(0, 5);
     for (const s of comPreco) {
       const preco = ultimoPreco(precos, s.id)!;
@@ -904,7 +905,6 @@ export default function Cruzeiros() {
 
   const [f, setF] = useState<FiltrosBusca>({ ...FILTROS_PADRAO, regioes: ["brasil"] });
   const [noites, setNoites] = useState<(typeof NOITES)[number]["id"]>("todas");
-  const [precoMaxTxt, setPrecoMaxTxt] = useState("");
   const [maisFiltros, setMaisFiltros] = useState(false);
   const [aplicado, setAplicado] = useState<{ f: FiltrosBusca; em: string } | null>(null);
   const [agrupar, setAgrupar] = useState<Agrupamento>("mes");
@@ -957,9 +957,8 @@ export default function Cruzeiros() {
 
   const montarFiltros = (): FiltrosBusca | null => {
     if (f.de && f.ate && f.ate < f.de) { toast.error("A data final é antes da inicial."); return null; }
-    const max = precoMaxTxt.trim() ? lerValor(precoMaxTxt) : null;
-    if (precoMaxTxt.trim() && max === null) { toast.error("Preço máximo inválido."); return null; }
-    return { ...f, regioes: f.regioes?.length ? f.regioes : ["mundo"], precoMax: max, moedaMax: cambio.exibir };
+    // Sem "Preço até" na busca (Daniel): o valor fica só no "Criar alerta" (Avisar abaixo de).
+    return { ...f, regioes: f.regioes?.length ? f.regioes : ["mundo"], precoMax: null, moedaMax: cambio.exibir };
   };
   const buscar = () => {
     const ff = montarFiltros();
@@ -1076,10 +1075,6 @@ export default function Cruzeiros() {
                     </select></div>
                 </div>
                 {(f.companhia || f.navio) && <button type="button" className="text-xs text-blue-700 underline" onClick={() => setF((x) => ({ ...x, companhia: "", navio: "" }))}>Limpar companhia e navio</button>}
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <div><Label htmlFor="c-max" className="text-xs">Preço até (por pessoa, em {SIMBOLO[cambio.exibir]})</Label><Input id="c-max" inputMode="decimal" placeholder="opcional" value={precoMaxTxt} onChange={(e) => setPrecoMaxTxt(e.target.value)} /></div>
               </div>
 
               <button type="button" className="flex w-full items-center justify-between rounded-md bg-muted px-3 py-2 text-sm" aria-expanded={maisFiltros} onClick={() => setMaisFiltros(!maisFiltros)}>
