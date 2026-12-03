@@ -2,6 +2,7 @@
 // Regras: nunca inventar preço/itinerário; preço sempre com fonte, moeda, data e base de cálculo.
 // Links: só usamos parâmetros de URL vistos nos sites (docs/cruzeiros/cruzeiros_links.json);
 // quando não verificados, vai a página base da companhia + busca no Google, marcados como "busca".
+import { converter, fmtExibir, fmtMoeda, paraBRL } from "./cambio";
 
 export interface Navio {
   id: string;
@@ -192,13 +193,13 @@ export const nomeMes = (aaaamm: string) => `${MESES[Number(aaaamm.slice(5, 7)) -
 export const nomeMesTitulo = (aaaamm: string) => { const t = nomeMes(aaaamm); return t.charAt(0).toUpperCase() + t.slice(1); };
 export const fmtData = (d: string | null | undefined) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : "—");
 
+/** Preço na moeda escolhida pela pessoa (R$ padrão, ou US$), convertido pela PTAX do Banco Central. */
 export function fmtPreco(v: number, moeda: string): string {
-  try {
-    return new Intl.NumberFormat("pt-BR", { style: "currency", currency: moeda, maximumFractionDigits: 0 }).format(v);
-  } catch {
-    return `${moeda} ${Math.round(v)}`;
-  }
+  return fmtExibir(v, moeda);
 }
+
+/** Preço exatamente como a fonte publicou (moeda original). */
+export const fmtPrecoOriginal = (v: number, moeda: string) => fmtMoeda(v, moeda);
 
 /** Último preço observado por saída (mais recente). */
 export function ultimoPreco(precos: Preco[], sailingId: string): Preco | null {
@@ -228,11 +229,14 @@ export function resumoHistorico(precos: Preco[], sailingId: string) {
  */
 export function compararAlvo(preco: Preco | null, alvo: number | null, base: "pessoa" | "cabine" | "total", moedaAlvo: string, pax: number, cabines: number) {
   if (!preco || !alvo) return null;
-  if (preco.currency !== moedaAlvo) return { comparavel: false as const, motivo: `preço em ${preco.currency}, alvo em ${moedaAlvo}` };
+  // Moedas diferentes: converte o preço para a moeda do alvo pela PTAX do Banco Central (sem cotação, não compara).
+  const precoNaMoeda = converter(preco.price, preco.currency, moedaAlvo);
+  if (precoNaMoeda == null) return { comparavel: false as const, motivo: `preço em ${preco.currency}, alvo em ${moedaAlvo}` };
+  const extra = preco.currency !== moedaAlvo ? { convertido: true as const } : {};
   // Por cabine: pessoas por cabine (arredondado para cima). Estimativas nunca contam como "atingido" automático.
-  const valor = base === "pessoa" ? preco.price : base === "cabine" ? preco.price * Math.max(1, Math.ceil(pax / cabines)) : preco.price * pax;
+  const valor = base === "pessoa" ? precoNaMoeda : base === "cabine" ? precoNaMoeda * Math.max(1, Math.ceil(pax / cabines)) : precoNaMoeda * pax;
   const dif = valor - alvo;
-  return { comparavel: true as const, valor, estimado: base !== "pessoa", atingido: base === "pessoa" && dif <= 0, diferenca: dif, pct: (dif / alvo) * 100 };
+  return { comparavel: true as const, valor, estimado: base !== "pessoa", atingido: base === "pessoa" && dif <= 0, diferenca: dif, pct: (dif / alvo) * 100, ...extra };
 }
 
 // ---------------- Links de busca ----------------
@@ -433,16 +437,25 @@ export function filtrarPorPreco(saidas: Saida[], precos: Preco[], max: number | 
   if (!max) return saidas;
   return saidas.filter((s) => {
     const p = ultimoPreco(precos, s.id);
-    return !!p && p.currency === moeda && p.price <= max;
+    const v = p ? converter(p.price, p.currency, moeda) : null; // outra moeda: convertida pela PTAX
+    return v != null && v <= max;
   });
 }
 
-/** Ordena por menor preço: reais primeiro, depois dólar, depois sem preço; empate pela data. */
+/**
+ * Ordena por menor preço em reais (dólar e euro convertidos pela PTAX); sem cotação, os de outra moeda vêm
+ * depois dos em reais; sem preço por último; empate pela data.
+ */
 export function ordenarPorPreco(saidas: Saida[], precos: Preco[]): Saida[] {
-  const ordemMoeda = (m?: string) => (m === "BRL" ? 0 : m ? 1 : 2);
+  const chave = (s: Saida): [number, number] => {
+    const p = ultimoPreco(precos, s.id);
+    if (!p) return [2, 0];
+    const brl = paraBRL(p.price, p.currency);
+    return brl != null ? [0, brl] : [1, p.price];
+  };
   return [...saidas].sort((a, b) => {
-    const pa = ultimoPreco(precos, a.id), pb = ultimoPreco(precos, b.id);
-    return ordemMoeda(pa?.currency) - ordemMoeda(pb?.currency) || (pa?.price ?? 0) - (pb?.price ?? 0) || a.embark_date.localeCompare(b.embark_date);
+    const [ga, va] = chave(a), [gb, vb] = chave(b);
+    return ga - gb || va - vb || a.embark_date.localeCompare(b.embark_date);
   });
 }
 

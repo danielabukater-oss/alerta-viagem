@@ -19,6 +19,8 @@ export interface ResumoPdf {
   periodo: string | null;
   porDia: string | null;
   avisos: string[];
+  /** Cotação usada para real/dólar, ex.: "Câmbio: PTAX do Banco Central de 02/12/2026 (fechamento): US$ 1 = R$ 5,3214". */
+  cotacao?: string | null;
 }
 
 const COR: Record<TipoPdf, [number, number, number]> = { passagem: [37, 99, 235], hotel: [217, 119, 6], cruzeiro: [13, 148, 136] };
@@ -26,11 +28,11 @@ const NOME: Record<TipoPdf, string> = { passagem: "PASSAGEM AÉREA", hotel: "HOT
 const VERDE: [number, number, number] = [5, 150, 105];
 
 // A fonte padrão do PDF não tem alguns símbolos (→, ≤, emojis): troca por equivalentes simples.
-const limpar = (t: string) => t.replace(/\s*→\s*/g, " > ").replace(/[≤]/g, "<=").replace(/[^\u0000-\u00ff•·×–—]/g, "");
+const limpar = (t: string) => t.replace(/\s*→\s*/g, " > ").replace(/[≤]/g, "<=").replace(/€\s?/g, "EUR ").replace(/[^\u0000-\u00ff•·×–—]/g, "");
 
 export function exportarPdf(fichasOrig: FichaPdf[], resumoOrig: ResumoPdf) {
   const fichas = fichasOrig.map((f) => ({ ...f, titulo: limpar(f.titulo), valor: limpar(f.valor), linhas: f.linhas.map(([k, v]) => [limpar(k), limpar(v)] as [string, string]) }));
-  const resumo: ResumoPdf = { ...resumoOrig, titulo: limpar(resumoOrig.titulo), periodo: resumoOrig.periodo ? limpar(resumoOrig.periodo) : null, avisos: resumoOrig.avisos.map(limpar) };
+  const resumo: ResumoPdf = { ...resumoOrig, titulo: limpar(resumoOrig.titulo), total: limpar(resumoOrig.total), cotacao: resumoOrig.cotacao ? limpar(resumoOrig.cotacao) : null, periodo: resumoOrig.periodo ? limpar(resumoOrig.periodo) : null, avisos: resumoOrig.avisos.map(limpar) };
   const doc = new jsPDF({ unit: "mm", format: "a4" });
   const L = doc.internal.pageSize.getWidth();
   const A = doc.internal.pageSize.getHeight();
@@ -50,13 +52,23 @@ export function exportarPdf(fichasOrig: FichaPdf[], resumoOrig: ResumoPdf) {
   doc.setFont("helvetica", "normal");
   doc.setFontSize(9);
   doc.text(`Gerado em ${new Date().toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })} · ${fichas.length} item(ns)`, M, 29);
+  // Total em real (grande) e em dólar (embaixo), quando há cotação: "R$ 12.345 · US$ 2.300".
+  const [totalReal, totalDolar] = resumo.total.split(" · ");
   doc.setFont("helvetica", "bold");
   doc.setFontSize(16);
-  doc.text(resumo.total, L - M, 20, { align: "right" });
+  doc.text(totalReal, L - M, 14, { align: "right" });
+  doc.setFontSize(11);
+  if (totalDolar) doc.text(totalDolar, L - M, 20.5, { align: "right" });
   doc.setFont("helvetica", "normal");
   doc.setFontSize(9);
   if (resumo.periodo) doc.text(resumo.periodo, L - M, 27, { align: "right" });
-  y = 44;
+  y = 40;
+  if (resumo.cotacao) {
+    doc.setTextColor(90, 90, 90);
+    doc.setFontSize(8);
+    doc.text(doc.splitTextToSize(resumo.cotacao, L - 2 * M)[0], M, y);
+    y += 5;
+  } else y += 4;
 
   // Fichas
   for (const f of fichas) {
@@ -69,7 +81,8 @@ export function exportarPdf(fichasOrig: FichaPdf[], resumoOrig: ResumoPdf) {
     doc.setFontSize(8);
     doc.text(NOME[f.tipo], M + 3, y + 3.6);
     doc.setFontSize(10.5);
-    doc.text(doc.splitTextToSize(f.titulo, L - 2 * M - 50)[0], M + 3, y + 7.4);
+    doc.text(doc.splitTextToSize(f.titulo, L - 2 * M - 75)[0], M + 3, y + 7.4);
+    doc.setFontSize(f.valor.length > 24 ? 9 : 10.5);
     doc.text(f.valor, L - M - 3, y + 6, { align: "right" });
     y += 11;
     doc.setTextColor(30, 30, 30);

@@ -15,6 +15,8 @@ import { Badge } from "@/components/ui/badge";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import SiteHeader from "@/components/SiteHeader";
 import HeroSecao from "@/components/HeroSecao";
+import BotaoMoeda from "@/components/BotaoMoeda";
+import { paraBRL, useCambio } from "@/lib/cambio";
 import AuthDialog from "@/components/AuthDialog";
 import ProfileDialog from "@/components/ProfileDialog";
 import { supabase } from "@/integrations/supabase/client";
@@ -38,6 +40,7 @@ import {
   filtrarSaidas,
   fmtData,
   fmtPreco,
+  fmtPrecoOriginal,
   lerValor,
   linksDaSaida,
   linksDeBusca,
@@ -63,6 +66,8 @@ import {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = supabase as any;
 
+// Ordena preços em reais (outras moedas convertidas pela PTAX); sem cotação, os de outra moeda vão para o fim.
+const ordemReais = (p: Preco | null | undefined) => (p ? paraBRL(p.price, p.currency) ?? 1e12 + p.price : 2e12);
 const hojeSP = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
 const dataHora = (s: string | null | undefined) => (s ? new Date(s).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—");
 const fimDoMes = (aaaamm: string) => new Date(Date.UTC(Number(aaaamm.slice(0, 4)), Number(aaaamm.slice(5, 7)), 0)).toISOString().slice(0, 10);
@@ -106,6 +111,9 @@ function PrecoPill({ preco, grande = false }: { preco: Preco | null; grande?: bo
     <span className={`inline-flex flex-col rounded-md ${preco.currency === "BRL" ? "bg-emerald-600" : "bg-sky-700"} px-2.5 py-1 text-white`}>
       <span className="text-[10px] leading-tight opacity-90">a partir de / pessoa</span>
       <span className={`font-bold leading-tight ${grande ? "text-xl" : "text-base"}`}>{fmtPreco(preco.price, preco.currency)}</span>
+      {fmtPreco(preco.price, preco.currency) !== fmtPrecoOriginal(preco.price, preco.currency) && (
+        <span className="text-[10px] leading-tight opacity-90" title="Preço publicado pela fonte; convertido pela PTAX do Banco Central">fonte: {fmtPrecoOriginal(preco.price, preco.currency)}</span>
+      )}
     </span>
   );
 }
@@ -208,7 +216,7 @@ function DialogoAlerta({ pedido, viagens, pax, precoAtual, onFechar, onSalvar }:
         <div className="space-y-3 text-sm">
           <div className="rounded-md bg-muted p-2 text-xs">
             {s ? <>Monitorar <b>esta saída</b>.</> : <>Monitorar <b>todas as saídas que combinam com a busca</b> (destino flexível). O alerta mostra sempre o melhor preço encontrado.</>}
-            {precoAtual && <> Hoje: <b>{fmtPreco(precoAtual.price, precoAtual.currency)}</b> por pessoa ({precoAtual.source}).</>}
+            {precoAtual && <> Hoje: <b>{fmtPreco(precoAtual.price, precoAtual.currency)}</b> por pessoa ({precoAtual.source}{fmtPreco(precoAtual.price, precoAtual.currency) !== fmtPrecoOriginal(precoAtual.price, precoAtual.currency) ? `: ${fmtPrecoOriginal(precoAtual.price, precoAtual.currency)}` : ""}).</>}
           </div>
           <div><Label htmlFor="a-nome">Nome do alerta</Label><Input id="a-nome" value={nome} onChange={(e) => setNome(e.target.value)} /></div>
           <div className="grid grid-cols-3 gap-2">
@@ -387,7 +395,7 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
 
   // Grupos conforme o modo (Viagem / Situação / Porto de saída / Lista).
   const ordenar = (l: Avaliado[]) => ordem === "preco"
-    ? [...l].sort((x, y) => (x.preco ? 0 : 1) - (y.preco ? 0 : 1) || (x.preco?.currency === "BRL" ? 0 : 1) - (y.preco?.currency === "BRL" ? 0 : 1) || (x.preco?.price ?? 0) - (y.preco?.price ?? 0))
+    ? [...l].sort((x, y) => (x.preco ? 0 : 1) - (y.preco ? 0 : 1) || ordemReais(x.preco) - ordemReais(y.preco))
     : [...l].sort((x, y) => (x.saida?.embark_date ?? "9").localeCompare(y.saida?.embark_date ?? "9"));
   const ordemSit = ["atingido", "perto", "acima", "sem_alvo", "nao_comparavel", "sem_preco"] as const;
   const portoDe = (a: Avaliado) => a.saida?.embark_port ?? "Sem saída encontrada";
@@ -457,7 +465,7 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
             <ul className="space-y-1">
               {res.ofertas.map(({ saida: s, preco: p }) => (
                 <li key={s.id} className="flex items-center justify-between gap-2 rounded border px-2 py-1">
-                  <span className="min-w-0">{s.ship} · {s.embark_port} {fmtData(s.embark_date)}{s.nights ? ` · ${s.nights} noites` : ""}<span className="block text-[11px] text-muted-foreground">{p.source} · {dataHora(p.observed_at)}</span></span>
+                  <span className="min-w-0">{s.ship} · {s.embark_port} {fmtData(s.embark_date)}{s.nights ? ` · ${s.nights} noites` : ""}<span className="block text-[11px] text-muted-foreground">{p.source} · {dataHora(p.observed_at)}{p.currency !== "BRL" ? ` · na fonte ${fmtPrecoOriginal(p.price, p.currency)}` : ""}</span></span>
                   {p.source_url ? <a href={p.source_url} target="_blank" rel="noopener noreferrer" className="shrink-0 font-semibold text-blue-700 underline">{fmtPreco(p.price, p.currency)}</a> : <b className="shrink-0">{fmtPreco(p.price, p.currency)}</b>}
                 </li>
               ))}
@@ -472,7 +480,7 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
 
   const renderGrupo = (g: Grupo) => {
     const fechado = !!fechados[g.chave];
-    const comPreco = g.itens.filter((a) => a.preco).sort((x, y) => (x.preco!.currency === "BRL" ? 0 : 1) - (y.preco!.currency === "BRL" ? 0 : 1) || x.preco!.price - y.preco!.price);
+    const comPreco = g.itens.filter((a) => a.preco).sort((x, y) => ordemReais(x.preco) - ordemReais(y.preco));
     const menor = comPreco[0];
     const nAtivos = g.itens.filter((a) => a.m.status !== "pausado").length;
     const nPausados = g.itens.length - nAtivos;
@@ -686,8 +694,7 @@ function ofertasDosAlertas(itens: Monitorado[], saidas: Saida[], precos: Preco[]
       out.push({ m, saida: s, preco, sit: situacaoAlerta(preco, m.target_price, m.target_basis, m.currency, m.adults + m.children_ages.length, m.cabins) });
     }
   }
-  const ordemMoeda = (c: string) => (c === "BRL" ? 0 : 1);
-  return out.sort((a, b) => ordemMoeda(a.preco.currency) - ordemMoeda(b.preco.currency) || a.preco.price - b.preco.price);
+  return out.sort((a, b) => ordemReais(a.preco) - ordemReais(b.preco));
 }
 
 function MelhoresOfertas({ logado, itens, saidas, precos, onBuscar, onEntrar, onAlertar }: {
@@ -861,7 +868,9 @@ export default function Cruzeiros() {
   } });
 
   const saidas = useMemo(() => saidasQ.data ?? [], [saidasQ.data]);
-  const precos = useMemo(() => precosQ.data ?? [], [precosQ.data]);
+  // Recalcula ordem/filtros quando chega a cotação do Banco Central (dólar e euro convertidos para reais).
+  const cambio = useCambio();
+  const precos = useMemo(() => [...(precosQ.data ?? [])], [precosQ.data, cambio.taxas]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [f, setF] = useState<FiltrosBusca>({ ...FILTROS_PADRAO, regioes: ["brasil"] });
   const [noites, setNoites] = useState<(typeof NOITES)[number]["id"]>("todas");
@@ -972,6 +981,7 @@ export default function Cruzeiros() {
           { valor: saidas.filter((s) => s.kind !== "escala" && s.embark_date >= hoje).length, rotulo: "saídas cadastradas" },
           { valor: melhorTemporada ? fmtPreco(melhorTemporada.preco.price, melhorTemporada.preco.currency) : "—", rotulo: "menor preço/pessoa" },
         ]} />
+        <BotaoMoeda />
 
         <AbasSecao<Aba> rotulo="Seções de cruzeiros" ativa={aba} onChange={setAba} abas={[
           { id: "buscar", nome: "Buscar", Icone: Search },

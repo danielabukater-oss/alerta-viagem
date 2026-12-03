@@ -18,6 +18,8 @@ import { useFlightAlerts, destLabel, departOf } from "@/components/AlertsPanel";
 import { offerLinkInput } from "@/components/OfferCard";
 import { allLinks, flightNumberText } from "@/lib/flightLinks";
 import { exportarPdf } from "@/lib/exportarPdf";
+import { fmtDuplo, garantirCotacao, textoCotacao, useCambio } from "@/lib/cambio";
+import BotaoMoeda from "@/components/BotaoMoeda";
 import { obsDoAlerta, useHotelAlerts } from "@/components/HotelAlertsPanel";
 import { ChaveAgrupar, encerrado, lerPreferencia, gravarPreferencia, type ModoAgrupar } from "@/components/PriceVisuals";
 import { supabase } from "@/integrations/supabase/client";
@@ -62,7 +64,8 @@ const paradasTxt = (n: number | null | undefined, lista?: { code: string; name?:
 const somaDias = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 const difDias = (a: string, b: string) => Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 864e5);
 const fmtData = (d: string | null | undefined) => (d ? new Date(`${d.slice(0, 10)}T12:00:00`).toLocaleDateString("pt-BR") : "—");
-const dinheiro = (v: number, moeda = "BRL") => v.toLocaleString("pt-BR", { style: "currency", currency: moeda, maximumFractionDigits: 0 });
+// Fichas do PDF: real e dólar lado a lado (PTAX do Banco Central). Na tela, usa ver() = moeda escolhida (R$/US$).
+const dinheiro = (v: number, moeda = "BRL") => fmtDuplo(v, moeda);
 
 const PLURAL: Record<Tipo, string> = { passagem: "Passagens", hotel: "Hotéis", cruzeiro: "Cruzeiros" };
 // Cores por categoria (iguais às dos sites: azul passagens, laranja hotéis, verde-água cruzeiros).
@@ -78,6 +81,10 @@ export default function MeusAlertas() {
   const [authOpen, setAuthOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [sel, setSel] = useState<Set<string>>(new Set());
+  // Moeda da tela (R$ padrão, US$ opcional) e cotação PTAX do Banco Central para converter e somar.
+  const cambio = useCambio();
+  const ver = (v: number, moeda = "BRL") => cambio.fmt(v, moeda);
+  const emReais = (v: number | null, moeda: string) => (v == null ? null : cambio.paraBRL(v, moeda));
   const [pessoasPassagem, setPessoasPassagem] = useState<Record<string, number>>({});
   // Filtros fixos (linhas de botões), lembrados no navegador.
 
@@ -280,7 +287,7 @@ export default function MeusAlertas() {
     for (const it of out) if (it.viagem) it.viagem = grafia.get(it.viagem.toLocaleLowerCase("pt-BR").replace(/\s+/g, ""))!;
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- saidasCruzeiro só aparece como tipo; o dado usado é .data
-  }, [voos.data, hoteis.data, cruzeiros.data, saidasCruzeiro.data]);
+  }, [voos.data, hoteis.data, cruzeiros.data, saidasCruzeiro.data, cambio.taxas]);
 
   const norm = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   const visiveis = itens.filter((i) =>
@@ -292,24 +299,24 @@ export default function MeusAlertas() {
   const maisBaratos = useMemo(() => {
     const melhor = new Map<string, Item>();
     for (const i of visiveis) {
-      if (i.preco == null || i.moeda !== "BRL") continue;
+      if (emReais(i.preco, i.moeda) == null) continue;
       const k = `${i.viagem ?? "__sem"}|${i.tipo}`;
       const atual = melhor.get(k);
-      if (!atual || i.preco < atual.preco!) melhor.set(k, i);
+      if (!atual || emReais(i.preco, i.moeda)! < emReais(atual.preco, atual.moeda)!) melhor.set(k, i);
     }
     // Só vale a sugestão quando há mais de uma opção na mesma categoria e viagem.
     const conta = new Map<string, number>();
-    for (const i of visiveis) if (i.preco != null && i.moeda === "BRL") { const k = `${i.viagem ?? "__sem"}|${i.tipo}`; conta.set(k, (conta.get(k) ?? 0) + 1); }
+    for (const i of visiveis) if (emReais(i.preco, i.moeda) != null) { const k = `${i.viagem ?? "__sem"}|${i.tipo}`; conta.set(k, (conta.get(k) ?? 0) + 1); }
     return new Set([...melhor.entries()].filter(([k]) => (conta.get(k) ?? 0) > 1).map(([, i]) => i.id));
-  }, [visiveis]);
+  }, [visiveis, cambio.taxas]); // eslint-disable-line react-hooks/exhaustive-deps
   const sugerir = () => {
     const ids = new Set<string>();
     const melhor = new Map<string, Item>();
     for (const i of visiveis) {
-      if (i.preco == null || i.moeda !== "BRL") continue;
+      if (emReais(i.preco, i.moeda) == null) continue;
       const k = `${i.viagem ?? "__sem"}|${i.tipo}`;
       const atual = melhor.get(k);
-      if (!atual || i.preco < atual.preco!) melhor.set(k, i);
+      if (!atual || emReais(i.preco, i.moeda)! < emReais(atual.preco, atual.moeda)!) melhor.set(k, i);
     }
     for (const i of melhor.values()) ids.add(i.id);
     setSel(ids);
@@ -317,7 +324,9 @@ export default function MeusAlertas() {
 
   const ordenar = (l: Item[]) => [...l].sort((a, b) => ordem === "data"
     ? (a.data ?? "9").localeCompare(b.data ?? "9")
-    : (a.preco == null ? 1 : 0) - (b.preco == null ? 1 : 0) || (ordem === "menor" ? (a.preco ?? 0) - (b.preco ?? 0) : (b.preco ?? 0) - (a.preco ?? 0)));
+    : (a.preco == null ? 1 : 0) - (b.preco == null ? 1 : 0) || (ordem === "menor" ? valorOrdem(a) - valorOrdem(b) : valorOrdem(b) - valorOrdem(a)));
+  // Em reais (outras moedas pela PTAX); sem cotação, usa o número original.
+  function valorOrdem(i: Item) { return emReais(i.preco, i.moeda) ?? i.preco ?? 0; }
   const SIT = [
     { k: "alvo", nome: "No alvo ou abaixo", f: (i: Item) => i.noAlvo },
     { k: "preco", nome: "Com preço, acima do alvo", f: (i: Item) => !i.noAlvo && i.preco != null },
@@ -333,28 +342,35 @@ export default function MeusAlertas() {
         ];
     return grupos.filter((g) => g.itens.length).map((g) => ({ ...g, itens: ordenar(g.itens) }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visiveis, modo, ordem]);
+  }, [visiveis, modo, ordem, cambio.taxas]);
 
   // Resumo do que está marcado: soma por moeda; itens sem preço ficam listados à parte.
   const marcados = visiveis.filter((i) => sel.has(i.id));
   const custo = (i: Item) => (i.preco == null ? null : i.porPessoa ? i.preco * (pessoasPassagem[i.id] ?? 1) : i.preco);
+  // Soma em reais: dólar/euro entram convertidos pela PTAX; sem cotação, ficam à parte ("totais" = fora da soma).
   const totais = new Map<string, number>();
   const porTipo = new Map<Tipo, number>();
+  let somaReais = 0;
   for (const i of marcados) {
     const c = custo(i);
     if (c == null) continue;
-    totais.set(i.moeda, (totais.get(i.moeda) ?? 0) + c);
-    if (i.moeda === "BRL") porTipo.set(i.tipo, (porTipo.get(i.tipo) ?? 0) + c);
+    const r = emReais(c, i.moeda);
+    if (r == null) { totais.set(i.moeda, (totais.get(i.moeda) ?? 0) + c); continue; }
+    somaReais += r;
+    porTipo.set(i.tipo, (porTipo.get(i.tipo) ?? 0) + r);
   }
+  const convertidos = marcados.filter((i) => i.preco != null && i.moeda !== "BRL" && emReais(i.preco, i.moeda) != null);
   const semPreco = marcados.filter((i) => i.preco == null);
   const nomesViagens = [...new Set(itens.map((i) => i.viagem).filter(Boolean) as string[])].sort((a, b) => a.localeCompare(b, "pt-BR"));
 
   // PDF com tudo o que está marcado: ficha de cada alerta (dados, cotação, links) + resumo de gasto e dias.
   const [gerandoPdf, setGerandoPdf] = useState(false);
-  const exportar = () => {
+  const exportar = async () => {
     if (!marcados.length) return;
     setGerandoPdf(true);
     try {
+      await garantirCotacao(); // PDF sempre com real e dólar pela PTAX do Banco Central
+      const cotacao = textoCotacao();
       const ordenados = [...marcados].sort((a, b) => (a.inicio ?? "9").localeCompare(b.inicio ?? "9"));
       const fichas = ordenados.map((i) => {
         const c = custo(i);
@@ -367,12 +383,15 @@ export default function MeusAlertas() {
       exportarPdf(fichas, {
         titulo: viagensSel.length === 1 ? viagensSel[0] : "Minha viagem",
         total: dinheiro(totalBRL),
+        cotacao: cotacao ? cotacao.replace("PTAX do Banco Central", "Câmbio: PTAX do Banco Central") : null,
         porCategoria: (["passagem", "hotel", "cruzeiro"] as Tipo[]).filter((t) => porTipo.get(t)).map((t) => [PLURAL[t], dinheiro(porTipo.get(t)!)] as [string, string]),
         periodo: diasViagem != null ? `${fmtData(iniViagem)} a ${fmtData(fimViagem)} · ${diasViagem} dia${diasViagem > 1 ? "s" : ""}${diasViagem > 1 ? ` / ${diasViagem - 1} noite${diasViagem > 2 ? "s" : ""}` : ""}${aproximado ? " (aproximado)" : ""}` : null,
         porDia: diasViagem && totalBRL ? dinheiro(totalBRL / diasViagem) : null,
         avisos: [
           ...(semPreco.length ? [`Sem preço ainda (fora da soma): ${semPreco.map((i) => i.titulo).join(", ")}.`] : []),
-          ...[...totais.entries()].filter(([m]) => m !== "BRL").map(([m, v]) => `Mais ${dinheiro(v, m)} em outra moeda (fora do total em reais).`),
+          cotacao ? `Valores em real e em dólar convertidos pela ${cotacao} (venda).` : "Cotação do Banco Central indisponível agora: valores só na moeda original.",
+          ...(convertidos.length ? [`Preço publicado em outra moeda e convertido: ${convertidos.map((i) => `${i.titulo} (${i.moeda})`).join(", ")}.`] : []),
+          ...[...totais.entries()].map(([m, v]) => `Mais ${dinheiro(v, m)} em outra moeda (sem cotação, fora do total em reais).`),
           ...(aproximado ? ["Período aproximado: há datas flexíveis ou itens sem data."] : []),
           "Passagem: preço por pessoa × pessoas viajando. Hotel: total da estadia. Cruzeiro: estimado (preço por pessoa × passageiros).",
         ],
@@ -445,7 +464,7 @@ export default function MeusAlertas() {
     );
   }
 
-  const totalBRL = totais.get("BRL") ?? 0;
+  const totalBRL = somaReais;
   return (
     <div className="min-h-screen overflow-x-clip bg-background pb-24">
       {header}
@@ -454,9 +473,10 @@ export default function MeusAlertas() {
           <HeroSecao cor="meus" Icone={Bell} titulo="Meus alertas" subtitulo="Planeje a viagem: escolha passagem, hotel e cruzeiro e veja quanto vai gastar e quantos dias ela dura." numeros={[
             { valor: nomesViagens.length, rotulo: nomesViagens.length === 1 ? "viagem" : "viagens" },
             { valor: itens.filter((i) => i.ativo).length, rotulo: "alertas ativos" },
-            { valor: marcados.length ? dinheiro(totalBRL) : "—", rotulo: "total marcado" },
+            { valor: marcados.length ? ver(totalBRL) : "—", rotulo: "total marcado" },
           ]} />
         </div>
+        <BotaoMoeda />
 
         {/* ---------- Planejador: quanto gasta e quanto tempo ---------- */}
         <section className="space-y-3 rounded-2xl border-2 border-emerald-200 bg-gradient-to-br from-emerald-50 to-cyan-50 p-3 shadow-sm" aria-labelledby="planeje">
@@ -485,9 +505,9 @@ export default function MeusAlertas() {
           ) : (
             <>
               <div className="grid grid-cols-3 gap-2 text-center">
-                <div className="rounded-xl bg-white p-2 shadow-sm"><p className="text-lg font-bold text-emerald-700">{dinheiro(totalBRL)}</p><p className="text-[11px] text-muted-foreground">total estimado</p></div>
+                <div className="rounded-xl bg-white p-2 shadow-sm"><p className="text-lg font-bold text-emerald-700">{ver(totalBRL)}</p><p className="text-[11px] text-muted-foreground">total estimado</p></div>
                 <div className="rounded-xl bg-white p-2 shadow-sm"><p className="text-lg font-bold text-violet-700">{diasViagem != null ? `${diasViagem} dia${diasViagem > 1 ? "s" : ""}` : "—"}</p><p className="text-[11px] text-muted-foreground">{diasViagem != null && diasViagem > 1 ? `${diasViagem - 1} noite${diasViagem > 2 ? "s" : ""}` : "duração"}{aproximado && diasViagem != null ? " · aprox." : ""}</p></div>
-                <div className="rounded-xl bg-white p-2 shadow-sm"><p className="text-lg font-bold text-sky-700">{diasViagem && totalBRL ? dinheiro(totalBRL / diasViagem) : "—"}</p><p className="text-[11px] text-muted-foreground">por dia</p></div>
+                <div className="rounded-xl bg-white p-2 shadow-sm"><p className="text-lg font-bold text-sky-700">{diasViagem && totalBRL ? ver(totalBRL / diasViagem) : "—"}</p><p className="text-[11px] text-muted-foreground">por dia</p></div>
               </div>
               {totalBRL > 0 && (
                 <div className="space-y-1">
@@ -499,7 +519,7 @@ export default function MeusAlertas() {
                   <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
                     {(["passagem", "hotel", "cruzeiro"] as Tipo[]).filter((t) => porTipo.get(t)).map((t) => {
                       const T = COR_TIPO[t];
-                      return <span key={t} className="inline-flex items-center gap-1"><span className={`h-2.5 w-2.5 rounded-full ${T.bola}`} />{PLURAL[t]}: <b>{dinheiro(porTipo.get(t)!)}</b> ({Math.round((porTipo.get(t)! / totalBRL) * 100)}%)</span>;
+                      return <span key={t} className="inline-flex items-center gap-1"><span className={`h-2.5 w-2.5 rounded-full ${T.bola}`} />{PLURAL[t]}: <b>{ver(porTipo.get(t)!)}</b> ({Math.round((porTipo.get(t)! / totalBRL) * 100)}%)</span>;
                     })}
                   </div>
                 </div>
@@ -514,12 +534,13 @@ export default function MeusAlertas() {
                       <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-white ${T.bola}`}><T.Icone className="h-3.5 w-3.5" aria-hidden /></span>
                       <span className="w-24 shrink-0 font-medium">{i.inicio ? `${fmtData(i.inicio).slice(0, 5)}${i.fim && i.fim !== i.inicio ? ` → ${fmtData(i.fim).slice(0, 5)}` : ""}` : "sem data"}</span>
                       <span className="min-w-0 flex-1 truncate">{i.titulo}{i.duracao ? ` · ${i.duracao}` : ""}</span>
-                      <span className="shrink-0 font-semibold">{c != null ? dinheiro(c, i.moeda) : "—"}</span>
+                      <span className="shrink-0 font-semibold">{c != null ? ver(c, i.moeda) : "—"}</span>
                     </li>
                   );
                 })}
               </ol>
-              {[...totais.entries()].filter(([m]) => m !== "BRL").map(([m, v]) => <p key={m} className="text-xs text-amber-800">+ {dinheiro(v, m)} em outra moeda (fora do total em reais).</p>)}
+              {[...totais.entries()].map(([m, v]) => <p key={m} className="text-xs text-amber-800">+ {ver(v, m)} em {m} (sem cotação do Banco Central agora, fora do total).</p>)}
+              {!!convertidos.length && <p className="text-[11px] text-muted-foreground">Inclui preço publicado em outra moeda, convertido pela {cambio.texto}.</p>}
               {!!semPreco.length && <p className="text-xs text-amber-800">Ainda sem preço (fora da soma): {semPreco.map((i) => i.titulo).join(", ")}.</p>}
               {aproximado && <p className="text-xs text-emerald-900">Período aproximado: há datas flexíveis ou alerta sem data.</p>}
               <p className="text-[11px] text-muted-foreground">Passagem: preço por pessoa × pessoas · hotel: total da estadia · cruzeiro: estimado por pessoa × passageiros. Preços das últimas verificações; confirme o valor final na loja.</p>
@@ -594,8 +615,8 @@ export default function MeusAlertas() {
           const ids = g.itens.map((i) => i.id);
           const todos = ids.every((id) => sel.has(id));
           const fechado = modo !== "lista" && !!fechados[g.chave];
-          const comPreco = g.itens.filter((i) => i.preco != null && i.moeda === "BRL");
-          const menor = comPreco.length ? Math.min(...comPreco.map((i) => i.preco!)) : null;
+          const comPreco = g.itens.map((i) => emReais(i.preco, i.moeda)).filter((v): v is number => v != null);
+          const menor = comPreco.length ? Math.min(...comPreco) : null;
           const rotuloGrupo = modo === "viagem" ? "viagem" : "grupo";
           return (
             <section key={g.chave} className={`space-y-2 rounded-2xl border p-3 ${modo === "destino" && COR_TIPO[g.chave as Tipo] ? COR_TIPO[g.chave as Tipo].fundo : "bg-card/60"}`}>
@@ -604,7 +625,7 @@ export default function MeusAlertas() {
                   <ChevronDown className={`h-5 w-5 shrink-0 transition-transform ${fechado ? "-rotate-90" : ""}`} aria-hidden />
                   <span className="min-w-0">
                     <span className="block font-semibold">{g.nome} <span className="text-xs font-normal text-muted-foreground">· {g.itens.length} alerta(s)</span></span>
-                    {menor != null && <span className="block text-xs text-muted-foreground">a partir de {dinheiro(menor)}</span>}
+                    {menor != null && <span className="block text-xs text-muted-foreground">a partir de {ver(menor)}</span>}
                   </span>
                 </button>
                 <Button size="sm" variant="outline" onClick={() => alternar(ids, !todos)}>
@@ -642,8 +663,8 @@ export default function MeusAlertas() {
                           <input type="checkbox" aria-label={`Incluir ${i.titulo} no resumo`} className="h-5 w-5 accent-primary" checked={marcado} onChange={(e) => alternar([i.id], e.target.checked)} />
                           {i.preco != null ? (
                             <span className={`rounded-lg px-2 py-1 text-white shadow-sm ${i.noAlvo ? "bg-green-600" : "bg-slate-700"}`}>
-                              <span className="block text-base font-bold leading-tight">{dinheiro(c ?? i.preco, i.moeda)}</span>
-                              <span className="block text-[10px] leading-tight opacity-90">{i.porPessoa ? `${dinheiro(i.preco, i.moeda)}/pessoa` : i.tipo === "hotel" ? "estadia" : "estimado"}</span>
+                              <span className="block text-base font-bold leading-tight">{ver(c ?? i.preco, i.moeda)}</span>
+                              <span className="block text-[10px] leading-tight opacity-90">{i.porPessoa ? `${ver(i.preco, i.moeda)}/pessoa` : i.tipo === "hotel" ? "estadia" : "estimado"}</span>
                             </span>
                           ) : <span className="rounded-lg bg-muted px-2 py-1 text-[11px] text-muted-foreground">sem preço ainda</span>}
                           <button type="button" className="inline-flex items-center gap-1 text-xs font-medium text-blue-700 underline" onClick={() => abrir(i)}>Abrir <ExternalLink className="h-3 w-3" aria-hidden /></button>
@@ -672,7 +693,7 @@ export default function MeusAlertas() {
             <span className="flex min-w-0 items-center gap-2 text-sm font-semibold"><Wallet className="h-5 w-5 shrink-0" aria-hidden />
               <span className="truncate">{marcados.length} {marcados.length === 1 ? "item" : "itens"}{diasViagem != null ? ` · ${diasViagem} dia${diasViagem > 1 ? "s" : ""}` : ""}{aproximado && diasViagem != null ? " (aprox.)" : ""}</span>
             </span>
-            <span className="rounded-lg bg-white/20 px-3 py-1 text-lg font-bold">{dinheiro(totalBRL)}</span>
+            <span className="rounded-lg bg-white/20 px-3 py-1 text-lg font-bold">{ver(totalBRL)}</span>
           </button>
         </div>
       )}
