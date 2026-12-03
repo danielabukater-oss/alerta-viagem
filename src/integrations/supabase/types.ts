@@ -106,6 +106,7 @@ export type Database = {
           last_price: number | null
           last_price_currency: string | null
           monitor_until: string | null
+          notify_channel: string | null
           sailing_id: string | null
           search: NonNullable<Json>
           status: string
@@ -131,6 +132,7 @@ export type Database = {
           last_price?: number | null
           last_price_currency?: string | null
           monitor_until?: string | null
+          notify_channel?: string | null
           sailing_id?: string | null
           search?: NonNullable<Json>
           status?: string
@@ -155,6 +157,7 @@ export type Database = {
           last_price?: number | null
           last_price_currency?: string | null
           monitor_until?: string | null
+          notify_channel?: string | null
           sailing_id?: string | null
           search?: NonNullable<Json>
           status?: string
