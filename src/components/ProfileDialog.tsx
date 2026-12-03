@@ -3,6 +3,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import BotaoMoeda from "@/components/BotaoMoeda";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
@@ -106,6 +107,7 @@ const ProfileDialog = ({ open, onOpenChange }: { open: boolean; onOpenChange: (o
             <p className="text-sm font-medium">Buscador preferido</p>
             <EngineSelect id="pf-engine" />
           </div>
+          <BotaoMoeda />
           <WhatsAppHelp defaultOpen={!(profile?.whatsapp_phone && profile?.callmebot_apikey)} />
           <Button type="button" variant="outline" className="w-full" disabled={testing || !phone.trim() || !apikey.trim()} onClick={sendTest}>{testing ? "Enviando..." : "Enviar mensagem de teste"}</Button>
           <p className="text-xs text-muted-foreground">O teste usa o celular e a chave já salvos no perfil.</p>
