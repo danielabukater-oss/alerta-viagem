@@ -38,20 +38,35 @@ const empty = (email = "", channel = "email") => ({
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const todayStr = () => ymd(new Date());
 
-const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => void; onOpenProfile: () => void }) => {
+/** Alerta salvo → campos do formulário (modo Editar: abre com tudo preenchido). */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const doAlerta = (a: any) => ({
+  ...empty(a.user_email ?? "", a.notify_channel ?? "email"),
+  origin: a.origin, originText: a.origin,
+  destInput: a.destination_type === "region" ? "" : a.destination, destRegion: a.destination_type === "region" ? a.destination : "", destCode: a.destination_type === "region" ? "" : a.destination,
+  searchMode: a.search_mode === "flexible" ? "flexible" : "exact",
+  departureDate: a.search_mode === "flexible" ? "" : a.departure_date ?? "", returnDate: a.search_mode === "flexible" ? "" : a.return_date ?? "",
+  departFrom: a.depart_from ?? "", departTo: a.depart_to ?? "",
+  tripDays: a.trip_days ? String(a.trip_days) : "", tripFlex: String(a.trip_days_flex ?? 1),
+  targetPrice: a.target_price != null ? String(a.target_price).replace(".", ",") : "", targetType: a.target_type === "total" ? "total" : "pessoa", passengers: Math.max(1, Number(a.passengers ?? 1) || 1),
+  frequency: a.frequency ?? "6h", maxStops: a.max_stops ?? "any", checkedBaggage: a.checked_baggage ?? "any", monitorUntil: a.monitor_until ?? "",
+});
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const AlertForm = ({ onRequireLogin, onOpenProfile, editar, onFechar }: { onRequireLogin: () => void; onOpenProfile: () => void; editar?: any; onFechar?: () => void }) => {
   const { toast } = useToast();
   const { engine } = usePreferredEngine();
   const { user } = useAuth();
   const { data: profile } = useProfile();
   const qc = useQueryClient();
-  const [f, setF] = useState(empty());
+  const [f, setF] = useState(() => (editar ? doAlerta(editar) : empty()));
   const [saving, setSaving] = useState(false);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState("");
   const [airlines, setAirlines] = useState<string[]>([]);
   const requestId = useRef(0);
-  const [tripSel, setTripSel] = useState("__none");
+  const [tripSel, setTripSel] = useState(editar?.trip_name ?? "__none");
   const [newTrip, setNewTrip] = useState("");
   const [savedTrip, setSavedTrip] = useState<string | null>(null);
   const { data: trips = [] } = useQuery({
@@ -68,11 +83,11 @@ const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => vo
     const id = user?.id ?? null;
     if (id !== ultimoUsuario.current) {
       ultimoUsuario.current = id;
-      setF((p) => ({ ...p, email: user?.email ?? "" }));
+      if (!editar) setF((p) => ({ ...p, email: user?.email ?? "" }));
     }
   }, [user]);
   useEffect(() => {
-    if (profile?.notify_channel) setF((p) => ({ ...p, notifyChannel: profile.notify_channel }));
+    if (profile?.notify_channel && !editar) setF((p) => ({ ...p, notifyChannel: profile.notify_channel }));
   }, [profile?.notify_channel]);
 
   const set = (field: string, value: string | number) => setF((prev) => ({ ...prev, [field]: value }));
@@ -163,6 +178,23 @@ const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => vo
     if (tripSel === "__new" && (trip.length < 1 || trip.length > 60)) return fail("O nome da viagem deve ter de 1 a 60 caracteres.");
 
     setSaving(true);
+    if (editar) {
+      // Editar: grava tudo por cima do mesmo alerta; volta a ficar ativo e pode avisar de novo.
+      const { error: e2 } = await supabase.from("flight_alerts").update({
+        user_email: f.email.trim(), origin: f.origin, destination: dest, destination_type: isRegion ? "region" : "airport",
+        target_price: price, target_type: f.targetType, passengers: pax, frequency: f.frequency, max_stops: f.maxStops, checked_baggage: f.checkedBaggage,
+        notify_channel: f.notifyChannel, trip_name: trip || null, monitor_until: f.monitorUntil || null,
+        departure_date: null, return_date: null, depart_from: null, depart_to: null, trip_days: null, ...extra,
+        last_notified_at: null, ...(editar.status === "triggered" ? { status: "active" } : {}),
+      } as never).eq("id", editar.id);
+      setSaving(false);
+      if (e2) return toast({ title: "Erro ao salvar", description: "Tente novamente em instantes.", variant: "destructive" });
+      toast({ title: "Alerta atualizado" });
+      qc.invalidateQueries({ queryKey: ["alerts"] });
+      void supabase.functions.invoke("check-flight-prices", { body: { alert_id: editar.id } }).then(() => qc.invalidateQueries({ queryKey: ["alerts"] }));
+      onFechar?.();
+      return;
+    }
     const linha = {
       user_id: user.id, user_email: f.email.trim(), origin: f.origin, destination: dest,
       destination_type: isRegion ? "region" : "airport",
@@ -212,7 +244,7 @@ const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => vo
       <CardHeader className="p-4 sm:p-6">
         <CardTitle className="text-xl sm:text-2xl flex items-center gap-2">
           <Plane className="w-6 h-6 text-primary" aria-hidden />
-          Criar Alerta de Preço
+          {editar ? "Editar alerta" : "Criar Alerta de Preço"}
         </CardTitle>
         <CardDescription>Defina sua rota e preço desejado. Avisaremos quando encontrarmos ofertas!</CardDescription>
       </CardHeader>
@@ -384,7 +416,7 @@ const AlertForm = ({ onRequireLogin, onOpenProfile }: { onRequireLogin: () => vo
             monitorAte={{ valor: f.monitorUntil, setValor: (v) => set("monitorUntil", v), min: todayStr(), dica: "Depois dessa data o alerta é pausado sozinho. Vazio = até a data da viagem." }}
             extras={<div className="space-y-1"><label htmlFor="email" className="text-xs font-medium">E-mail para os avisos</label><Input id="email" type="email" placeholder="seu@email.com" value={f.email} onChange={(e) => set("email", e.target.value)} /></div>}
             onConfigurarWhatsApp={onOpenProfile}
-            botao={{ texto: user ? "Criar alerta de preço" : "Entre para criar seu alerta", salvando: saving, submit: true }}
+            botao={{ texto: editar ? "Salvar alterações" : user ? "Criar alerta de preço" : "Entre para criar seu alerta", salvando: saving, submit: true }}
           />
           {savedTrip && <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border/50 p-3 text-sm" role="status"><span className="flex-1">Alerta salvo na viagem <strong>{savedTrip}</strong>.</span><Button type="button" size="sm" variant="outline" onClick={() => { setTripSel(savedTrip); setSavedTrip(null); document.getElementById("origin")?.focus(); }}>Criar outro alerta nesta viagem</Button></div>}
 

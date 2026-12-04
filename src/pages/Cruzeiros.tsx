@@ -19,7 +19,7 @@ import { converter, moedaExibida, paraBRL, useCambio } from "@/lib/cambio";
 import { GraficoPreco, LinksCompra, resumoSerie } from "@/components/AlertaVisual";
 import FiltrosOfertas, { aplicarFiltros, linhasFiltro, useFiltrosOfertas } from "@/components/FiltrosOfertas";
 import CanalAviso from "@/components/CanalAviso";
-import SalvarAlerta, { SEM_VIAGEM as SEM_VIAGEM_SA, viagemEscolhida } from "@/components/SalvarAlerta";
+import SalvarAlerta, { NOVA_VIAGEM as NOVA_VIAGEM_SA, SEM_VIAGEM as SEM_VIAGEM_SA, viagemEscolhida } from "@/components/SalvarAlerta";
 import AuthDialog from "@/components/AuthDialog";
 import ProfileDialog from "@/components/ProfileDialog";
 import { supabase } from "@/integrations/supabase/client";
@@ -650,6 +650,8 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
 function EditarAlertaCruzeiro({ m, viagens, onFechar, onSalvar }: {
   m: Monitorado; viagens: string[]; onFechar: () => void; onSalvar: (campos: Record<string, unknown>) => Promise<void>;
 }) {
+  // Edita TUDO o que foi salvo no alerta (Daniel): nome, alvo, canal, viagem, monitorar até, passageiros, cabine
+  // e, nos alertas flexíveis (sem saída fixa), os filtros da busca (regiões, período, noites, companhia, navio, portos, roteiro).
   const [nome, setNome] = useState(m.label);
   // Alvo mostrado e salvo na moeda em que a pessoa está vendo os preços (convertido pela PTAX se estava em outra).
   const cambio = useCambio();
@@ -657,54 +659,107 @@ function EditarAlertaCruzeiro({ m, viagens, onFechar, onSalvar }: {
   const moeda = alvoConvertido != null || !m.target_price ? cambio.exibir : m.currency;
   const alvoInicial = m.target_price ? (alvoConvertido != null ? Math.round(alvoConvertido) : Number(m.target_price)) : null;
   const [alvo, setAlvo] = useState(alvoInicial != null ? String(alvoInicial).replace(".", ",") : "");
-  const [base, setBase] = useState(m.target_basis);
+  const [base, setBase] = useState<string>(m.target_basis);
   const [ate, setAte] = useState(m.monitor_until ?? "");
-  const [viagem, setViagem] = useState(m.trip_name ?? "");
+  const [viagemSel, setViagemSel] = useState(m.trip_name ?? SEM_VIAGEM_SA);
+  const [novaViagem, setNovaViagem] = useState("");
   const [canal, setCanal] = useState(m.notify_channel ?? "");
   const [adultos, setAdultos] = useState(m.adults);
   const [cabines, setCabines] = useState(m.cabins);
+  const [tipoCabine, setTipoCabine] = useState<Monitorado["cabin_type"]>(m.cabin_type ?? "qualquer");
   const [idades, setIdades] = useState<number[]>([...m.children_ages]);
+  const flexivel = !m.sailing_id;
+  const [f, setF] = useState<FiltrosBusca>({ ...FILTROS_PADRAO, ...(m.search ?? {}), regioes: [...(m.search?.regioes ?? (m.search?.regiao ? [m.search.regiao] : []))] });
+  const set = <K extends keyof FiltrosBusca>(k: K, v: FiltrosBusca[K]) => setF((x) => ({ ...x, [k]: v }));
+  const alternarRegiao = (r: RegiaoId) => setF((x) => {
+    const atual = (x.regioes ?? []).filter((y) => y !== "mundo");
+    if (r === "mundo") return { ...x, regioes: ["mundo"] };
+    const nova = atual.includes(r) ? atual.filter((y) => y !== r) : [...atual, r];
+    return { ...x, regioes: nova };
+  });
+  const lerNoites = (v: string) => { const n = parseInt(v, 10); return Number.isFinite(n) && n > 0 ? n : null; };
+  const opcoesViagem = m.trip_name && !viagens.includes(m.trip_name) ? [m.trip_name, ...viagens] : viagens;
   const salvar = async () => {
     const valor = alvo.trim() ? lerValor(alvo) : null;
     if (alvo.trim() && valor === null) return void toast.error("Preço-alvo inválido. Ex.: 1.500 ou 1500,00");
     if (!idadesOk(idades)) return void toast.error("Escolha a idade de cada criança.");
     if (ate && ate < hojeSP()) return void toast.error("\"Monitorar até\" já passou. Escolha uma data a partir de hoje.");
+    if (flexivel && f.de && f.ate && f.ate < f.de) return void toast.error("No período, a data final é antes da inicial.");
+    if (flexivel && f.noitesMin && f.noitesMax && f.noitesMax < f.noitesMin) return void toast.error("Noites: o máximo é menor que o mínimo.");
+    if (viagemSel === NOVA_VIAGEM_SA && !novaViagem.trim()) return void toast.error("Digite o nome da nova viagem.");
+    const viagem = viagemEscolhida(viagemSel, novaViagem);
     await onSalvar({
       label: nome.trim() || m.label, target_price: valor, target_basis: base, currency: moeda, monitor_until: ate || null, notify_channel: canal || null,
-      trip_name: viagem.trim().slice(0, 60) || null, adults: adultos, cabins: cabines, children_ages: idades,
+      trip_name: viagem ? (viagens.find((v) => v.toLocaleLowerCase("pt-BR") === viagem.toLocaleLowerCase("pt-BR")) ?? viagem) : null,
+      adults: adultos, cabins: cabines, cabin_type: tipoCabine, children_ages: idades,
+      ...(flexivel ? { search: { ...f, regioes: f.regioes?.length ? f.regioes : ["mundo"], precoMax: null } } : {}),
+      // Mudou o alerta: pode avisar de novo no próximo preço que bater.
+      last_notified_at: null, last_notified_price: null,
       ...(m.status === "atingido" ? { status: "ativo" } : {}),
     });
   };
+  const sel = "h-10 w-full rounded-md border bg-background px-2 text-sm";
   return (
     <Dialog open onOpenChange={(o) => !o && onFechar()}>
-      <DialogContent className="max-h-[92vh] max-w-md overflow-y-auto">
+      <DialogContent className="max-h-[92vh] max-w-lg overflow-y-auto">
         <DialogHeader><DialogTitle className="flex items-center gap-2"><Pencil className="h-5 w-5 text-primary" aria-hidden />Editar alerta</DialogTitle></DialogHeader>
         <form className="space-y-3 text-sm" onSubmit={(e) => { e.preventDefault(); void salvar(); }}>
           <div><Label htmlFor="e-nome">Nome do alerta</Label><Input id="e-nome" value={nome} onChange={(e) => setNome(e.target.value)} /></div>
-          <div className="grid grid-cols-2 gap-2">
-            <div><Label htmlFor="e-alvo">Avisar abaixo de ({SIMBOLO[moeda] ?? moeda})</Label><Input id="e-alvo" inputMode="decimal" placeholder="opcional" value={alvo} onChange={(e) => setAlvo(e.target.value)} /></div>
-            <div><Label htmlFor="e-base">Por</Label>
-              <select id="e-base" className="h-10 w-full rounded-md border bg-background px-2" value={base} onChange={(e) => setBase(e.target.value as Monitorado["target_basis"])}>
-                <option value="pessoa">pessoa (unitário)</option><option value="cabine">cabine</option><option value="total">total (todos)</option>
-              </select></div>
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <div><Label htmlFor="e-ate">Monitorar até</Label><Input id="e-ate" type="date" min={hojeSP()} value={ate} onChange={(e) => setAte(e.target.value)} /></div>
-            <div><Label htmlFor="e-viagem">Viagem</Label><Input id="e-viagem" list="e-viagens" placeholder="Sem viagem" value={viagem} onChange={(e) => setViagem(e.target.value)} />
-              <datalist id="e-viagens">{viagens.map((v) => <option key={v} value={v} />)}</datalist></div>
-          </div>
-          <CanalAviso id="e-canal" valor={canal} onChange={setCanal} />
+
+          {flexivel ? (
+            <div className="space-y-3 rounded-lg border p-3">
+              <p className="text-xs font-semibold">Busca monitorada</p>
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Regiões">
+                {REGIOES.map((r) => {
+                  const on = (f.regioes ?? []).includes(r.id);
+                  return (
+                    <button key={r.id} type="button" aria-pressed={on} onClick={() => alternarRegiao(r.id)}
+                      className={`rounded-full border px-2.5 py-1 text-xs font-medium ${on ? `${COR_REGIAO[r.id]} border-transparent text-white` : "bg-background"}`}>{r.nome}</button>
+                  );
+                })}
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div><Label htmlFor="e-de" className="text-xs">Embarque de</Label><Input id="e-de" type="date" value={f.de} onChange={(e) => set("de", e.target.value)} /></div>
+                <div><Label htmlFor="e-ate2" className="text-xs">até</Label><Input id="e-ate2" type="date" value={f.ate} onChange={(e) => set("ate", e.target.value)} /></div>
+                <div><Label htmlFor="e-nmin" className="text-xs">Noites (mín.)</Label><Input id="e-nmin" inputMode="numeric" placeholder="qualquer" value={f.noitesMin ?? ""} onChange={(e) => set("noitesMin", lerNoites(e.target.value))} /></div>
+                <div><Label htmlFor="e-nmax" className="text-xs">Noites (máx.)</Label><Input id="e-nmax" inputMode="numeric" placeholder="qualquer" value={f.noitesMax ?? ""} onChange={(e) => set("noitesMax", lerNoites(e.target.value))} /></div>
+                <div><Label htmlFor="e-cia" className="text-xs">Companhia</Label><Input id="e-cia" placeholder="Todas" value={f.companhia} onChange={(e) => set("companhia", e.target.value)} /></div>
+                <div><Label htmlFor="e-navio" className="text-xs">Navio</Label><Input id="e-navio" placeholder="Todos" value={f.navio} onChange={(e) => set("navio", e.target.value)} /></div>
+                <div><Label htmlFor="e-porto" className="text-xs">Porto de embarque</Label><Input id="e-porto" placeholder="Qualquer" value={f.porto} onChange={(e) => set("porto", e.target.value)} /></div>
+                <div><Label htmlFor="e-dest" className="text-xs">Passar por / terminar em</Label><Input id="e-dest" placeholder="opcional" value={f.destino} onChange={(e) => set("destino", e.target.value)} /></div>
+                <div><Label htmlFor="e-excl" className="text-xs">Evitar</Label><Input id="e-excl" placeholder="opcional" value={f.excluir} onChange={(e) => set("excluir", e.target.value)} /></div>
+                <div><Label htmlFor="e-rap" className="text-xs">Tipo de roteiro</Label>
+                  <select id="e-rap" className={sel} value={f.rapido} onChange={(e) => set("rapido", e.target.value as FiltrosBusca["rapido"])}>
+                    {FILTROS_RAPIDOS.map((r) => <option key={r.id} value={r.id}>{r.nome}</option>)}
+                  </select></div>
+              </div>
+            </div>
+          ) : (
+            <p className="rounded-md bg-muted/50 p-2 text-xs text-muted-foreground">Alerta de uma saída fixa (navio e data). Para outra data ou navio, crie um alerta novo na busca.</p>
+          )}
+
           <div className="space-y-3 rounded-lg border bg-muted/30 p-3">
             <div className="grid grid-cols-2 gap-3">
               <div><Label htmlFor="e-ad" className="text-xs">Adultos</Label><CampoNumero id="e-ad" min={1} max={12} value={adultos} onChange={setAdultos} /></div>
               <div><Label htmlFor="e-cab" className="text-xs">Cabines</Label><CampoNumero id="e-cab" min={1} max={6} value={cabines} onChange={setCabines} /></div>
+              <div className="col-span-2"><Label htmlFor="e-tipo" className="text-xs">Tipo de cabine</Label>
+                <select id="e-tipo" className={sel} value={tipoCabine} onChange={(e) => setTipoCabine(e.target.value as Monitorado["cabin_type"])}>
+                  <option value="qualquer">Qualquer</option><option value="interna">Interna</option><option value="externa">Externa (janela)</option><option value="varanda">Com varanda</option><option value="suite">Suíte</option>
+                </select></div>
             </div>
             <CriancasIdades id="e-criancas" idades={idades} onChange={setIdades} momento="no dia do embarque" />
           </div>
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" onClick={onFechar}>Cancelar</Button>
-            <Button type="submit">Salvar</Button>
-          </div>
+
+          <SalvarAlerta
+            titulo="Alerta"
+            alvo={{ valor: alvo, setValor: setAlvo, tipo: base, setTipo: setBase, simbolo: SIMBOLO[moeda] ?? moeda,
+              opcoesTipo: [{ id: "pessoa", nome: "Por pessoa (unitário)" }, { id: "cabine", nome: "Por cabine" }, { id: "total", nome: "Total (todos)" }] }}
+            canal={{ valor: canal, setValor: setCanal }}
+            viagem={{ opcoes: opcoesViagem, sel: viagemSel, setSel: setViagemSel, nova: novaViagem, setNova: setNovaViagem }}
+            monitorAte={{ valor: ate, setValor: setAte, min: hojeSP() }}
+            botao={{ texto: "Salvar alterações", submit: true }}
+          />
+          <Button type="button" variant="outline" className="w-full" onClick={onFechar}>Cancelar</Button>
         </form>
       </DialogContent>
     </Dialog>

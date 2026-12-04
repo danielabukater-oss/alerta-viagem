@@ -95,7 +95,7 @@ const Index = () => {
           </div>
         </div>}
 
-        {aba === "alertas" && (user ? <AlertsPanel /> : (
+        {aba === "alertas" && (user ? <AlertsPanel onOpenProfile={() => setProfileOpen(true)} /> : (
           <div className="rounded-xl border p-6 text-center text-sm">Para ver seus alertas, <button type="button" className="text-blue-700 underline" onClick={() => setAuthOpen(true)}>entre na sua conta</button>.</div>
         ))}
         {aba === "ofertas" && (user ? <FlightBestOffers onCriarAlerta={() => irPara("buscar")} /> : (

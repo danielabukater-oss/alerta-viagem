@@ -1,9 +1,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { hojeSP, lerReais, limparReais } from "@/lib/datas";
-import CampoNumero from "@/components/CampoNumero";
-import CanalAviso from "@/components/CanalAviso";
+import { hojeSP } from "@/lib/datas";
+import AlertForm from "@/components/AlertForm";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -98,7 +97,8 @@ export { cheapestOffer, destLabel, departOf };
 
 type DialogState = { mode: "rename"; group: Group } | { mode: "move"; alert: Alert } | null;
 
-const AlertsPanel = () => {
+const AlertsPanel = ({ onOpenProfile }: { onOpenProfile?: () => void } = {}) => {
+  const [editando, setEditando] = useState<Alert | null>(null); // "Editar": formulário completo, como ao criar
   const { user } = useAuth();
   const { toast } = useToast();
   const { engine } = usePreferredEngine();
@@ -111,8 +111,6 @@ const AlertsPanel = () => {
   const [closed, setClosed] = useState<Record<string, boolean>>({});
   const [filter, setFilter] = useState<string>("all");
   const [dialog, setDialog] = useState<DialogState>(null);
-  const [editAlvo, setEditAlvo] = useState<{ a: Alert; valor: string; tipo: string; pax: number; canal: string } | null>(null);
-  const [salvandoAlvo, setSalvandoAlvo] = useState(false);
   const [nameInput, setNameInput] = useState("");
   const [moveSel, setMoveSel] = useState(NONE);
   const [saving, setSaving] = useState(false);
@@ -146,20 +144,6 @@ const AlertsPanel = () => {
   const todosNaTela: Group = { key: "__buscar_todos", name: null, label: "Todos", nextDate: "",
     alerts: [...new Map((shown.length ? shown : viewGroups).flatMap((g) => g.alerts).map((a) => [a.id, a])).values()] };
   const refresh = () => qc.invalidateQueries({ queryKey: ["alerts"] });
-  // Editar o preço-alvo (por pessoa ou total) e o número de passageiros, como em Hotéis.
-  const abrirEditar = (a: Alert) => setEditAlvo({ a, valor: String(a.target_price ?? "").replace(".", ","), tipo: a.target_type === "total" ? "total" : "pessoa", pax: Math.max(1, Number(a.passengers ?? 1) || 1), canal: a.notify_channel ?? "email" });
-  const salvarAlvo = async () => {
-    if (!editAlvo) return;
-    const v = lerReais(editAlvo.valor);
-    if (!v || v < 50) return void toast({ title: "Informe o preço-alvo em reais. Ex.: 1500 ou 1.500", variant: "destructive" });
-    setSalvandoAlvo(true);
-    const { error } = await supabase.from("flight_alerts").update({ target_price: v, target_type: editAlvo.tipo, passengers: editAlvo.pax, notify_channel: editAlvo.canal, last_notified_at: null, ...(editAlvo.a.status === "triggered" ? { status: "active" } : {}) } as never).eq("id", editAlvo.a.id);
-    setSalvandoAlvo(false);
-    if (error) return void toast({ title: "Não foi possível salvar", description: /target_type|passengers|schema/i.test(error.message) ? "O banco ainda está sendo atualizado. Tente de novo em alguns minutos." : "Tente novamente.", variant: "destructive" });
-    toast({ title: "Preço-alvo salvo" });
-    setEditAlvo(null);
-    refresh();
-  };
   const editPeriod = async (a: Alert) => {
     const v = prompt("Monitorar até (AAAA-MM-DD). Depois dessa data o alerta é pausado automaticamente. Vazio = até a data da viagem.", a.monitor_until ?? "");
     if (v === null) return;
@@ -427,7 +411,7 @@ const AlertsPanel = () => {
             <Button size="sm" variant="outline" className="flex-1" onClick={() => openMove(a)}>
               <FolderInput className="w-4 h-4 mr-1 shrink-0" aria-hidden />Mover
             </Button>
-            <Button size="sm" variant="outline" className="flex-1" onClick={() => abrirEditar(a)}><Pencil className="w-4 h-4 mr-1" aria-hidden />Editar</Button>
+            <Button size="sm" variant="outline" className="flex-1" onClick={() => setEditando(a)}><Pencil className="w-4 h-4 mr-1" aria-hidden />Editar</Button>
             <Button size="sm" variant="outline" className="flex-1" onClick={() => editPeriod(a)}>Período</Button>
             <Button size="sm" variant="outline" className="flex-1" onClick={() => toggle(a)}>
               {a.status === "active" ? <><Pause className="w-4 h-4 mr-1" aria-hidden />Pausar</> : <><Play className="w-4 h-4 mr-1" aria-hidden />Reativar</>}
@@ -544,39 +528,10 @@ const AlertsPanel = () => {
         <div className="space-y-5">{(shown.length ? shown : viewGroups).map(renderGroup)}</div>
       )}
 
-      <Dialog open={!!editAlvo} onOpenChange={(o) => !o && setEditAlvo(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Editar preço-alvo</DialogTitle>
-            <DialogDescription>{editAlvo ? `${editAlvo.a.origin} → ${destLabel(editAlvo.a)}` : ""}</DialogDescription>
-          </DialogHeader>
-          {editAlvo && (
-            <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void salvarAlvo(); }}>
-              <div className="space-y-1">
-                <Label htmlFor="ea-valor">Preço-alvo (R$)</Label>
-                <Input id="ea-valor" inputMode="decimal" value={editAlvo.valor} onChange={(e) => setEditAlvo({ ...editAlvo, valor: limparReais(e.target.value) })} />
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <div className="space-y-1">
-                  <Label htmlFor="ea-tipo">Valor do alvo</Label>
-                  <Select value={editAlvo.tipo} onValueChange={(v) => setEditAlvo({ ...editAlvo, tipo: v })}>
-                    <SelectTrigger id="ea-tipo"><SelectValue /></SelectTrigger>
-                    <SelectContent><SelectItem value="pessoa">Por pessoa</SelectItem><SelectItem value="total">Total (todos)</SelectItem></SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-1">
-                  <Label>Passageiros</Label>
-                  <CampoNumero aria-label="Passageiros" min={1} max={9} value={editAlvo.pax} onChange={(n) => setEditAlvo({ ...editAlvo, pax: n })} />
-                </div>
-              </div>
-              {editAlvo.tipo === "total" && <p className="text-xs text-muted-foreground">Avisamos quando o preço por pessoa × {editAlvo.pax} passageiro(s) ficar no alvo ou abaixo.</p>}
-              <CanalAviso id="ea-canal" semPadrao valor={editAlvo.canal} onChange={(v) => setEditAlvo({ ...editAlvo, canal: v })} />
-              <DialogFooter>
-                <Button type="button" variant="outline" onClick={() => setEditAlvo(null)}>Cancelar</Button>
-                <Button type="submit" disabled={salvandoAlvo}>{salvandoAlvo ? "Salvando…" : "Salvar"}</Button>
-              </DialogFooter>
-            </form>
-          )}
+      <Dialog open={!!editando} onOpenChange={(o) => !o && setEditando(null)}>
+        <DialogContent className="max-h-[92vh] max-w-2xl overflow-y-auto p-0">
+          <DialogHeader className="sr-only"><DialogTitle>Editar alerta</DialogTitle><DialogDescription>Altere qualquer informação do alerta.</DialogDescription></DialogHeader>
+          {editando && <AlertForm key={editando.id} editar={editando} onFechar={() => setEditando(null)} onRequireLogin={() => setEditando(null)} onOpenProfile={() => onOpenProfile?.()} />}
         </DialogContent>
       </Dialog>
 
