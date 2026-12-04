@@ -340,7 +340,8 @@ export async function buscar(admin: SupabaseClient, hotel: any, datas: { check_i
       }
       if (hotel.booking_engine === "omnibees" && hotel.booking_engine_id) {
         const pg = await lerHtml(admin, hotel.id, linkMotor("omnibees", hotel.booking_engine_id, null, ref)!, errosOf);
-        const m = pg?.match(/R\$\s?([\d.]+,\d{2})/);
+        // Só valores > 0: "R$ 0,00" é o carrinho vazio do motor, não um preço.
+        const m = [...(pg?.matchAll(/R\$\s?([\d.]+,\d{2})/g) ?? [])].find((x) => Number(x[1].replace(/\./g, "").replace(",", ".")) > 0);
         if (m) promos.push(`Leitura experimental no motor: a partir de R$ ${m[1]} (confira no site)`);
       }
     } catch (e) {
@@ -513,35 +514,51 @@ ${links}
   } catch (e) { console.error("Brevo erro:", e instanceof Error ? e.message : e); return false; }
 }
 
-/** Decide se avisa: alvo atingido, promoção nova ou queda ≥ 10%; no máx. 1 aviso/24h (salvo nova queda ≥ 5%). */
+/**
+ * Decide se avisa. Com preço-alvo: SÓ avisa quando o alvo é atingido (diária ou total, conforme target_type);
+ * queda e promoção entram apenas como informação extra. Sem alvo: queda ≥ 10% ou promoção nova.
+ * No máx. 1 aviso/24h (salvo nova queda ≥ 5%). Preço, datas e links da mensagem vêm da MESMA oferta.
+ */
 export function decidirAviso(a: any, res: { ofertas: Oferta[]; promo: string | null }): Aviso | null {
   const comPreco = res.ofertas.filter((o) => o.price_total !== null);
   const melhorTotal = [...comPreco].sort((x, y) => x.price_total! - y.price_total!)[0] || null;
   const melhorDiaria = [...comPreco].filter((o) => o.price_night !== null).sort((x, y) => x.price_night! - y.price_night!)[0] || null;
   const oferta = a.target_type === "total" ? melhorTotal : melhorDiaria || melhorTotal;
   const valorAlvo = oferta ? (a.target_type === "total" ? oferta.price_total : oferta.price_night) : null;
-  const motivos: string[] = [];
-  if (a.target_price && valorAlvo != null && valorAlvo <= Number(a.target_price)) motivos.push("Preço dentro do seu alvo");
+  const temAlvo = a.target_price != null && Number(a.target_price) > 0;
+  const atingiu = temAlvo && valorAlvo != null && valorAlvo <= Number(a.target_price);
   let queda: number | null = null;
-  if (melhorTotal && a.last_price && melhorTotal.price_total! < Number(a.last_price)) {
-    queda = Math.round((1 - melhorTotal.price_total! / Number(a.last_price)) * 100);
-    if (queda >= 10) motivos.push(`Queda de ${queda}% desde a última verificação`);
+  if (oferta && a.last_price && oferta.price_total! < Number(a.last_price)) {
+    queda = Math.round((1 - oferta.price_total! / Number(a.last_price)) * 100);
   }
   const promoNova = res.promo && res.promo !== a.last_promo_text ? res.promo : null;
-  if (promoNova) motivos.push("Promoção nova no site oficial");
-  if (!motivos.length) return null;
+  const motivos: string[] = [];
+  if (temAlvo) {
+    if (!atingiu) return null; // acima do alvo nunca avisa
+    motivos.push("Preço dentro do seu alvo");
+  } else {
+    if (queda != null && queda >= 10) motivos.push(`Queda de ${queda}% desde a última verificação`);
+    if (promoNova) motivos.push("Promoção nova no site oficial");
+    if (!motivos.length) return null;
+  }
 
   const recente = a.last_notified_at && Date.now() - new Date(a.last_notified_at).getTime() < 24 * 3600e3;
   if (recente) {
-    const novaQueda = melhorTotal && a.last_notified_price && melhorTotal.price_total! <= Number(a.last_notified_price) * 0.95;
+    const novaQueda = oferta && a.last_notified_price && oferta.price_total! <= Number(a.last_notified_price) * 0.95;
     if (!novaQueda) return null;
   }
   const links: { label: string; url: string }[] = [];
-  const oficial = res.ofertas.find((o) => o.tipo === "oficial" && o.url);
-  if (oficial?.url) links.push({ label: "Reservar no site oficial", url: oficial.url });
   if (oferta?.url) links.push({ label: `Ver ${oferta.source}`, url: oferta.url });
-  for (const o of res.ofertas.filter((x) => x.tipo === "busca_externa" && x.url)) if (links.length < 3) links.push({ label: o.source.split(" — ")[0], url: o.url! });
-  return { motivo: motivos.join(" · "), preco: melhorTotal?.price_total ?? null, queda: queda && queda > 0 ? queda : null, oferta: melhorTotal, promo: promoNova, links };
+  // Site oficial e buscas externas só com as MESMAS datas da oferta.
+  const h = a.hotels;
+  const pedido = oferta ? { check_in: oferta.check_in, check_out: oferta.check_out, adults: a.adults, children_ages: a.children_ages || [], rooms: a.rooms } : null;
+  const oficialUrl = pedido && h ? linkMotor(h.booking_engine ?? null, h.booking_engine_id ?? null, h.official_url ?? null, pedido)
+    : res.ofertas.find((o) => o.tipo === "oficial" && o.url)?.url ?? null;
+  if (oficialUrl) links.push({ label: "Reservar no site oficial", url: oficialUrl });
+  const externos = pedido && h ? linksExternos(h.name, h.city ?? null, pedido)
+    : res.ofertas.filter((x) => x.tipo === "busca_externa" && x.url).map((x) => ({ source: x.source.split(" — ")[0], url: x.url! }));
+  for (const l of externos) if (links.length < 3 && l.source !== oferta?.source) links.push({ label: l.source, url: l.url });
+  return { motivo: motivos.join(" · "), preco: oferta?.price_total ?? null, queda: queda && queda > 0 ? queda : null, oferta, promo: promoNova, links };
 }
 
 async function avisar(admin: SupabaseClient, a: any, hotel: any, av: Aviso): Promise<boolean> {
