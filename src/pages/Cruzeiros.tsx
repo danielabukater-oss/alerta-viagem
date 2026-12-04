@@ -124,13 +124,14 @@ function textoNaBase(preco: Preco, base: Monitorado["target_basis"], pax: number
  */
 function PrecoPill({ preco, grande = false, noites, base, pax = 1, cabines = 1 }: { preco: Preco | null; grande?: boolean; noites?: number | null; base?: Monitorado["target_basis"]; pax?: number; cabines?: number }) {
   if (!preco) return <span className="rounded-md bg-slate-100 px-2 py-1 text-xs text-slate-600">Preço não confirmado</span>;
-  const b = base ?? (noites && noites > 0 ? "dia_pessoa" : undefined);
+  // Sem unidade definida: total primeiro (passageiros da busca; Temporada usa cabine dupla = 2), unitário embaixo.
+  const b = base ?? "total";
   const valor = b ? valorNaBase(preco.price, b, pax, cabines, noites) : null;
   if (b && valor != null) return (
     <span className="inline-flex flex-col items-end rounded-md bg-emerald-600 px-2.5 py-1 text-right text-white">
       <span className="text-[10px] leading-tight opacity-90">{rotuloUnidade(b, pax, cabines)}</span>
       <span className={`font-bold leading-tight ${grande ? "text-xl" : "text-base"}`}>{fmtPreco(valor, preco.currency)}</span>
-      <span className="text-[10px] leading-tight opacity-90">{fmtPreco(preco.price, preco.currency)}/pessoa{noites ? ` · ${noites} noites` : ""}{b !== "dia_pessoa" && noites ? ` · ${fmtPreco(preco.price / noites, preco.currency)}/dia` : ""}</span>
+      <span className="text-[10px] leading-tight opacity-90">{[b !== "pessoa" && `${fmtPreco(preco.price, preco.currency)}/pessoa`, noites && `${noites} noites`, b !== "dia_pessoa" && noites && `${fmtPreco(preco.price / noites, preco.currency)}/dia`].filter(Boolean).join(" · ")}</span>
     </span>
   );
   return (
@@ -176,7 +177,7 @@ function CartaoSaida({ s, precos, pax, onAlertar }: { s: Saida; precos: Preco[];
             )}
           </p>
         </div>
-        {s.kind !== "escala" && <PrecoPill preco={h?.atual ?? null} />}
+        {s.kind !== "escala" && <PrecoPill preco={h?.atual ?? null} noites={s.nights} pax={pax.adultos + pax.criancas} />}
       </div>
       <div className="flex flex-wrap gap-1">
         <span className={`rounded px-1.5 text-[11px] ${cor.selo}`}>{ROTULO_TIPO[s.kind]}</span>
@@ -866,7 +867,7 @@ function MelhoresOfertas({ logado, itens, saidas, precos, onBuscar, onEntrar, on
                         <p className="font-semibold leading-tight">{o.saida.ship} <span className="text-xs font-normal text-muted-foreground">· {o.saida.line}</span></p>
                         <p className="mt-0.5 text-xs"><b>{o.saida.embark_port}</b> {fmtData(o.saida.embark_date)} → <b>{o.saida.disembark_port ?? "?"}</b> {fmtData(o.saida.disembark_date)}{o.saida.nights ? ` · ${o.saida.nights} noites` : ""}</p>
                       </div>
-                      <PrecoPill preco={o.preco} grande noites={o.saida.nights} base={o.m.target_basis} pax={o.m.adults + o.m.children_ages.length} cabines={o.m.cabins} />
+                      <PrecoPill preco={o.preco} grande noites={o.saida.nights} base="total" pax={o.m.adults + o.m.children_ages.length} cabines={o.m.cabins} />
                     </div>
                     <p className={`text-xs font-medium ${cor.texto}`}>
                       {cor.rotulo}{cmp && cmp.comparavel ? ` · ${cmp.pct > 0 ? "+" : ""}${cmp.pct.toFixed(0)}% do alvo${cmp.estimado ? " (estimado)" : ""}` : ""}
@@ -922,8 +923,8 @@ function Temporada({ navios, saidas, precos }: { navios: Navio[]; saidas: Saida[
                   <p className="text-xs text-muted-foreground">{n.line}</p>
                   <span className={`mt-1 inline-block rounded px-1.5 text-xs ${sit.c}`}>{sit.t}</span>
                 </div>
-                {melhor ? <PrecoPill preco={melhor.preco} /> : n.price_from && n.price_currency ? (
-                  <PrecoPill preco={{ id: n.id, sailing_id: null, price: n.price_from, currency: n.price_currency, basis: "", source: "", source_url: n.price_source_url, observed_at: n.updated_at }} />
+                {melhor ? <PrecoPill preco={melhor.preco} noites={melhor.saida.nights} pax={2} /> : n.price_from && n.price_currency ? (
+                  <PrecoPill preco={{ id: n.id, sailing_id: null, price: n.price_from, currency: n.price_currency, basis: "", source: "", source_url: n.price_source_url, observed_at: n.updated_at }} pax={2} />
                 ) : null}
               </div>
               <div className="mt-2 grid grid-cols-2 gap-1 text-xs">
@@ -1207,7 +1208,7 @@ export default function Cruzeiros() {
                     {melhor && (
                       <div className="text-right">
                         <p className="text-[11px] text-muted-foreground">Melhor preço</p>
-                        <PrecoPill preco={melhor.preco} grande />
+                        <PrecoPill preco={melhor.preco} grande noites={melhor.saida.nights} pax={pax.adultos + pax.criancas} />
                       </div>
                     )}
                   </div>

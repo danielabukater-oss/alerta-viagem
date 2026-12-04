@@ -87,7 +87,7 @@ export default function HotelBestOffers({ onBuscar }: { onBuscar: () => void }) 
           {g.titulo && (
             <div className="flex items-center justify-between rounded-md bg-sky-50 px-3 py-1.5 text-sm text-sky-950 shadow-sm dark:bg-sky-950 dark:text-sky-50">
               <span className="font-semibold">{g.titulo} <span className="font-normal">· {g.itens.length}</span></span>
-              <span className="text-xs">diária desde <b>{brl(Math.min(...g.itens.map((o) => o.diaria)))}</b></span>
+              <span className="text-xs">total desde <b>{brl(Math.min(...g.itens.map((o) => o.total)))}</b></span>
             </div>
           )}
           <ul className="space-y-2">
@@ -99,10 +99,10 @@ export default function HotelBestOffers({ onBuscar }: { onBuscar: () => void }) 
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <p className="font-semibold">{nomeHotel(o)}</p>
-                      <p className="text-xs">{fmt(o.check_in)} → {fmt(o.check_out)} · {noites(o.check_in, o.check_out)} noite(s) · total {brl(o.total)}</p>
+                      <p className="text-xs">{fmt(o.check_in)} → {fmt(o.check_out)} · {noites(o.check_in, o.check_out)} noite(s)</p>
                       <p className="text-xs text-muted-foreground">{o.fonte}{o.quando ? ` · ${new Date(o.quando).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}` : ""}</p>
                     </div>
-                    <PrecoDestaque valor={brl(o.diaria)} rotulo="diária" situacao={s} />
+                    <PrecoDestaque valor={brl(o.total)} rotulo={`total · ${noites(o.check_in, o.check_out)} noite(s)`} detalhe={`${brl(o.diaria)}/diária`} situacao={s} />
                   </div>
                   <p className={`text-xs font-medium ${COR_SITUACAO[s].texto}`}>{COR_SITUACAO[s].rotulo}{pct != null ? ` · ${pct > 0 ? "+" : ""}${pct}% do alvo (${o.alerta.target_type === "total" ? "total" : "diária"})` : ""}{o.alerta.trip_name ? ` · ${o.alerta.trip_name}` : ""}</p>
                   {o.url && (

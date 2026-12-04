@@ -28,12 +28,14 @@ export const ORDEM_SITUACAO: Situacao[] = ["atingido", "perto", "acima", "sem_al
 export const pctAlvo = (preco: number | null | undefined, alvo: number | null | undefined) =>
   preco != null && alvo ? Math.round(((preco - alvo) / alvo) * 100) : null;
 
-export function PrecoDestaque({ valor, rotulo, situacao }: { valor: string | null; rotulo: string; situacao: Situacao }) {
+/** `detalhe`: linha pequena embaixo (ex.: o unitário quando o destaque é o total). */
+export function PrecoDestaque({ valor, rotulo, situacao, detalhe }: { valor: string | null; rotulo: string; situacao: Situacao; detalhe?: string | null }) {
   if (!valor) return <span className="rounded-md bg-slate-100 px-2 py-1 text-xs text-slate-600">Sem preço ainda</span>;
   return (
     <span className={`inline-flex shrink-0 flex-col rounded-md px-2.5 py-1 text-right text-white ${COR_SITUACAO[situacao].pill}`}>
       <span className="text-[10px] leading-tight opacity-90">{rotulo}</span>
       <span className="text-lg font-bold leading-tight">{valor}</span>
+      {detalhe && <span className="text-[10px] leading-tight opacity-90">{detalhe}</span>}
     </span>
   );
 }

@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { useFlightAlerts, cheapestOffer, destLabel, type FlightAlert } from "@/components/AlertsPanel";
 import { airlineText, offerLinkInput, type FlightOffer } from "@/components/OfferCard";
 import { brl, getPreferredLink } from "@/lib/flightLinks";
-import { atingiuAlvoVoo, rotuloAlvoVoo, valorParaAlvoVoo } from "@/lib/alvo";
+import { atingiuAlvoVoo, rotuloAlvoVoo, valorParaAlvoVoo, passageirosDe } from "@/lib/alvo";
 import { usePreferredEngine } from "@/hooks/usePreferredEngine";
 import { COR_SITUACAO, ChaveAgrupar, PrecoDestaque, encerrado, gravarPreferencia, lerPreferencia, pctAlvo, situacaoPreco, type ModoAgrupar } from "@/components/PriceVisuals";
 import { hojeSP } from "@/lib/datas";
@@ -86,7 +86,7 @@ export default function FlightBestOffers({ onCriarAlerta }: { onCriarAlerta: () 
           {g.titulo && (
             <div className="flex items-center justify-between rounded-md bg-sky-50 px-3 py-1.5 text-sm text-sky-950 shadow-sm dark:bg-sky-950 dark:text-sky-50">
               <span className="font-semibold">{g.titulo} <span className="font-normal">· {g.itens.length}</span></span>
-              <span className="text-xs">desde <b>{brl(Math.min(...g.itens.map((i) => i.oferta.price)))}</b></span>
+              <span className="text-xs">total desde <b>{brl(Math.min(...g.itens.map((i) => i.oferta.price * passageirosDe(i.alerta))))}</b></span>
             </div>
           )}
           <ul className="space-y-2">
@@ -103,7 +103,9 @@ export default function FlightBestOffers({ onCriarAlerta }: { onCriarAlerta: () 
                       <p className="text-xs">Ida {fmt(i.oferta.depart_at)}{i.oferta.return_at ? ` · Volta ${fmt(i.oferta.return_at)}` : " · Só ida"}</p>
                       <p className="text-xs text-muted-foreground">{airlineText(i.oferta.airline_name, i.oferta.airline, i.oferta.flight_number_label).replace(/^Companhia: /, "")}</p>
                     </div>
-                    <PrecoDestaque valor={brl(i.oferta.price)} rotulo={eMelhor ? "melhor do alerta" : "preço"} situacao={s} />
+                    <PrecoDestaque valor={brl(i.oferta.price * passageirosDe(i.alerta))} situacao={s}
+                      rotulo={`${eMelhor ? "melhor · " : ""}total · ${passageirosDe(i.alerta)} pessoa${passageirosDe(i.alerta) > 1 ? "s" : ""}`}
+                      detalhe={`${brl(i.oferta.price)}/pessoa`} />
                   </div>
                   <p className={`text-xs font-medium ${COR_SITUACAO[s].texto}`}>{COR_SITUACAO[s].rotulo}{pct != null ? ` · ${pct > 0 ? "+" : ""}${pct}% do alvo de ${rotuloAlvoVoo(i.alerta, brl)}` : ""}{i.alerta.trip_name ? ` · ${i.alerta.trip_name}` : ""}</p>
                   <a href={link.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground">
