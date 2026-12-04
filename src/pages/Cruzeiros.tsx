@@ -39,6 +39,8 @@ import {
   agruparPorViagem,
   agruparSaidas,
   compararAlvo,
+  valorNaBase,
+  rotuloUnidade,
   OPCOES_BASE_ALVO,
   rotuloBaseAlvo,
   filtrarPorPreco,
@@ -110,14 +112,25 @@ function Segmentado<T extends string>({ opcoes, valor, onChange, rotulo }: { opc
   );
 }
 
-/** Com `noites` (alertas): destaca o valor por dia e por pessoa (preço por pessoa ÷ noites) e mostra o do cruzeiro inteiro embaixo. */
-function PrecoPill({ preco, grande = false, noites }: { preco: Preco | null; grande?: boolean; noites?: number | null }) {
+/** Texto "R$ X unidade" do preço na unidade do alvo (sem noites para por dia: cai para por pessoa). */
+function textoNaBase(preco: Preco, base: Monitorado["target_basis"], pax: number, cabines: number, noites?: number | null) {
+  const v = valorNaBase(preco.price, base, pax, cabines, noites);
+  return v == null ? `${fmtPreco(preco.price, preco.currency)}/pessoa` : `${fmtPreco(v, preco.currency)} ${rotuloUnidade(base, pax, cabines)}`;
+}
+
+/**
+ * Com `base` (alertas): destaca o preço na unidade do alvo (por dia/pessoa, por pessoa, por cabine ou total)
+ * e mostra embaixo o preço por pessoa do cruzeiro inteiro. Sem `base`: "a partir de / pessoa".
+ */
+function PrecoPill({ preco, grande = false, noites, base, pax = 1, cabines = 1 }: { preco: Preco | null; grande?: boolean; noites?: number | null; base?: Monitorado["target_basis"]; pax?: number; cabines?: number }) {
   if (!preco) return <span className="rounded-md bg-slate-100 px-2 py-1 text-xs text-slate-600">Preço não confirmado</span>;
-  if (noites && noites > 0) return (
+  const b = base ?? (noites && noites > 0 ? "dia_pessoa" : undefined);
+  const valor = b ? valorNaBase(preco.price, b, pax, cabines, noites) : null;
+  if (b && valor != null) return (
     <span className="inline-flex flex-col items-end rounded-md bg-emerald-600 px-2.5 py-1 text-right text-white">
-      <span className="text-[10px] leading-tight opacity-90">por dia / pessoa</span>
-      <span className={`font-bold leading-tight ${grande ? "text-xl" : "text-base"}`}>{fmtPreco(preco.price / noites, preco.currency)}</span>
-      <span className="text-[10px] leading-tight opacity-90">{fmtPreco(preco.price, preco.currency)}/pessoa · {noites} noites</span>
+      <span className="text-[10px] leading-tight opacity-90">{rotuloUnidade(b, pax, cabines)}</span>
+      <span className={`font-bold leading-tight ${grande ? "text-xl" : "text-base"}`}>{fmtPreco(valor, preco.currency)}</span>
+      <span className="text-[10px] leading-tight opacity-90">{fmtPreco(preco.price, preco.currency)}/pessoa{noites ? ` · ${noites} noites` : ""}{b !== "dia_pessoa" && noites ? ` · ${fmtPreco(preco.price / noites, preco.currency)}/dia` : ""}</span>
     </span>
   );
   return (
@@ -279,8 +292,9 @@ function avaliarAlertas(itens: Monitorado[], saidas: Saida[], precos: Preco[], h
     const casa = filtrarSaidas(saidas, f, hoje).filter((s) => s.kind !== "escala");
     // Melhor preço na moeda do alerta (para comparar com o alvo); se não houver, o melhor geral.
     const naMoeda = casa.filter((s) => ultimoPreco(precos, s.id)?.currency === m.currency);
-    const melhor = melhorPreco(naMoeda.length ? naMoeda : casa, precos, true);
-    return { m, saida: melhor?.saida ?? null, preco: melhor?.preco ?? null, qtd: casa.length, encerrado, casa: ordenarPorPreco(casa, precos, true) };
+    const porDia = m.target_basis === "dia_pessoa";
+    const melhor = melhorPreco(naMoeda.length ? naMoeda : casa, precos, porDia);
+    return { m, saida: melhor?.saida ?? null, preco: melhor?.preco ?? null, qtd: casa.length, encerrado, casa: ordenarPorPreco(casa, precos, porDia) };
   });
 }
 
@@ -463,7 +477,7 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
               {cmp && cmp.comparavel && !encerrado && m.status !== "pausado" ? ` · ${cmp.pct > 0 ? "+" : ""}${cmp.pct.toFixed(0)}% do alvo${cmp.estimado ? " (estimado)" : ""}` : ""}
             </p>
           </div>
-          <PrecoPill preco={preco} grande noites={saida?.nights} />
+          <PrecoPill preco={preco} grande noites={saida?.nights} base={m.target_basis} pax={m.adults + m.children_ages.length} cabines={m.cabins} />
         </div>
         <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
           <span>Alvo: <b className="text-foreground">{m.target_price ? `${fmtPreco(m.target_price, m.currency)} ${rotuloBaseAlvo(m.target_basis)}` : "—"}</b></span>
@@ -475,19 +489,20 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
           <span className="col-span-2">{preco ? `Fonte: ${preco.source} · preço de ${dataHora(preco.observed_at)}` : "Ainda sem preço confirmado"}{m.last_checked_at ? ` · conferido ${dataHora(m.last_checked_at)}` : ""}</span>
         </div>
         {/* Links de compra e gráfico, como nos alertas de Passagens. */}
-        <LinksCompra principal={preco?.source_url ? { rotulo: `Ver melhor preço · ${preco.source}${saida?.nights ? ` ${fmtPreco(preco.price / saida.nights, preco.currency)}/dia por pessoa` : ` ${fmtPreco(preco.price, preco.currency)}/pessoa`}`, url: preco.source_url } : null}
+        <LinksCompra principal={preco?.source_url ? { rotulo: `Ver melhor preço · ${preco.source} ${textoNaBase(preco, m.target_basis, m.adults + m.children_ages.length, m.cabins, saida?.nights)}`, url: preco.source_url } : null}
           outros={links.map((l) => ({ nome: l.fonte, url: l.url }))} />
         {(() => {
-          // Histórico da saída monitorada, em valor por dia e por pessoa (preço por pessoa ÷ noites).
+          // Histórico da saída monitorada, na mesma unidade do alvo (por dia/pessoa, por pessoa, por cabine ou total).
           const h = saida ? resumoHistorico(precos, saida.id) : null;
-          const n = saida?.nights && saida.nights > 0 ? saida.nights : 1;
-          const moedaSerie = h?.atual.currency ?? m.currency;
-          const serie = (h?.serie ?? []).map((p) => ({ price: p.price / n, t: p.observed_at }));
           const paxN = m.adults + m.children_ages.length;
-          const alvoPessoa = !m.target_price ? null : m.target_basis === "dia_pessoa" ? Number(m.target_price) * n : m.target_basis === "pessoa" ? Number(m.target_price) : m.target_basis === "cabine" ? Number(m.target_price) / Math.max(1, Math.ceil(paxN / m.cabins)) : Number(m.target_price) / Math.max(1, paxN);
-          const alvoSerie = alvoPessoa == null ? null : converter(alvoPessoa, m.currency, moedaSerie);
-          const fmtDia = (v: number) => `${fmtPreco(v, moedaSerie)}/dia por pessoa`;
-          return <GraficoPreco serie={serie} alvo={alvoSerie != null ? alvoSerie / n : null} formatar={fmtDia} rotulo="Histórico do preço por dia e por pessoa" rodape={resumoSerie(serie, (v) => fmtPreco(v, moedaSerie))} />;
+          const moedaSerie = h?.atual.currency ?? m.currency;
+          const serie = (h?.serie ?? []).map((p) => ({ price: valorNaBase(p.price, m.target_basis, paxN, m.cabins, saida?.nights), t: p.observed_at }))
+            .filter((p): p is { price: number; t: string } => p.price != null);
+          const alvoSerie = m.target_price ? converter(Number(m.target_price), m.currency, moedaSerie) : null;
+          const unidade = rotuloUnidade(m.target_basis, paxN, m.cabins);
+          const fmtU = (v: number) => `${fmtPreco(v, moedaSerie)} ${unidade}`;
+          return <GraficoPreco serie={serie} alvo={alvoSerie} formatar={fmtU} rotulo={`Histórico do preço (${unidade})`} rodape={resumoSerie(serie, (v) => fmtPreco(v, moedaSerie))}
+            aviso={serie.length === 1 ? "O robô coleta os preços de cruzeiro todo domingo; a linha aparece a partir da 2ª coleta." : undefined} />;
         })()}
         <div className="flex flex-wrap gap-2 border-t pt-2">
           <Button size="sm" variant="outline" className="flex-1" onClick={() => abrirMover([m.id], m.label, m.trip_name)}><FolderInput className="mr-1 h-4 w-4 shrink-0" aria-hidden />Mover</Button>
@@ -531,7 +546,7 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
                 <FolderOpen className="h-5 w-5 shrink-0 text-primary" aria-hidden /><span className="break-words">{g.titulo}</span>
                 <Badge variant="secondary">{g.itens.length} alerta(s)</Badge>
               </h3>
-              <p className="text-sm text-muted-foreground">{menor ? <>Menor preço: <strong className="text-foreground">{menor.saida?.nights ? `${fmtPreco(menor.preco!.price / menor.saida.nights, menor.preco!.currency)}/dia por pessoa` : `${fmtPreco(menor.preco!.price, menor.preco!.currency)}/pessoa`}</strong> · {menor.m.label}</> : "Ainda sem preço"}</p>
+              <p className="text-sm text-muted-foreground">{menor ? <>Menor preço: <strong className="text-foreground">{textoNaBase(menor.preco!, menor.m.target_basis, menor.m.adults + menor.m.children_ages.length, menor.m.cabins, menor.saida?.nights)}</strong> · {menor.m.label}</> : "Ainda sem preço"}</p>
               <p className="text-xs text-muted-foreground">{[nAtivos && `${nAtivos} ativo(s)`, nPausados && `${nPausados} pausado(s)`].filter(Boolean).join(" · ")}</p>
             </div>
             <ChevronDown className={`mt-1 h-5 w-5 shrink-0 transition-transform ${fechado ? "" : "rotate-180"}`} aria-hidden />
@@ -781,7 +796,7 @@ function ofertasDosAlertas(itens: Monitorado[], saidas: Saida[], precos: Preco[]
     const candidatas = m.sailing_id
       ? [porId.get(m.sailing_id)].filter(Boolean) as Saida[]
       : (() => { const f = { ...FILTROS_PADRAO, ...m.search, precoMax: null } as FiltrosBusca; return filtrarSaidas(saidas, f, hoje); })();
-    const comPreco = ordenarPorPreco(candidatas.filter((s) => s.kind !== "escala" && s.embark_date >= hoje && ultimoPreco(precos, s.id)), precos, true).slice(0, 5);
+    const comPreco = ordenarPorPreco(candidatas.filter((s) => s.kind !== "escala" && s.embark_date >= hoje && ultimoPreco(precos, s.id)), precos, m.target_basis === "dia_pessoa").slice(0, 5);
     for (const s of comPreco) {
       const preco = ultimoPreco(precos, s.id)!;
       out.push({ m, saida: s, preco, sit: situacaoAlerta(preco, m.target_price, m.target_basis, m.currency, m.adults + m.children_ages.length, m.cabins, s.nights) });
@@ -851,7 +866,7 @@ function MelhoresOfertas({ logado, itens, saidas, precos, onBuscar, onEntrar, on
                         <p className="font-semibold leading-tight">{o.saida.ship} <span className="text-xs font-normal text-muted-foreground">· {o.saida.line}</span></p>
                         <p className="mt-0.5 text-xs"><b>{o.saida.embark_port}</b> {fmtData(o.saida.embark_date)} → <b>{o.saida.disembark_port ?? "?"}</b> {fmtData(o.saida.disembark_date)}{o.saida.nights ? ` · ${o.saida.nights} noites` : ""}</p>
                       </div>
-                      <PrecoPill preco={o.preco} grande noites={o.saida.nights} />
+                      <PrecoPill preco={o.preco} grande noites={o.saida.nights} base={o.m.target_basis} pax={o.m.adults + o.m.children_ages.length} cabines={o.m.cabins} />
                     </div>
                     <p className={`text-xs font-medium ${cor.texto}`}>
                       {cor.rotulo}{cmp && cmp.comparavel ? ` · ${cmp.pct > 0 ? "+" : ""}${cmp.pct.toFixed(0)}% do alvo${cmp.estimado ? " (estimado)" : ""}` : ""}

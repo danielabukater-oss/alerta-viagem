@@ -188,3 +188,13 @@ test("alertas escolhem a saída mais barata por dia e por pessoa", async () => {
   assert.equal((ordenarPorPreco([s4, s7], precos)[0] as { id: string }).id, "a");
   assert.equal((ordenarPorPreco([s4, s7], precos, true)[0] as { id: string }).id, "b");
 });
+
+test("valorNaBase converte o preço por pessoa para a unidade do alvo", async () => {
+  const { valorNaBase, rotuloUnidade } = await import("../src/lib/cruzeiros");
+  assert.equal(valorNaBase(3078, "total", 2, 1, 4), 6156);
+  assert.equal(valorNaBase(3078, "dia_pessoa", 2, 1, 4), 769.5);
+  assert.equal(valorNaBase(3078, "dia_pessoa", 2, 1, null), null);
+  assert.equal(valorNaBase(1000, "cabine", 4, 2, 7), 2000);
+  assert.equal(valorNaBase(1000, "pessoa", 4, 2, 7), 1000);
+  assert.equal(rotuloUnidade("total", 2, 1), "total · 2 pessoas");
+});

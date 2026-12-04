@@ -235,6 +235,21 @@ export function rotuloBaseAlvo(base: string): string {
   return base === "dia_pessoa" ? "por dia / pessoa" : base === "pessoa" ? "por pessoa" : base === "cabine" ? "por cabine" : "total (todos)";
 }
 
+/** Preço por pessoa (cruzeiro todo) convertido para a unidade do alvo. Por dia sem noites = null. */
+export function valorNaBase(precoPessoa: number, base: BaseAlvo, pax: number, cabines: number, noites?: number | null): number | null {
+  if (base === "dia_pessoa") return noites && noites > 0 ? precoPessoa / noites : null;
+  if (base === "cabine") return precoPessoa * Math.max(1, Math.ceil(Math.max(1, pax) / Math.max(1, cabines)));
+  if (base === "total") return precoPessoa * Math.max(1, pax);
+  return precoPessoa;
+}
+/** Rótulo curto da unidade, com a quantidade de pessoas quando multiplica. */
+export function rotuloUnidade(base: BaseAlvo, pax: number, cabines: number): string {
+  if (base === "dia_pessoa") return "por dia / pessoa";
+  if (base === "cabine") { const n = Math.max(1, Math.ceil(Math.max(1, pax) / Math.max(1, cabines))); return `por cabine · ${n} pessoa${n > 1 ? "s" : ""}`; }
+  if (base === "total") return `total · ${Math.max(1, pax)} pessoa${pax > 1 ? "s" : ""}`;
+  return "por pessoa";
+}
+
 /**
  * Compara o preço observado com o alvo. O preço das fontes é "a partir de, por pessoa em cabine dupla":
  * por dia/pessoa = preço por pessoa ÷ noites (sem noites, não compara); por cabine/total = estimado multiplicando.

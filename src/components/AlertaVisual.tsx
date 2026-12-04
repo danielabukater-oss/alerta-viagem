@@ -8,12 +8,14 @@ import { Button } from "@/components/ui/button";
 export interface PontoGrafico { price: number; t: string }
 
 /** Gráfico do histórico de preço (mesmo tamanho e estilo do de passagens). */
-export function GraficoPreco({ serie, alvo, formatar, rotulo = "Histórico de preços", rodape }: {
+export function GraficoPreco({ serie, alvo, formatar, rotulo = "Histórico de preços", rodape, aviso }: {
   serie: PontoGrafico[];
   alvo?: number | null;
   formatar: (v: number) => string;
   rotulo?: string;
   rodape?: string | null;
+  /** Texto extra quando só há 1 preço (ex.: quando vem a próxima coleta). */
+  aviso?: string;
 }) {
   return (
     <div className="space-y-1">
@@ -30,7 +32,11 @@ export function GraficoPreco({ serie, alvo, formatar, rotulo = "Histórico de pr
             </LineChart>
           </ResponsiveContainer>
         ) : (
-          <p className="flex h-full items-center justify-center text-xs text-muted-foreground">O gráfico aparece após duas verificações</p>
+          <p className="flex h-full flex-col items-center justify-center px-2 text-center text-xs text-muted-foreground">
+            {serie.length === 1
+              ? <><span>1 preço registrado: <b className="text-foreground">{formatar(serie[0].price)}</b> em {new Date(serie[0].t).toLocaleDateString("pt-BR")}</span><span>{aviso ?? "O gráfico aparece após duas verificações"}</span></>
+              : "O gráfico aparece após duas verificações"}
+          </p>
         )}
       </div>
       {rodape && serie.length > 1 && <p className="px-1 text-[11px] text-muted-foreground">{rodape}</p>}
