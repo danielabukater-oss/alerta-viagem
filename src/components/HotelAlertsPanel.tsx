@@ -430,6 +430,11 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
     const ofertas = [...((a.last_result?.ofertas ?? []) as Oferta[]), ...booking.values()];
     const comPreco = ofertas.filter((o) => o.price_total != null).sort((x, y) => x.price_total! - y.price_total!);
     const diariaMin = menorDiaria(a);
+    // Total da estadia da oferta com a menor diária (mesmas datas); senão diária × noites do alerta, ou o último total.
+    const ofMin = [...comPreco].map((o) => ({ o, d: diariaDe(o.price_total!, o.price_night, o.check_in, o.check_out) }))
+      .filter((x) => x.d != null).sort((x, y) => x.d! - y.d!)[0]?.o;
+    const noitesMin = ofMin?.check_in && ofMin?.check_out ? Math.max(1, Math.round((Date.parse(ofMin.check_out) - Date.parse(ofMin.check_in)) / 864e5)) : noites(a);
+    const totalMin = ofMin?.price_total ?? (diariaMin != null && noites(a) ? diariaMin * noites(a)! : a.last_price != null ? Number(a.last_price) : null);
     const verif = resumoVerificacao(a.last_error, comPreco.length > 0 || a.last_price != null);
     const outras = ofertas.filter((o) => o.price_total == null);
     const melhor = [...comPreco].filter((o) => o.url).sort((x, y) => (diariaDe(x.price_total!, x.price_night, x.check_in, x.check_out) ?? 0) - (diariaDe(y.price_total!, y.price_night, y.check_in, y.check_out) ?? 0))[0];
@@ -463,7 +468,9 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
               <CardDescription className="text-xs sm:text-sm">{datasTxt(a)} · {hospTxt(a)} · {freqLabel[a.frequency]}</CardDescription>
             </div>
             <div className="flex shrink-0 flex-col items-end gap-1">
-              <PrecoDestaque valor={diariaMin != null ? brl(diariaMin) : null} rotulo="menor diária" situacao={sit} />
+              {a.target_type === "total"
+                ? <PrecoDestaque valor={totalMin != null ? brl(totalMin) : null} rotulo={`total${noitesMin ? ` · ${noitesMin} noite(s)` : ""}`} detalhe={diariaMin != null ? `${brl(diariaMin)}/diária` : null} situacao={sit} />
+                : <PrecoDestaque valor={diariaMin != null ? brl(diariaMin) : null} rotulo="menor diária" detalhe={totalMin != null ? `total ${brl(totalMin)}${noitesMin ? ` · ${noitesMin} noite(s)` : ""}` : null} situacao={sit} />}
               <Badge variant={a.status === "active" ? "default" : "secondary"} className={st.cls}>{st.label}</Badge>
             </div>
           </div>
@@ -477,6 +484,7 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs sm:text-sm">
             <div><p className="text-muted-foreground">Alvo</p><p className="font-bold text-accent">{a.target_price ? `${brl(a.target_price)} ${a.target_type === "total" ? "total" : "/noite"}` : "—"}</p></div>
             <div><p className="text-muted-foreground">Menor diária</p><p className="font-bold">{diariaMin != null ? `${brl(diariaMin)}/noite` : "—"}</p></div>
+            <div><p className="text-muted-foreground">Total da estadia</p><p className="font-bold">{totalMin != null ? `${brl(totalMin)}${noitesMin ? ` · ${noitesMin} noite(s)` : ""}` : "—"}</p></div>
             <div><p className="text-muted-foreground">Última verificação</p><p>{a.last_checked_at ? fmtDT(a.last_checked_at) : "Aguardando"}</p></div>
             <div><p className="text-muted-foreground">Próxima verificação</p><p>{a.status === "active" ? fmtDT(a.next_check_at) : "—"}</p></div>
           </div>
