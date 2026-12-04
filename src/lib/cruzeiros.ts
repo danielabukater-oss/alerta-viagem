@@ -223,20 +223,33 @@ export function resumoHistorico(precos: Preco[], sailingId: string) {
   };
 }
 
+/** Unidade do preço-alvo: por dia e por pessoa (padrão), por pessoa (cruzeiro inteiro), por cabine ou total (todos). */
+export type BaseAlvo = "dia_pessoa" | "pessoa" | "cabine" | "total";
+export const OPCOES_BASE_ALVO: { id: BaseAlvo; nome: string }[] = [
+  { id: "dia_pessoa", nome: "Por dia / pessoa" },
+  { id: "pessoa", nome: "Por pessoa (cruzeiro todo)" },
+  { id: "cabine", nome: "Por cabine" },
+  { id: "total", nome: "Total (todos)" },
+];
+export function rotuloBaseAlvo(base: string): string {
+  return base === "dia_pessoa" ? "por dia / pessoa" : base === "pessoa" ? "por pessoa" : base === "cabine" ? "por cabine" : "total (todos)";
+}
+
 /**
  * Compara o preço observado com o alvo. O preço das fontes é "a partir de, por pessoa em cabine dupla":
- * só comparamos com alvo por pessoa; para alvo por cabine/total, estimamos multiplicando e avisamos.
+ * por dia/pessoa = preço por pessoa ÷ noites (sem noites, não compara); por cabine/total = estimado multiplicando.
  */
-export function compararAlvo(preco: Preco | null, alvo: number | null, base: "pessoa" | "cabine" | "total", moedaAlvo: string, pax: number, cabines: number) {
+export function compararAlvo(preco: Preco | null, alvo: number | null, base: BaseAlvo, moedaAlvo: string, pax: number, cabines: number, noites?: number | null) {
   if (!preco || !alvo) return null;
   // Moedas diferentes: converte o preço para a moeda do alvo pela PTAX do Banco Central (sem cotação, não compara).
   const precoNaMoeda = converter(preco.price, preco.currency, moedaAlvo);
   if (precoNaMoeda == null) return { comparavel: false as const, motivo: `preço em ${preco.currency}, alvo em ${moedaAlvo}` };
+  if (base === "dia_pessoa" && !(noites && noites > 0)) return { comparavel: false as const, motivo: "saída sem número de noites" };
   const extra = preco.currency !== moedaAlvo ? { convertido: true as const } : {};
   // Por cabine: pessoas por cabine (arredondado para cima); total: todos os passageiros. Qualquer base pode atingir o alvo.
-  const valor = base === "pessoa" ? precoNaMoeda : base === "cabine" ? precoNaMoeda * Math.max(1, Math.ceil(pax / cabines)) : precoNaMoeda * pax;
+  const valor = base === "dia_pessoa" ? precoNaMoeda / noites! : base === "pessoa" ? precoNaMoeda : base === "cabine" ? precoNaMoeda * Math.max(1, Math.ceil(pax / cabines)) : precoNaMoeda * pax;
   const dif = valor - alvo;
-  return { comparavel: true as const, valor, estimado: base !== "pessoa", atingido: dif <= 0, diferenca: dif, pct: (dif / alvo) * 100, ...extra };
+  return { comparavel: true as const, valor, estimado: base === "cabine" || base === "total", atingido: dif <= 0, diferenca: dif, pct: (dif / alvo) * 100, ...extra };
 }
 
 // ---------------- Links de busca ----------------
@@ -395,7 +408,7 @@ export interface Monitorado {
   cabins: number;
   cabin_type: "qualquer" | "interna" | "externa" | "varanda" | "suite";
   target_price: number | null;
-  target_basis: "pessoa" | "cabine" | "total";
+  target_basis: BaseAlvo;
   currency: string;
   trip_name: string | null;
   /** Canal do aviso deste alerta (nulo = padrão do perfil). */
@@ -448,12 +461,14 @@ export function filtrarPorPreco(saidas: Saida[], precos: Preco[], max: number | 
  * Ordena por menor preço em reais (dólar e euro convertidos pela PTAX); sem cotação, os de outra moeda vêm
  * depois dos em reais; sem preço por último; empate pela data.
  */
-export function ordenarPorPreco(saidas: Saida[], precos: Preco[]): Saida[] {
+/** Ordena do mais barato para o mais caro. `porDia`: compara preço por pessoa ÷ noites (usado nos alertas, que mostram por dia/pessoa). */
+export function ordenarPorPreco(saidas: Saida[], precos: Preco[], porDia = false): Saida[] {
   const chave = (s: Saida): [number, number] => {
     const p = ultimoPreco(precos, s.id);
     if (!p) return [2, 0];
+    const div = porDia && s.nights && s.nights > 0 ? s.nights : 1;
     const brl = paraBRL(p.price, p.currency);
-    return brl != null ? [0, brl] : [1, p.price];
+    return brl != null ? [0, brl / div] : [1, p.price / div];
   };
   return [...saidas].sort((a, b) => {
     const [ga, va] = chave(a), [gb, vb] = chave(b);
@@ -462,8 +477,8 @@ export function ordenarPorPreco(saidas: Saida[], precos: Preco[]): Saida[] {
 }
 
 /** Menor preço entre as saídas (prefere reais). */
-export function melhorPreco(saidas: Saida[], precos: Preco[]): { saida: Saida; preco: Preco } | null {
-  const s = ordenarPorPreco(saidas.filter((x) => ultimoPreco(precos, x.id)), precos)[0];
+export function melhorPreco(saidas: Saida[], precos: Preco[], porDia = false): { saida: Saida; preco: Preco } | null {
+  const s = ordenarPorPreco(saidas.filter((x) => ultimoPreco(precos, x.id)), precos, porDia)[0];
   return s ? { saida: s, preco: ultimoPreco(precos, s.id)! } : null;
 }
 
@@ -508,10 +523,10 @@ export const COR_REGIAO: Record<RegiaoId, string> = {
 
 export type SituacaoAlerta = "atingido" | "perto" | "acima" | "sem_preco" | "sem_alvo" | "nao_comparavel";
 /** Situação do alerta: atingido (≤ alvo), perto (até 10% acima), acima, sem preço, sem alvo, ou moeda diferente. */
-export function situacaoAlerta(preco: Preco | null, alvo: number | null, base: "pessoa" | "cabine" | "total", moeda: string, pax: number, cabines: number): SituacaoAlerta {
+export function situacaoAlerta(preco: Preco | null, alvo: number | null, base: BaseAlvo, moeda: string, pax: number, cabines: number, noites?: number | null): SituacaoAlerta {
   if (!preco) return "sem_preco";
   if (!alvo) return "sem_alvo";
-  const c = compararAlvo(preco, alvo, base, moeda, pax, cabines);
+  const c = compararAlvo(preco, alvo, base, moeda, pax, cabines, noites);
   if (!c || !c.comparavel) return "nao_comparavel";
   // Por pessoa (unitário), por cabine ou total (todos): qualquer um que bater o alvo conta como atingido.
   if (c.diferenca <= 0) return "atingido";

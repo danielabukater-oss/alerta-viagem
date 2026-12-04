@@ -39,6 +39,8 @@ import {
   agruparPorViagem,
   agruparSaidas,
   compararAlvo,
+  OPCOES_BASE_ALVO,
+  rotuloBaseAlvo,
   filtrarPorPreco,
   filtrarSaidas,
   fmtData,
@@ -208,7 +210,7 @@ function DialogoAlerta({ pedido, viagens, pax, precoAtual, alvoSugerido, onFecha
     const v = converter(alvoSugerido.valor, alvoSugerido.moeda, moedaExibida());
     return v != null ? String(Math.round(v)) : "";
   });
-  const [base, setBase] = useState<Monitorado["target_basis"]>("pessoa");
+  const [base, setBase] = useState<Monitorado["target_basis"]>("dia_pessoa");
   const moeda = useCambio().exibir; // alvo na moeda em que a pessoa está vendo os preços
   const [viagemSel, setViagemSel] = useState(SEM_VIAGEM_SA);
   const [novaViagem, setNovaViagem] = useState("");
@@ -237,8 +239,8 @@ function DialogoAlerta({ pedido, viagens, pax, precoAtual, alvoSugerido, onFecha
           <div><Label htmlFor="a-nome">Nome do alerta</Label><Input id="a-nome" value={nome} onChange={(e) => setNome(e.target.value)} /></div>
           <SalvarAlerta
             alvo={{ valor: alvo, setValor: setAlvo, tipo: base, setTipo: (v) => setBase(v as Monitorado["target_basis"]), simbolo: SIMBOLO[moeda],
-              opcoesTipo: [{ id: "pessoa", nome: "Por pessoa" }, { id: "cabine", nome: "Por cabine" }, { id: "total", nome: "Total (todos)" }],
-              dica: `${pax.adultos} adulto(s)${pax.idades.length ? ` + crianças de ${pax.idades.join(", ")} anos` : ""} · ${pax.cabines} cabine(s). As fontes publicam "a partir de, por pessoa em cabine dupla"; por cabine e total multiplicamos pelos passageiros.` }}
+              opcoesTipo: OPCOES_BASE_ALVO,
+              dica: `${pax.adultos} adulto(s)${pax.idades.length ? ` + crianças de ${pax.idades.join(", ")} anos` : ""} · ${pax.cabines} cabine(s). As fontes publicam "a partir de, por pessoa em cabine dupla"; por dia/pessoa dividimos pelas noites; por cabine e total multiplicamos pelos passageiros.` }}
             canal={{ valor: canal, setValor: setCanal }}
             viagem={{ opcoes: viagens, sel: viagemSel, setSel: setViagemSel, nova: novaViagem, setNova: setNovaViagem }}
             monitorAte={{ valor: ate, setValor: setAte, min: hojeSP(), dica: "Depois dessa data o alerta fica como encerrado (não some)." }}
@@ -277,8 +279,8 @@ function avaliarAlertas(itens: Monitorado[], saidas: Saida[], precos: Preco[], h
     const casa = filtrarSaidas(saidas, f, hoje).filter((s) => s.kind !== "escala");
     // Melhor preço na moeda do alerta (para comparar com o alvo); se não houver, o melhor geral.
     const naMoeda = casa.filter((s) => ultimoPreco(precos, s.id)?.currency === m.currency);
-    const melhor = melhorPreco(naMoeda.length ? naMoeda : casa, precos);
-    return { m, saida: melhor?.saida ?? null, preco: melhor?.preco ?? null, qtd: casa.length, encerrado, casa: ordenarPorPreco(casa, precos) };
+    const melhor = melhorPreco(naMoeda.length ? naMoeda : casa, precos, true);
+    return { m, saida: melhor?.saida ?? null, preco: melhor?.preco ?? null, qtd: casa.length, encerrado, casa: ordenarPorPreco(casa, precos, true) };
   });
 }
 
@@ -312,7 +314,7 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
   const viagens = useMemo(() => [...new Set(itens.map((i) => i.trip_name).filter(Boolean) as string[])].sort((a, b) => a.localeCompare(b, "pt-BR")), [itens]);
   const avaliado = useMemo(() => avaliarAlertas(itens, saidas, precos, hoje), [itens, precos, saidas, hoje]);
   const ativos = itens.filter((m) => m.status !== "pausado").length;
-  const sitDe = (a: Avaliado) => (a.encerrado ? "sem_preco" : situacaoAlerta(a.preco, a.m.target_price, a.m.target_basis, a.m.currency, a.m.adults + a.m.children_ages.length, a.m.cabins));
+  const sitDe = (a: Avaliado) => (a.encerrado ? "sem_preco" : situacaoAlerta(a.preco, a.m.target_price, a.m.target_basis, a.m.currency, a.m.adults + a.m.children_ages.length, a.m.cabins, a.saida?.nights));
   const nomeUsado = (n: string, exceto?: string | null) => viagens.some((v) => v.toLocaleLowerCase("pt-BR") === n.toLocaleLowerCase("pt-BR") && v !== exceto);
 
   const atualizar = async (ids: string[], campos: Record<string, unknown>, ok: string) => {
@@ -447,7 +449,7 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
     const { m, saida, preco, qtd, encerrado } = a;
     const sit = sitDe(a);
     const cor = COR_SITUACAO[sit];
-    const cmp = compararAlvo(preco, m.target_price, m.target_basis, m.currency, m.adults + m.children_ages.length, m.cabins);
+    const cmp = compararAlvo(preco, m.target_price, m.target_basis, m.currency, m.adults + m.children_ages.length, m.cabins, saida?.nights);
     const res = resultados[m.id];
     const pax = { adultos: m.adults, criancas: m.children_ages.length };
     const links = m.sailing_id && saida ? linksDaSaida(saida, pax) : linksDeBusca({ ...FILTROS_PADRAO, ...m.search } as FiltrosBusca, pax);
@@ -464,7 +466,7 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
           <PrecoPill preco={preco} grande noites={saida?.nights} />
         </div>
         <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
-          <span>Alvo: <b className="text-foreground">{m.target_price ? `${fmtPreco(m.target_price, m.currency)} / ${m.target_basis}` : "—"}</b></span>
+          <span>Alvo: <b className="text-foreground">{m.target_price ? `${fmtPreco(m.target_price, m.currency)} ${rotuloBaseAlvo(m.target_basis)}` : "—"}</b></span>
           <span>Até: <b className="text-foreground">{m.monitor_until ? fmtData(m.monitor_until) : "sem data"}</b></span>
           {saidaRemovida(m) && <span className="col-span-2 font-medium text-amber-800">Esta saída saiu do calendário (mudou ou foi cancelada). Exclua o alerta ou crie outro.</span>}
           {!m.sailing_id && !saidaRemovida(m) && <span className="col-span-2">{qtd} saída(s) combinam · melhor: {saida ? `${saida.ship}, ${saida.embark_port} ${fmtData(saida.embark_date)}` : "—"}</span>}
@@ -482,7 +484,7 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
           const moedaSerie = h?.atual.currency ?? m.currency;
           const serie = (h?.serie ?? []).map((p) => ({ price: p.price / n, t: p.observed_at }));
           const paxN = m.adults + m.children_ages.length;
-          const alvoPessoa = !m.target_price ? null : m.target_basis === "pessoa" ? Number(m.target_price) : m.target_basis === "cabine" ? Number(m.target_price) / Math.max(1, Math.ceil(paxN / m.cabins)) : Number(m.target_price) / Math.max(1, paxN);
+          const alvoPessoa = !m.target_price ? null : m.target_basis === "dia_pessoa" ? Number(m.target_price) * n : m.target_basis === "pessoa" ? Number(m.target_price) : m.target_basis === "cabine" ? Number(m.target_price) / Math.max(1, Math.ceil(paxN / m.cabins)) : Number(m.target_price) / Math.max(1, paxN);
           const alvoSerie = alvoPessoa == null ? null : converter(alvoPessoa, m.currency, moedaSerie);
           const fmtDia = (v: number) => `${fmtPreco(v, moedaSerie)}/dia por pessoa`;
           return <GraficoPreco serie={serie} alvo={alvoSerie != null ? alvoSerie / n : null} formatar={fmtDia} rotulo="Histórico do preço por dia e por pessoa" rodape={resumoSerie(serie, (v) => fmtPreco(v, moedaSerie))} />;
@@ -753,7 +755,7 @@ function EditarAlertaCruzeiro({ m, viagens, onFechar, onSalvar }: {
           <SalvarAlerta
             titulo="Alerta"
             alvo={{ valor: alvo, setValor: setAlvo, tipo: base, setTipo: setBase, simbolo: SIMBOLO[moeda] ?? moeda,
-              opcoesTipo: [{ id: "pessoa", nome: "Por pessoa (unitário)" }, { id: "cabine", nome: "Por cabine" }, { id: "total", nome: "Total (todos)" }] }}
+              opcoesTipo: OPCOES_BASE_ALVO }}
             canal={{ valor: canal, setValor: setCanal }}
             viagem={{ opcoes: opcoesViagem, sel: viagemSel, setSel: setViagemSel, nova: novaViagem, setNova: setNovaViagem }}
             monitorAte={{ valor: ate, setValor: setAte, min: hojeSP() }}
@@ -779,10 +781,10 @@ function ofertasDosAlertas(itens: Monitorado[], saidas: Saida[], precos: Preco[]
     const candidatas = m.sailing_id
       ? [porId.get(m.sailing_id)].filter(Boolean) as Saida[]
       : (() => { const f = { ...FILTROS_PADRAO, ...m.search, precoMax: null } as FiltrosBusca; return filtrarSaidas(saidas, f, hoje); })();
-    const comPreco = ordenarPorPreco(candidatas.filter((s) => s.kind !== "escala" && s.embark_date >= hoje && ultimoPreco(precos, s.id)), precos).slice(0, 5);
+    const comPreco = ordenarPorPreco(candidatas.filter((s) => s.kind !== "escala" && s.embark_date >= hoje && ultimoPreco(precos, s.id)), precos, true).slice(0, 5);
     for (const s of comPreco) {
       const preco = ultimoPreco(precos, s.id)!;
-      out.push({ m, saida: s, preco, sit: situacaoAlerta(preco, m.target_price, m.target_basis, m.currency, m.adults + m.children_ages.length, m.cabins) });
+      out.push({ m, saida: s, preco, sit: situacaoAlerta(preco, m.target_price, m.target_basis, m.currency, m.adults + m.children_ages.length, m.cabins, s.nights) });
     }
   }
   return out.sort((a, b) => ordemReais(a.preco) - ordemReais(b.preco));
@@ -840,7 +842,7 @@ function MelhoresOfertas({ logado, itens, saidas, precos, onBuscar, onEntrar, on
             <ul className="space-y-2">
               {g.itens.map((o) => {
                 const k = `${o.m.id}-${o.saida.id}`;
-                const cmp = compararAlvo(o.preco, o.m.target_price, o.m.target_basis, o.m.currency, o.m.adults + o.m.children_ages.length, o.m.cabins);
+                const cmp = compararAlvo(o.preco, o.m.target_price, o.m.target_basis, o.m.currency, o.m.adults + o.m.children_ages.length, o.m.cabins, o.saida.nights);
                 const cor = COR_SITUACAO[o.sit];
                 return (
                   <li key={k} className={`space-y-2 rounded-lg border-2 p-3 text-sm ${cor.cartao}`}>
@@ -1060,7 +1062,7 @@ export default function Cruzeiros() {
   const qtdAlertas = meus.data?.length ?? 0;
   const ofertasCruzeiro = useMemo(() => ofertasDosAlertas(meus.data ?? [], saidas, precos, hoje), [meus.data, saidas, precos, hoje]);
   const atingidosCruzeiro = useMemo(() => avaliarAlertas(meus.data ?? [], saidas, precos, hoje).filter((a) => !a.encerrado && a.m.status !== "pausado"
-    && situacaoAlerta(a.preco, a.m.target_price, a.m.target_basis, a.m.currency, a.m.adults + a.m.children_ages.length, a.m.cabins) === "atingido").length, [meus.data, saidas, precos, hoje]);
+    && situacaoAlerta(a.preco, a.m.target_price, a.m.target_basis, a.m.currency, a.m.adults + a.m.children_ages.length, a.m.cabins, a.saida?.nights) === "atingido").length, [meus.data, saidas, precos, hoje]);
   const erro = navios.error || saidasQ.error || precosQ.error;
 
   return (

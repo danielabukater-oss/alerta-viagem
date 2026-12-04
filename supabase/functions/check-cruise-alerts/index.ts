@@ -81,7 +81,9 @@ async function avaliar(admin: SupabaseClient, a: any, sailingId: string | null):
   if (porPessoa == null) { await gravar(admin, a.id, upd); return { status: "nao_comparavel" }; }
   // Alvo por pessoa (unitário), por cabine (pessoas por cabine) ou total (todos os passageiros), como em Hotéis.
   const pax = Math.max(1, Number(a.adults || 0) + (a.children_ages?.length ?? 0));
-  const precoNaMoeda = a.target_basis === "total" ? porPessoa * pax : a.target_basis === "cabine" ? porPessoa * Math.max(1, Math.ceil(pax / Math.max(1, Number(a.cabins) || 1))) : porPessoa;
+  // Por dia/pessoa: preço por pessoa ÷ noites da saída (sem noites, não dá para comparar).
+  if (a.target_basis === "dia_pessoa" && !(Number(s.nights) > 0)) { await gravar(admin, a.id, upd); return { status: "nao_comparavel" }; }
+  const precoNaMoeda = a.target_basis === "dia_pessoa" ? porPessoa / Number(s.nights) : a.target_basis === "total" ? porPessoa * pax : a.target_basis === "cabine" ? porPessoa * Math.max(1, Math.ceil(pax / Math.max(1, Number(a.cabins) || 1))) : porPessoa;
   if (precoNaMoeda > Number(a.target_price)) { await gravar(admin, a.id, upd); return { status: "acima", preco: precoNaMoeda, moeda: a.currency }; }
   // Atingido: avisa (no máx. 1 vez por preço) e marca "atingido".
   // Já avisado por este preço (ou menor) e a pessoa reativou: não repete o aviso nem pausa de novo.
@@ -96,9 +98,9 @@ async function avisar(admin: SupabaseClient, a: any, s: any, p: any, precoNaMoed
   const { data: prof } = await admin.from("profiles").select("*").eq("user_id", a.user_id).maybeSingle();
   const ch = a.notify_channel ?? prof?.notify_channel ?? "email"; // canal do alerta, senão o do perfil
   const titulo = `Cruzeiro: ${s.ship} · ${s.embark_port} ${fmtD(s.embark_date)}`;
-  const base = a.target_basis === "total" ? "no total (todos)" : a.target_basis === "cabine" ? "por cabine" : "por pessoa";
-  const porDia = s.nights && a.target_basis === "pessoa" ? ` (${fmt(precoNaMoeda / s.nights, a.currency)} por dia por pessoa, ${s.nights} noites)` : "";
-  const preco = `${fmt(precoNaMoeda, a.currency)} ${base}${porDia}${p.currency !== a.currency || a.target_basis !== "pessoa" ? ` · na fonte ${fmt(Number(p.price), p.currency)} por pessoa` : ""}`;
+  const base = a.target_basis === "dia_pessoa" ? "por dia por pessoa" : a.target_basis === "total" ? "no total (todos)" : a.target_basis === "cabine" ? "por cabine" : "por pessoa";
+  const porDia = s.nights && a.target_basis === "pessoa" ? ` (${fmt(precoNaMoeda / s.nights, a.currency)} por dia por pessoa, ${s.nights} noites)` : a.target_basis === "dia_pessoa" ? ` (${s.nights} noites)` : "";
+  const preco = `${fmt(precoNaMoeda, a.currency)} ${base}${porDia}${p.currency !== a.currency || a.target_basis !== "pessoa" ? ` · na fonte ${fmt(Number(p.price), p.currency)} por pessoa (cruzeiro todo)` : ""}`;
   const alvo = `${fmt(Number(a.target_price), a.currency)} ${base}`;
   const link = p.source_url || s.official_url || s.source_url || `${SITE}/cruzeiros`;
   let enviado = false;

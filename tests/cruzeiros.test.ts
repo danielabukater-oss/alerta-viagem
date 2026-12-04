@@ -167,3 +167,24 @@ test("preço: filtra por máximo na moeda, ordena (R$ antes de US$) e acha o mel
   assert.equal(situacaoAlerta(null, 500, "pessoa", "BRL", 2, 1), "sem_preco");
   assert.equal(situacaoAlerta(ps[1], 500, "pessoa", "BRL", 2, 1), "nao_comparavel");
 });
+
+test("alvo por dia e por pessoa divide o preço por pessoa pelas noites", () => {
+  const p = { id: "x", sailing_id: "s", price: 2800, currency: "BRL", basis: "a partir de, por pessoa em cabine dupla", source: "t", source_url: null, observed_at: "2026-12-01T00:00:00Z" };
+  const c = compararAlvo(p, 400, "dia_pessoa", "BRL", 2, 1, 7)!;
+  assert.equal(c.comparavel, true);
+  if (c.comparavel) { assert.equal(c.valor, 400); assert.equal(c.atingido, true); assert.equal(c.estimado, false); }
+  const acima = compararAlvo(p, 350, "dia_pessoa", "BRL", 2, 1, 7)!;
+  if (acima.comparavel) assert.equal(acima.atingido, false);
+  assert.equal(compararAlvo(p, 400, "dia_pessoa", "BRL", 2, 1, null)!.comparavel, false);
+});
+
+test("alertas escolhem a saída mais barata por dia e por pessoa", async () => {
+  const { ordenarPorPreco } = await import("../src/lib/cruzeiros");
+  const base = { line: "MSC", embark_port: "Santos", disembark_port: "Santos", kind: "temporada" } as never;
+  const s4 = { ...(base as object), id: "a", ship: "Divina", embark_date: "2027-02-01", nights: 4 } as never;
+  const s7 = { ...(base as object), id: "b", ship: "Musica", embark_date: "2027-01-24", nights: 7 } as never;
+  const pr = (id: string, price: number) => ({ id: "p" + id, sailing_id: id, price, currency: "BRL", basis: "", source: "t", source_url: null, observed_at: "2026-12-01T00:00:00Z" });
+  const precos = [pr("a", 549), pr("b", 894)];
+  assert.equal((ordenarPorPreco([s4, s7], precos)[0] as { id: string }).id, "a");
+  assert.equal((ordenarPorPreco([s4, s7], precos, true)[0] as { id: string }).id, "b");
+});

@@ -69,7 +69,7 @@ create table if not exists public.cruise_alerts (
   cabins int not null default 1 check (cabins between 1 and 6),
   cabin_type text not null default 'qualquer' check (cabin_type in ('qualquer','interna','externa','varanda','suite')),
   target_price numeric check (target_price is null or target_price > 0),
-  target_basis text not null default 'pessoa' check (target_basis in ('pessoa','cabine','total')),
+  target_basis text not null default 'dia_pessoa' check (target_basis in ('dia_pessoa','pessoa','cabine','total')),
   currency text not null default 'BRL',
   trip_name text,
   status text not null default 'ativo' check (status in ('ativo','pausado','atingido')),

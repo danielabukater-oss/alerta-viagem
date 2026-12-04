@@ -24,7 +24,7 @@ import { obsDoAlerta, useHotelAlerts } from "@/components/HotelAlertsPanel";
 import { ChaveAgrupar, encerrado, lerPreferencia, gravarPreferencia, type ModoAgrupar } from "@/components/PriceVisuals";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
-import { FILTROS_PADRAO, linksDaSaida, linksDeBusca, type Monitorado, type Saida } from "@/lib/cruzeiros";
+import { FILTROS_PADRAO, linksDaSaida, linksDeBusca, rotuloBaseAlvo, type Monitorado, type Saida } from "@/lib/cruzeiros";
 import { linksComparacao } from "@/lib/hotelBuscaLocal";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -258,7 +258,7 @@ export default function MeusAlertas() {
           ["Fonte do preço", pc?.source ?? "—"],
           ["Cotado em", dataHora(pc?.observed_at ?? m.last_checked_at)],
         ] as [string, string][]) : ([["Preço", "ainda sem preço confirmado"]] as [string, string][])),
-        ["Preço-alvo", m.target_price ? `${dinheiro(Number(m.target_price), m.currency)} por ${m.target_basis}` : "—"],
+        ["Preço-alvo", m.target_price ? `${dinheiro(Number(m.target_price), m.currency)} ${rotuloBaseAlvo(m.target_basis)}` : "—"],
       ];
       const linksCruzeiro = [
         ...(pc?.source_url ? [{ nome: `Preço (${pc.source})`, url: pc.source_url }] : []),
