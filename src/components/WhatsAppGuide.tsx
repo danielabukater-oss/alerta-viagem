@@ -3,29 +3,51 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 
-export const CMB_NUMBER = "+34 644 71 81 99";
-export const CMB_MSG = "I allow callmebot to send me messages";
-export const CMB_WA = "https://wa.me/34644718199?text=I%20allow%20callmebot%20to%20send%20me%20messages";
+import { CMB_MSG, linkWhatsApp, useNumerosRobo } from "@/lib/callmebot";
 
-export const WhatsAppActions = () => {
+export { CMB_MSG };
+
+const useCopiar = () => {
   const { toast } = useToast();
-  const copy = async (v: string, label: string) => {
+  return async (v: string, label: string) => {
     try { await navigator.clipboard.writeText(v); toast({ title: `${label} copiado` }); }
     catch { toast({ title: "Não foi possível copiar", description: v }); }
   };
+};
+
+/** Números do robô (até 3), atualizados toda semana a partir das páginas da CallMeBot. */
+export const NumerosRobo = () => {
+  const copy = useCopiar();
+  const { numeros, atualizado_em } = useNumerosRobo();
+  const data = atualizado_em ? new Date(atualizado_em).toLocaleDateString("pt-BR") : null;
+  return (
+    <span className="block space-y-2 mt-2">
+      {numeros.map((n, i) => (
+        <span key={n.numero} className="flex flex-wrap items-center gap-2">
+          <span className="text-xs text-muted-foreground w-14 shrink-0">{numeros.length > 1 ? `${i + 1}ª opção` : "Número"}</span>
+          <strong className="text-foreground whitespace-nowrap">{n.numero}</strong>
+          <Button type="button" size="sm" variant="outline" className="h-7 px-2" onClick={() => copy(n.numero, "Número")}><Copy className="w-3.5 h-3.5 mr-1" aria-hidden />Copiar</Button>
+          <Button type="button" size="sm" variant={i === 0 ? "default" : "outline"} className="h-7 px-2" asChild><a href={linkWhatsApp(n.numero)} target="_blank" rel="noopener noreferrer"><MessageCircle className="w-3.5 h-3.5 mr-1" aria-hidden />Abrir no WhatsApp</a></Button>
+        </span>
+      ))}
+      {data && <span className="block text-xs text-muted-foreground">Lista conferida nas páginas da CallMeBot em {data} (atualizada toda semana).</span>}
+    </span>
+  );
+};
+
+export const WhatsAppActions = () => {
+  const copy = useCopiar();
   return (
     <div className="flex flex-wrap gap-2">
-      <Button type="button" size="sm" variant="outline" onClick={() => copy(CMB_NUMBER, "Número")}><Copy className="w-4 h-4 mr-1" aria-hidden />Copiar número</Button>
       <Button type="button" size="sm" variant="outline" onClick={() => copy(CMB_MSG, "Mensagem")}><Copy className="w-4 h-4 mr-1" aria-hidden />Copiar mensagem</Button>
-      <Button type="button" size="sm" asChild><a href={CMB_WA} target="_blank" rel="noopener noreferrer"><MessageCircle className="w-4 h-4 mr-1" aria-hidden />Abrir no WhatsApp</a></Button>
     </div>
   );
 };
 
 export const WHATSAPP_STEPS: React.ReactNode[] = [
-  <>Salve nos contatos do celular o número do robô CallMeBot: <strong className="text-foreground whitespace-nowrap">{CMB_NUMBER}</strong>.</>,
-  <>No WhatsApp, envie para esse contato exatamente: <code className="text-foreground break-words">{CMB_MSG}</code></>,
-  <>Em até 2 minutos o robô responde com a sua chave (apikey, só números). Se não responder em 2 minutos, aguarde 24h e envie de novo (limite do CallMeBot).</>,
+  <>Salve nos contatos do celular o número do robô CallMeBot. Comece pela 1ª opção; se o robô disser que está cheio ou não responder em 2 minutos, use a próxima: <NumerosRobo /></>,
+  <>No WhatsApp, envie para esse contato exatamente: <code className="text-foreground break-words">{CMB_MSG}</code> (o botão "Abrir no WhatsApp" já preenche a mensagem).</>,
+  <>Em até 2 minutos o robô responde com a sua chave (apikey, só números). Se nenhum número responder, aguarde 24h e envie de novo (limite do CallMeBot). A chave continua valendo mesmo se a CallMeBot trocar o número do robô.</>,
   <>No site, entre em <strong className="text-foreground">Meu perfil</strong>, informe o celular com DDD e cole a chave em <strong className="text-foreground">Chave CallMeBot</strong>; em <strong className="text-foreground">Canal padrão</strong> escolha WhatsApp ou Ambos e salve.</>,
   <>Toque em <strong className="text-foreground">Enviar mensagem de teste</strong> para confirmar que chega.</>,
   <>Ao criar cada alerta, em <strong className="text-foreground">Receber alerta por</strong> escolha WhatsApp ou Ambos.</>,
@@ -49,6 +71,7 @@ const WhatsAppGuide = ({ onConfigure }: { onConfigure: () => void }) => (
     <Collapsible className="mt-5 rounded-lg bg-muted/50 p-4 text-sm">
       <h4 className="font-semibold"><CollapsibleTrigger className="group flex w-full items-center justify-between gap-2 text-left rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Problemas comuns<ChevronDown className="w-4 h-4 shrink-0 transition-transform group-data-[state=open]:rotate-180" aria-hidden /></CollapsibleTrigger></h4>
       <CollapsibleContent className="pt-2"><ul className="list-disc pl-5 space-y-1 text-muted-foreground">
+        <li>Robô "cheio" ou sem resposta: tente a próxima opção de número da lista acima.</li>
         <li>Número sem DDD ou sem código do país.</li>
         <li>Chave copiada com espaço antes ou depois.</li>
         <li>Mensagem de ativação diferente do texto exato.</li>
