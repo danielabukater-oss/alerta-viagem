@@ -1,7 +1,11 @@
--- Números do robô CallMeBot (WhatsApp) atualizados pelo PRÓPRIO SITE, de hora em hora.
--- pg_cron (minuto 5) chama callmebot_buscar(): pede as páginas oficiais da CallMeBot via pg_net.
--- pg_cron (minuto 8) chama callmebot_processar(): lê as respostas e atualiza
--- app_settings.callmebot_numeros, que o passo a passo do WhatsApp mostra (src/lib/callmebot.ts).
+-- Números do robô CallMeBot (WhatsApp) atualizados pelo PRÓPRIO SITE, de 5 em 5 minutos,
+-- gastando o mínimo de espaço no banco (pedido do Daniel):
+-- um único pg_cron "callmebot" (*/5) chama callmebot_rodar(), que
+--   1) callmebot_processar(): lê a resposta pedida 5 min antes, APAGA-A de net._http_response e atualiza
+--      app_settings.callmebot_numeros, que o passo a passo do WhatsApp mostra (src/lib/callmebot.ts);
+--   2) callmebot_buscar(): pede UMA página oficial da CallMeBot via pg_net (~250 KB, apagada na rodada seguinte);
+--   3) limpa o histórico desse job em cron.job_run_details (senão cresce ~100 KB/dia para sempre).
+-- Espaço que fica: só a linha app_settings.callmebot_numeros (~2 KB).
 -- Regra da CallMeBot: quando o robô está cheio, a página mostra "+34*********" e
 -- "The bot is currently full"; quando há vaga, mostra o número. Só entra número lido
 -- em "bot phone number <número>" (nunca exemplos como +34 123 123 123).
@@ -24,15 +28,13 @@ $$;
 create or replace function public.callmebot_buscar() returns void
 language plpgsql security definer set search_path = public, extensions as $$
 begin
-  delete from public.callmebot_pedidos where criado_em < now() - interval '1 day';
+  -- pedidos sem resposta há mais de 1 hora: descarta (e a resposta, se chegou atrasada)
+  begin delete from net._http_response where id in (select id from public.callmebot_pedidos where criado_em < now() - interval '1 hour');
+  exception when others then null; end;
+  delete from public.callmebot_pedidos where criado_em < now() - interval '1 hour';
   insert into public.callmebot_pedidos (id, url)
-  select net.http_get(u, timeout_milliseconds := 20000), u
-  from unnest(array[
-    'https://www.callmebot.com/blog/free-api-whatsapp-messages/',
-    'https://www.callmebot.com/?ae_global_templates=setup-whatsapp',
-    'https://www.callmebot.com/mov/',
-    'https://cdn.callmebot.com/mov/'
-  ]) u;
+  values (net.http_get('https://www.callmebot.com/blog/free-api-whatsapp-messages/', timeout_milliseconds := 20000),
+          'https://www.callmebot.com/blog/free-api-whatsapp-messages/');
 end $$;
 
 create or replace function public.callmebot_processar() returns jsonb
@@ -53,6 +55,7 @@ begin
     order by p.id
   loop
     delete from public.callmebot_pedidos where id = r.id;
+    begin delete from net._http_response where id = r.id; exception when others then null; end;
     if r.status_code is distinct from 200 or r.content is null then continue; end if;
     lidas := lidas + 1;
     cheia := r.content ilike '%currently full%';
@@ -110,9 +113,20 @@ begin
   return jsonb_build_object('lidas', lidas, 'mudou', mudou, 'numeros', lista);
 end $$;
 
+create or replace function public.callmebot_rodar() returns void
+language plpgsql security definer set search_path = public, extensions as $$
+begin
+  perform public.callmebot_processar();
+  perform public.callmebot_buscar();
+  begin
+    delete from cron.job_run_details
+    where jobid in (select jobid from cron.job where jobname like 'callmebot%') and start_time < now() - interval '1 hour';
+  exception when others then null; end;
+end $$;
+
 revoke all on function public.callmebot_buscar() from public, anon, authenticated;
 revoke all on function public.callmebot_processar() from public, anon, authenticated;
+revoke all on function public.callmebot_rodar() from public, anon, authenticated;
 
-select cron.unschedule(jobname) from cron.job where jobname in ('callmebot-buscar', 'callmebot-processar');
-select cron.schedule('callmebot-buscar', '5 * * * *', 'select public.callmebot_buscar()');
-select cron.schedule('callmebot-processar', '8 * * * *', 'select public.callmebot_processar()');
+select cron.unschedule(jobname) from cron.job where jobname in ('callmebot', 'callmebot-buscar', 'callmebot-processar');
+select cron.schedule('callmebot', '*/5 * * * *', 'select public.callmebot_rodar()');

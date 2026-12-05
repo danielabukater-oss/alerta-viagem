@@ -22,7 +22,7 @@ export const NumerosRobo = () => {
   const data = atualizado_em ? new Date(atualizado_em).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : null;
   if (todosCheios) return (
     <span className="block mt-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-foreground">
-      No momento o robô da CallMeBot está <strong>cheio</strong> (a própria CallMeBot avisa que libera vagas em alguns dias). O site confere de hora em hora e o número novo aparece aqui assim que houver vaga.
+      No momento o robô da CallMeBot está <strong>cheio</strong> (a própria CallMeBot avisa que libera vagas em alguns dias). O site confere de 5 em 5 minutos e o número novo aparece aqui assim que houver vaga.
       Enquanto isso, escolha <strong>E-mail</strong> em "Avisar por". Quem já tem a chave continua recebendo normalmente.
       {data && <span className="block text-xs text-muted-foreground mt-1">Última conferência: {data}.</span>}
     </span>
@@ -37,7 +37,7 @@ export const NumerosRobo = () => {
           <Button type="button" size="sm" variant={i === 0 ? "default" : "outline"} className="h-7 px-2" asChild><a href={linkWhatsApp(n.numero)} target="_blank" rel="noopener noreferrer"><MessageCircle className="w-3.5 h-3.5 mr-1" aria-hidden />Abrir no WhatsApp</a></Button>
         </span>
       ))}
-      {data && <span className="block text-xs text-muted-foreground">Lista conferida nas páginas da CallMeBot em {data} (conferida de hora em hora).</span>}
+      {data && <span className="block text-xs text-muted-foreground">Lista conferida nas páginas da CallMeBot em {data} (conferida de 5 em 5 minutos).</span>}
     </span>
   );
 };
