@@ -18,8 +18,15 @@ const useCopiar = () => {
 /** Números do robô (até 3), atualizados toda semana a partir das páginas da CallMeBot. */
 export const NumerosRobo = () => {
   const copy = useCopiar();
-  const { numeros, atualizado_em } = useNumerosRobo();
-  const data = atualizado_em ? new Date(atualizado_em).toLocaleDateString("pt-BR") : null;
+  const { numeros, atualizado_em, todosCheios } = useNumerosRobo();
+  const data = atualizado_em ? new Date(atualizado_em).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : null;
+  if (todosCheios) return (
+    <span className="block mt-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-foreground">
+      No momento o robô da CallMeBot está <strong>cheio</strong> (a própria CallMeBot avisa que libera vagas em alguns dias). O site confere a cada 6 horas e o número novo aparece aqui assim que houver vaga.
+      Enquanto isso, escolha <strong>E-mail</strong> em "Avisar por". Quem já tem a chave continua recebendo normalmente.
+      {data && <span className="block text-xs text-muted-foreground mt-1">Última conferência: {data}.</span>}
+    </span>
+  );
   return (
     <span className="block space-y-2 mt-2">
       {numeros.map((n, i) => (
@@ -30,7 +37,7 @@ export const NumerosRobo = () => {
           <Button type="button" size="sm" variant={i === 0 ? "default" : "outline"} className="h-7 px-2" asChild><a href={linkWhatsApp(n.numero)} target="_blank" rel="noopener noreferrer"><MessageCircle className="w-3.5 h-3.5 mr-1" aria-hidden />Abrir no WhatsApp</a></Button>
         </span>
       ))}
-      {data && <span className="block text-xs text-muted-foreground">Lista conferida nas páginas da CallMeBot em {data} (atualizada toda semana).</span>}
+      {data && <span className="block text-xs text-muted-foreground">Lista conferida nas páginas da CallMeBot em {data} (conferida a cada 6 horas).</span>}
     </span>
   );
 };

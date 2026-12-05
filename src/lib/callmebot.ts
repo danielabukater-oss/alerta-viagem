@@ -38,8 +38,11 @@ export function useNumerosRobo() {
       const { data } = await supabase.from("app_settings").select("value, updated_at").eq("key", "callmebot_numeros").maybeSingle();
       const lista = limparLista(data?.value);
       const atualizado = (data?.value as ListaRobos | undefined)?.atualizado_em ?? data?.updated_at;
-      return { numeros: lista.length ? lista : NUMEROS_PADRAO, atualizado_em: lista.length ? atualizado : undefined };
+      // Lista no banco, mas todos os números conhecidos estão cheios: não mostra número lotado.
+      const todosCheios = !!data && lista.length === 0 && Array.isArray((data.value as ListaRobos | undefined)?.numeros);
+      if (todosCheios) return { numeros: [] as NumeroRobo[], atualizado_em: atualizado, todosCheios };
+      return { numeros: lista.length ? lista : NUMEROS_PADRAO, atualizado_em: lista.length ? atualizado : undefined, todosCheios: false };
     },
   });
-  return { numeros: q.data?.numeros ?? NUMEROS_PADRAO, atualizado_em: q.data?.atualizado_em, carregando: q.isLoading };
+  return { numeros: q.data?.numeros ?? NUMEROS_PADRAO, atualizado_em: q.data?.atualizado_em, todosCheios: !!q.data?.todosCheios, carregando: q.isLoading };
 }
