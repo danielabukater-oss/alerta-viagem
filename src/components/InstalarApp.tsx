@@ -1,7 +1,8 @@
-// Botão "Instalar app" no cabeçalho: no Android abre a instalação do Chrome; no iPhone mostra o passo a passo
-// do Safari (Compartilhar → Adicionar à Tela de Início). Some quando o site já está aberto como app.
+// "Instalar app": no Android abre a instalação do Chrome; no iPhone mostra o passo a passo do Safari
+// (Compartilhar → Adicionar à Tela de Início). variante "botao" = ícone do cabeçalho (some se já for o app);
+// variante "link" = linha no cadastro de celular/CallMeBot do "Meu perfil" (avisa quando já está no app).
 import { useState } from "react";
-import { Download, Share, SquarePlus, MoreVertical } from "lucide-react";
+import { CheckCircle2, Copy, Download, MessageCircle, Share, SquarePlus, MoreVertical, Smartphone } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -14,10 +15,20 @@ const Passo = ({ n, children }: { n: number; children: React.ReactNode }) => (
   </li>
 );
 
-const InstalarApp = () => {
+const ENDERECO = "https://alerta-viagem.lovable.app";
+
+const InstalarApp = ({ variante = "botao" }: { variante?: "botao" | "link" }) => {
   const { instalado, podeInstalarDireto, aparelho, foraDoSafari, instalar } = useInstalarApp();
   const [aberto, setAberto] = useState(false);
-  if (instalado) return null;
+  if (instalado) {
+    return variante === "link"
+      ? <p className="flex items-center gap-1 text-xs text-green-700"><CheckCircle2 className="h-4 w-4" aria-hidden />Você já está usando o app Alerta Viagem.</p>
+      : null;
+  }
+  const copiar = async () => {
+    try { await navigator.clipboard.writeText(ENDERECO); toast.success("Link copiado."); }
+    catch { toast.info(ENDERECO); }
+  };
 
   const clicar = async () => {
     if (podeInstalarDireto) {
@@ -30,9 +41,15 @@ const InstalarApp = () => {
 
   return (
     <>
-      <Button variant="outline" size="sm" onClick={() => void clicar()} aria-label="Instalar app no celular">
-        <Download className="w-4 h-4 sm:mr-1" aria-hidden /><span className="hidden sm:inline">Instalar app</span>
-      </Button>
+      {variante === "link" ? (
+        <button type="button" onClick={() => void clicar()} className="flex items-center gap-1 text-xs font-medium text-blue-700 underline">
+          <Smartphone className="h-4 w-4" aria-hidden />Baixar e instalar o app no celular
+        </button>
+      ) : (
+        <Button variant="outline" size="sm" onClick={() => void clicar()} aria-label="Instalar app no celular">
+          <Download className="w-4 h-4 sm:mr-1" aria-hidden /><span className="hidden sm:inline">Instalar app</span>
+        </Button>
+      )}
       <Dialog open={aberto} onOpenChange={setAberto}>
         <DialogContent className="sm:max-w-md max-h-[90vh] overflow-y-auto">
           <DialogHeader>
@@ -68,6 +85,18 @@ const InstalarApp = () => {
                 <Passo n={3}>Toque em <b>Instalar app</b> (ou <b>Adicionar à tela inicial</b>).</Passo>
                 <Passo n={4}>Confirme em <b>Instalar</b>. O ícone <b>Alerta Viagem</b> aparece junto com os outros apps.</Passo>
               </ol>
+            </section>
+          )}
+
+          {aparelho === "outro" && (
+            <section className="space-y-2 rounded-md border p-2">
+              <p className="text-sm">Está no computador? Mande o link para o seu celular:</p>
+              <div className="flex flex-wrap gap-2">
+                <Button asChild size="sm" variant="outline">
+                  <a href={`https://wa.me/?text=${encodeURIComponent(`Instale o app Alerta de Viagem: ${ENDERECO}`)}`} target="_blank" rel="noreferrer"><MessageCircle className="mr-1 h-4 w-4" aria-hidden />Enviar pelo WhatsApp</a>
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => void copiar()}><Copy className="mr-1 h-4 w-4" aria-hidden />Copiar link</Button>
+              </div>
             </section>
           )}
 

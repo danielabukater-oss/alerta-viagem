@@ -1,6 +1,7 @@
 import { useRef, useEffect, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { RelatarProblema } from "@/components/AppRemoto";
+import InstalarApp from "@/components/InstalarApp";
 import { BUILD_ATUAL } from "@/lib/versao";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -94,6 +95,7 @@ const ProfileDialog = ({ open, onOpenChange }: { open: boolean; onOpenChange: (o
             <Label htmlFor="pf-key">Chave CallMeBot</Label>
             <Input id="pf-key" placeholder="Ex: 123456" value={apikey} onChange={(e) => setApikey(e.target.value.trim())} />
           </div>
+          <InstalarApp variante="link" />
           <div className="space-y-2">
             <Label htmlFor="pf-channel">Canal padrão</Label>
             <Select value={channel} onValueChange={setChannel}>
