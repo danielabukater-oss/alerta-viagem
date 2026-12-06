@@ -4,7 +4,6 @@ import { useToast } from "@/hooks/use-toast";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 
 import { CMB_MSG, linkWhatsApp, useNumerosRobo } from "@/lib/callmebot";
-import InstalarApp from "@/components/InstalarApp";
 
 export { CMB_MSG };
 
@@ -88,7 +87,6 @@ const WhatsAppGuide = ({ onConfigure }: { onConfigure: () => void }) => (
       </ul></CollapsibleContent>
     </Collapsible>
     <Button className="mt-5 w-full sm:w-auto" onClick={onConfigure}><MessageCircle className="w-4 h-4 mr-1" aria-hidden />Configurar meu WhatsApp</Button>
-    <div className="mt-3"><InstalarApp variante="link" /></div>
     </CollapsibleContent>
   </section></Collapsible>
 );
