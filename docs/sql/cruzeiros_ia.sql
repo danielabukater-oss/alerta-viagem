@@ -1,7 +1,7 @@
 -- IA dos cruzeiros (função atualizar-cruzeiros). Idempotente.
 -- 1) Limites pequenos e contador do mês (a função zera o contador quando o mês vira).
 insert into public.app_settings (key, value, updated_at)
-values ('ia_cruzeiros', '{"mes":"","gemini":0,"lovable":0,"limite_gemini":20,"limite_lovable":4,"max_paginas":5,"modelo_gemini":"gemini-2.5-flash","modelo_lovable":"google/gemini-2.5-flash","ultima":null,"resumo":null}'::jsonb, now())
+values ('ia_cruzeiros', '{"mes":"","gemini":0,"lovable":0,"limite_gemini":20,"limite_lovable":4,"max_paginas":3,"modelo_gemini":"gemini-flash-lite-latest","modelo_lovable":"google/gemini-2.5-flash","ultima":null,"resumo":null}'::jsonb, now())
 on conflict (key) do nothing;
 
 -- Para mudar um limite (ex.: Gemini 10 por mês):
