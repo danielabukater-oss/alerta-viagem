@@ -77,11 +77,11 @@ export default function HotelBestOffers({ onBuscar }: { onBuscar: () => void }) 
     <section className="space-y-3" aria-labelledby="melhores-ofertas-hotel">
       <div className="space-y-2 rounded-xl border bg-card/60 p-3">
         <h2 id="melhores-ofertas-hotel" className="text-xl font-bold">Melhores ofertas dos seus alertas</h2>
-        <p className="text-xs text-muted-foreground">Da menor diária para a maior. Fontes: site oficial, OTAs (Xotelo) e Booking.com (robô diário, últimos 3 dias). Confirme o valor final no link.</p>
+        <p className="text-xs text-muted-foreground">Da menor diária para a maior. Fontes: site oficial e lojas via TripAdvisor/Xotelo (Booking, Agoda, Trip.com…). Confirme o valor final no link.</p>
         <ChaveAgrupar modo={modo} onChange={setModo} rotuloDestino="Cidade" />
         <FiltrosOfertas linhas={linhas} {...filtros} />
       </div>
-      {!itens.length && <p className="rounded-md border border-dashed p-4 text-center text-sm text-muted-foreground">{filtros.ativos ? "Nenhuma oferta com esses filtros." : "Ainda sem ofertas com preço — o robô da Booking roda todo dia às 07:37."}</p>}
+      {!itens.length && <p className="rounded-md border border-dashed p-4 text-center text-sm text-muted-foreground">{filtros.ativos ? "Nenhuma oferta com esses filtros." : "Ainda sem ofertas com preço. Para ter preço automático, cole no hotel o link dele no TripAdvisor."}</p>}
       {grupos.map((g) => (
         <div key={g.chave} className="space-y-2">
           {g.titulo && (

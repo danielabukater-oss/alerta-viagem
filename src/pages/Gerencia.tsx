@@ -61,6 +61,7 @@ interface Monitor {
   cruzeiros: {
     ultimo_preco: string | null; precos_7d: number; precos_total: number; saidas_futuras: number; saidas_atualizadas: string | null;
     navios: number; navios_atualizados: string | null; alertas_ativos: number; alertas_sem_preco: number; alertas_conferidos_7d: number;
+    ia?: { gemini: number; lovable: number; limite_gemini: number; limite_lovable: number; ultima: string | null; resumo: string | null } | null;
   };
   por_usuario: Record<string, { hotel_ativos: number; cruzeiro_total: number; cruzeiro_ativos: number; hoteis_salvos: number }>;
 }
@@ -77,6 +78,9 @@ const NOME_ROTINA: Record<string, { nome: string; site: string; quando: string }
   "check-flight-prices-hourly": { nome: "Preços de passagens", site: "Passagens", quando: "a cada hora (minuto 0)" },
   "check-hotel-prices-hourly": { nome: "Preços de hotéis (Xotelo + site oficial)", site: "Hotéis", quando: "a cada hora (minuto 15)" },
   "pausar-alertas-encerrados": { nome: "Pausar alertas com período encerrado", site: "Passagens", quando: "todo dia às 03:07" },
+  "check-cruise-alerts-daily": { nome: "Comparar alvos e avisar", site: "Cruzeiros", quando: "todo dia às 08:41" },
+  "atualizar-cruzeiros-semanal": { nome: "Preços com IA (Gemini → Lovable → só o site)", site: "Cruzeiros", quando: "segunda às 06:47" },
+  "callmebot": { nome: "Números do robô do WhatsApp", site: "Todos", quando: "a cada 5 minutos" },
 };
 
 const dataHora = (s: string | null | undefined) =>
@@ -150,6 +154,7 @@ const Gerencia = () => {
   const [ocupado, setOcupado] = useState<string | null>(null);
 
   const recarregar = () => qc.invalidateQueries({ queryKey: ["admin"] });
+  const [rodandoIa, setRodandoIa] = useState(false);
 
   const executar = async (chave: string, acao: () => Promise<unknown>, ok: string): Promise<boolean> => {
     setOcupado(chave);
@@ -241,7 +246,6 @@ const Gerencia = () => {
   const errosHotelReais = (m?.hoteis.com_erro ?? []).map((h) => ({ ...h, partes: (h.erro ?? "").split("; ").filter((p) => p && !ehSemTarifa(p)) })).filter((h) => h.partes.length || h.status === "error" || h.falhas > 0);
   const avisosHotel = (m?.hoteis.com_erro ?? []).filter((h) => (h.erro ?? "").split("; ").some(ehSemTarifa));
   const saudeHoteis = m ? pior(saudeObrigatoria(rHotel, 90), m.hoteis.atrasados || errosHotelReais.length || m.hoteis.sem_tripadvisor.length ? "atencao" : "ok") : "sem_dados";
-  const saudeBooking: Saude = !m ? "sem_dados" : !m.hoteis.booking_ultima ? "sem_dados" : minutos(m.hoteis.booking_ultima) > 30 * 60 ? "atencao" : "ok";
   const saudeCruzeiros: Saude = !m ? "sem_dados" : !m.cruzeiros.ultimo_preco ? "sem_dados" : minutos(m.cruzeiros.ultimo_preco) > 14 * 1440 ? "erro" : minutos(m.cruzeiros.ultimo_preco) > 8 * 1440 ? "atencao" : "ok";
   const httpReais = (m?.http.erros ?? []).filter((e) => !ehTimeout(e.erro));
   const httpTimeouts = (m?.http.erros ?? []).filter((e) => ehTimeout(e.erro));
@@ -298,14 +302,8 @@ const Gerencia = () => {
                 ["Leituras de site oficial hoje", m.hoteis.leituras_site_hoje],
                 ["Avisos enviados (7 dias)", m.hoteis.avisos_7d],
               ]} />
-            <CartaoSaude titulo="Hotéis — robô da Booking (diário)" Icone={BedDouble} saude={saudeBooking}
-              motivo={saudeBooking === "atencao" ? "O robô diário não grava preço da Booking há mais de 30h (pode ser falta de quarto à venda nas datas)." : saudeBooking === "sem_dados" ? "Nenhum preço da Booking gravado ainda para os alertas atuais." : undefined}
-              linhas={[
-                ["Último preço gravado", `${haQuanto(m.hoteis.booking_ultima)} (${dataHora(m.hoteis.booking_ultima)})`],
-                ...m.hoteis.booking_status.map((b) => [`Hotéis: ${b.status.replace("_", " ")}`, b.n] as [string, number]),
-              ]} />
-            <CartaoSaude titulo="Cruzeiros — robô semanal (domingo)" Icone={Ship} saude={saudeCruzeiros}
-              motivo={saudeCruzeiros === "atencao" ? "Sem preço novo há mais de 8 dias: confira se o robô de domingo rodou." : saudeCruzeiros === "erro" ? "Sem preço novo há mais de 14 dias." : undefined}
+            <CartaoSaude titulo="Cruzeiros — preços (semanal)" Icone={Ship} saude={saudeCruzeiros}
+              motivo={saudeCruzeiros === "atencao" ? "Sem preço novo há mais de 8 dias: veja a última rodada da IA dos cruzeiros (abaixo)." : saudeCruzeiros === "erro" ? "Sem preço novo há mais de 14 dias." : undefined}
               linhas={[
                 ["Último preço gravado", `${haQuanto(m.cruzeiros.ultimo_preco)} (${dataHora(m.cruzeiros.ultimo_preco)})`],
                 ["Preços novos (7 dias)", m.cruzeiros.precos_7d],
@@ -329,8 +327,16 @@ const Gerencia = () => {
                   );
                 })}
                 <li className="rounded-lg border-2 border-slate-300 p-2 text-xs">
-                  <p className="font-semibold">Robôs do Claude (tarefas agendadas) <span className="font-normal opacity-80">· Booking diário · Cruzeiros aos domingos</span></p>
-                  <p>Eles rodam fora do servidor; aqui aparecem pelo último preço que gravaram (cartões acima).</p>
+                  <p className="font-semibold">IA dos cruzeiros <span className="font-normal opacity-80">· Gemini grátis → IA do Lovable → só o site</span></p>
+                  <p>Uso do mês: {m.cruzeiros.ia ? `Gemini ${m.cruzeiros.ia.gemini}/${m.cruzeiros.ia.limite_gemini} · Lovable ${m.cruzeiros.ia.lovable}/${m.cruzeiros.ia.limite_lovable}${m.cruzeiros.ia.ultima ? ` · última rodada ${dataHora(m.cruzeiros.ia.ultima)}: ${m.cruzeiros.ia.resumo ?? ""}` : ""}` : "ainda não rodou"}. O robô de hotéis da Booking foi desligado (06/12/2026): os hotéis usam o link que a pessoa cola.</p>
+                  <Button size="sm" variant="outline" className="mt-1 h-7" disabled={rodandoIa} onClick={async () => {
+                    setRodandoIa(true);
+                    const { data, error } = await supabase.functions.invoke("atualizar-cruzeiros", { body: { forcar: true } });
+                    setRodandoIa(false);
+                    if (error || data?.error) return toast.error(data?.error ?? "Não foi possível rodar agora (a função já foi publicada?).");
+                    toast.success(`Cruzeiros: ${data?.resumo ?? "pronto"}`);
+                    recarregar();
+                  }}>{rodandoIa ? "Atualizando…" : "Atualizar preços de cruzeiros agora"}</Button>
                 </li>
               </ul>
             </section>

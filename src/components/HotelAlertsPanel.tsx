@@ -75,7 +75,7 @@ function resumoVerificacao(erro: string | null, temPreco: boolean): { tipo: "err
   const resto = partes.filter((p) => !/sem tarifas|site oficial não cadastrado|limite de 4 leituras|less than 1 months|1 month/i.test(p));
   if (resto.length) return { tipo: "erro", texto: `Não foi possível consultar: ${resto.join("; ")}` };
   if (longa) return { tipo: "aviso", texto: "Estadias de mais de 30 noites não têm preço automático. Divida em alertas de até 30 noites." };
-  if (semTarifa && !temPreco) return { tipo: "aviso", texto: `Ainda sem preço nas ${semTarifa} combinação(ões) de datas testadas (pode faltar quarto à venda ou a loja ainda não abriu as datas). O robô da Booking confere todo dia.` };
+  if (semTarifa && !temPreco) return { tipo: "aviso", texto: `Ainda sem preço nas ${semTarifa} combinação(ões) de datas testadas (pode faltar quarto à venda ou a loja ainda não abriu as datas). O site tenta de novo na próxima verificação.` };
   return null;
 }
 

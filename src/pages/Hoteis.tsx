@@ -202,7 +202,7 @@ function AdicionarPorLink({ link, onSalvar }: { link: HotelDoLink; onSalvar: (h:
       <p className="text-[11px] text-muted-foreground">
         {link.curto ? (
           <>Esse tipo de link não mostra qual é o hotel. Escreva o nome e a cidade abaixo, ou <a className="text-blue-700 underline" href={link.curto} target="_blank" rel="noreferrer">abra o link</a> e cole aqui o endereço completo da página (booking.com/hotel/…).</>
-        ) : link.tripadvisor_key ? "Com o link do TripAdvisor o site já consegue trazer preços de várias lojas (Booking, Agoda, Trip.com…). Confira o nome e a cidade:" : "Com o link da Booking o robô diário traz o preço da Booking deste hotel. Confira o nome e a cidade:"}
+        ) : link.tripadvisor_key ? "Com o link do TripAdvisor o site já consegue trazer preços de várias lojas (Booking, Agoda, Trip.com…). Confira o nome e a cidade:" : "Com o link da Booking o site abre o hotel direto com as suas datas. Para ter preço automático, cole também o link do TripAdvisor. Confira o nome e a cidade:"}
       </p>
       <Input aria-label="Nome do hotel" placeholder="Nome do hotel" value={nome} onChange={(e) => setNome(e.target.value)} />
       <Input aria-label="Cidade" placeholder="Cidade (ajuda a achar no mapa)" value={cidade} onChange={(e) => setCidade(e.target.value)} />
@@ -483,7 +483,8 @@ function EscolherHotel({ onSalvar, onSalvarManual, onSalvarLink }: { onSalvar: (
 
 // ---------------- Links achados automaticamente (Booking / TripAdvisor) ----------------
 
-// O robô diário procura o hotel na Booking e no TripAdvisor quando a pessoa não colou os links.
+// Links que um robô antigo achou sozinho (desligado desde 06/12/2026: agora a pessoa cola os links).
+// Continua aqui para quem ainda tem uma sugestão pendente ou quer desfazer um link automático.
 // Só grava sozinho quando o nome bate e a localização confere (ou as duas fontes concordam entre si);
 // no meio-termo deixa uma sugestão para a pessoa confirmar aqui. "Não é este hotel" desfaz e bloqueia o link.
 function LinksAchados({ hotel, onAtualizar }: { hotel: HotelRow; onAtualizar: () => Promise<unknown> }) {
@@ -506,7 +507,7 @@ function LinksAchados({ hotel, onAtualizar }: { hotel: HotelRow; onAtualizar: ()
     ...(bk?.auto && hotel.booking_url === bk.url ? { booking_url: null, booking_status: null, booking_name: null } : {}),
     ...(ta?.auto && hotel.tripadvisor_key === ta.key ? { tripadvisor_key: null } : {}),
     links_auto: { ...la, status: "rejeitado", rejeitados, conferido_em: new Date().toISOString() },
-  }, "Pronto: links tirados. O robô não vai sugerir esse de novo — se quiser, cole o link certo.");
+  }, "Pronto: links tirados. Se quiser, cole o link certo em \"Editar site / Booking\".");
   const confirmar = () => gravar({
     ...(bk?.url && !hotel.booking_url ? { booking_url: bk.url, booking_status: null } : {}),
     ...(ta?.key && !hotel.tripadvisor_key ? { tripadvisor_key: ta.key } : {}),
@@ -633,16 +634,11 @@ function CardHotel({ hotel, ativo, onAtivar, onAtualizar, onRemover }: {
       <LinksAchados hotel={hotel} onAtualizar={onAtualizar} />
       <p className="mt-1 text-xs">
         Booking:{" "}
-        {hotel.booking_status === "confirmado" ? (
-          <span className="text-green-700">preço monitorado{hotel.booking_name ? ` (${hotel.booking_name})` : ""}</span>
-        ) : hotel.booking_status === "nao_encontrado" ? (
-          <span className="text-amber-700">não achei este hotel na Booking — cole o link dele em "Editar site / Booking"</span>
-        ) : hotel.booking_status === "sem_disponibilidade" ? (
-          <span className="text-amber-700">sem quartos à venda nas datas do alerta</span>
+        {hotel.booking_url ? (
+          <a className="text-green-700 underline" href={hotel.booking_url} target="_blank" rel="noreferrer">link salvo — abre o hotel com as datas do alerta</a>
         ) : (
-          <span className="text-muted-foreground">{hotel.booking_url ? "link salvo — conferência na próxima rodada do robô" : "o robô procura todo dia; colar o link da Booking deixa mais certo"}</span>
+          <span className="text-amber-700">sem link — cole o link do hotel na Booking em "Editar site / Booking"</span>
         )}
-        {hotel.booking_checked_at && <span className="text-muted-foreground"> · {new Date(hotel.booking_checked_at).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</span>}
       </p>
       <p className="mt-1 text-xs">
         Preços de várias lojas:{" "}
@@ -669,7 +665,7 @@ function CardHotel({ hotel, ativo, onAtivar, onAtualizar, onRemover }: {
         <div className="mt-2 space-y-2">
           <Label className="text-xs">Site oficial</Label>
           <Input value={site} onChange={(e) => setSite(e.target.value)} placeholder="https://www.hotel.com.br" />
-          <Label className="text-xs">Link do hotel na Booking (recomendado: o robô usa para trazer o preço da Booking)</Label>
+          <Label className="text-xs">Link do hotel na Booking (abre o hotel direto com as datas do alerta)</Label>
           <Input value={bk} onChange={(e) => setBk(e.target.value)} placeholder="https://www.booking.com/hotel/br/nome-do-hotel.html" />
           <Label className="text-xs">Link do hotel no TripAdvisor (recomendado: traz preços de Booking, Agoda, Trip.com… na verificação automática)</Label>
           <Input value={ta} onChange={(e) => setTa(e.target.value)} placeholder="https://www.tripadvisor.com.br/Hotel_Review-g303506-d299108-…" />

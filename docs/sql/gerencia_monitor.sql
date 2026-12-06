@@ -84,7 +84,14 @@ begin
       'navios_atualizados', (select max(updated_at) from public.cruise_ships),
       'alertas_ativos', (select count(*) from public.cruise_alerts where status <> 'pausado'),
       'alertas_sem_preco', (select count(*) from public.cruise_alerts where status <> 'pausado' and last_price is null),
-      'alertas_conferidos_7d', (select count(*) from public.cruise_alerts where last_checked_at > now() - interval '7 days')),
+      'alertas_conferidos_7d', (select count(*) from public.cruise_alerts where last_checked_at > now() - interval '7 days'),
+      -- IA dos cruzeiros (função atualizar-cruzeiros): uso do mês e última rodada; contador zera quando o mês vira.
+      'ia', (select jsonb_build_object(
+          'gemini', case when value->>'mes' = to_char(now() at time zone 'America/Sao_Paulo', 'YYYY-MM') then coalesce((value->>'gemini')::int, 0) else 0 end,
+          'lovable', case when value->>'mes' = to_char(now() at time zone 'America/Sao_Paulo', 'YYYY-MM') then coalesce((value->>'lovable')::int, 0) else 0 end,
+          'limite_gemini', coalesce((value->>'limite_gemini')::int, 20), 'limite_lovable', coalesce((value->>'limite_lovable')::int, 4),
+          'ultima', value->>'ultima', 'resumo', value->>'resumo')
+        from public.app_settings where key = 'ia_cruzeiros')),
 
     -- Alertas por usuário nos três sites (complementa admin_list_users).
     'por_usuario', (select coalesce(jsonb_object_agg(u.id, jsonb_build_object(
