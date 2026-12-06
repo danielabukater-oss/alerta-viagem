@@ -89,6 +89,25 @@ export type Database = {
         }
         Relationships: []
       }
+      callmebot_pedidos: {
+        Row: {
+          criado_em: string
+          id: number
+          url: string
+        }
+        ComputedFields: never
+        Insert: {
+          criado_em?: string
+          id: number
+          url: string
+        }
+        Update: {
+          criado_em?: string
+          id?: number
+          url?: string
+        }
+        Relationships: []
+      }
       cruise_alerts: {
         Row: {
           adults: number
@@ -1025,6 +1044,10 @@ export type Database = {
         Returns: undefined
       }
       admin_unblock_contact: { Args: { p_id: string }; Returns: undefined }
+      callmebot_buscar: { Args: Record<PropertyKey, never>; Returns: undefined }
+      callmebot_formatar: { Args: { d: string }; Returns: string }
+      callmebot_processar: { Args: Record<PropertyKey, never>; Returns: Json }
+      callmebot_rodar: { Args: Record<PropertyKey, never>; Returns: undefined }
       serpapi_reserve: {
         Args: {
           p_action: string
