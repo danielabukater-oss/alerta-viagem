@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/useAuth";
 import { hoteisVisiveis } from "@/lib/features";
 import { isAdminEmail } from "@/lib/admin";
+import InstalarApp from "@/components/InstalarApp";
 
 type Props = { onLogin: () => void; onProfile: () => void };
 
@@ -34,8 +35,9 @@ const SiteHeader = ({ onLogin, onProfile }: Props) => {
           <Plane className="w-5 h-5 text-primary shrink-0" aria-hidden /> <span className="truncate">Alerta de Viagem</span>
         </Link>
         {user ? (
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="hidden sm:inline text-sm text-muted-foreground truncate max-w-[220px]">{user.email}</span>
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+            <InstalarApp />
+            <span className="hidden md:inline text-sm text-muted-foreground truncate max-w-[220px]">{user.email}</span>
             {isAdminEmail(user.email) && (
               <Button asChild variant="outline" size="sm" aria-label="Gerência">
                 <Link to="/gerencia"><ShieldCheck className="w-4 h-4 sm:mr-1" aria-hidden /><span className="hidden sm:inline">Gerência</span></Link>
@@ -48,7 +50,10 @@ const SiteHeader = ({ onLogin, onProfile }: Props) => {
             <Button variant="outline" size="sm" onClick={signOut} aria-label="Sair"><LogOut className="w-4 h-4 sm:mr-1" aria-hidden /><span className="hidden sm:inline">Sair</span></Button>
           </div>
         ) : (
-          <Button size="sm" onClick={onLogin}><LogIn className="w-4 h-4 mr-1" aria-hidden />Entrar</Button>
+          <div className="flex items-center gap-2">
+            <InstalarApp />
+            <Button size="sm" onClick={onLogin}><LogIn className="w-4 h-4 mr-1" aria-hidden />Entrar</Button>
+          </div>
         )}
       </header>
       <nav className="mx-auto w-full max-w-3xl px-3 sm:px-4 pb-3" aria-label="Trocar de seção">
