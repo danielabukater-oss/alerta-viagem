@@ -1,5 +1,7 @@
 import { useRef, useEffect, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { RelatarProblema } from "@/components/AppRemoto";
+import { BUILD_ATUAL } from "@/lib/versao";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -114,6 +116,10 @@ const ProfileDialog = ({ open, onOpenChange }: { open: boolean; onOpenChange: (o
           {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
           <Button type="submit" className="w-full" disabled={saving}>{saving ? "Salvando..." : "Salvar"}</Button>
         </form>
+        <div className="flex items-center justify-between gap-2 border-t pt-3 text-xs text-muted-foreground">
+          <RelatarProblema compacto />
+          <span>Versão {BUILD_ATUAL}</span>
+        </div>
       </DialogContent>
     </Dialog>
   );

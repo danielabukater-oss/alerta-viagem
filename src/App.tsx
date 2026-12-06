@@ -11,6 +11,7 @@ import MeusAlertas from "./pages/MeusAlertas";
 import NotFound from "./pages/NotFound";
 import ResetPassword from "./pages/ResetPassword";
 import { AuthProvider } from "@/hooks/useAuth";
+import { AvisoAtualizacao, ErroTela } from "@/components/AppRemoto";
 
 const queryClient = new QueryClient();
 
@@ -20,7 +21,9 @@ const App = () => (
       <TooltipProvider>
         <Toaster />
         <Sonner />
+        <AvisoAtualizacao />
         <BrowserRouter>
+          <ErroTela>
           <Routes>
             <Route path="/" element={<Index />} />
             <Route path="/hoteis" element={<Hoteis />} />
@@ -30,6 +33,7 @@ const App = () => (
             <Route path="/redefinir-senha" element={<ResetPassword />} />
             <Route path="*" element={<NotFound />} />
           </Routes>
+          </ErroTela>
         </BrowserRouter>
       </TooltipProvider>
     </AuthProvider>

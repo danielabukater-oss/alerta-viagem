@@ -5,7 +5,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Activity, AlertTriangle, Ban, BedDouble, CheckCircle2, Clock, KeyRound, ListChecks, Plane, RefreshCw, Ship, ShieldCheck, Trash2, Unlock, Users, XCircle } from "lucide-react";
+import { Activity, AlertTriangle, Smartphone, Ban, BedDouble, CheckCircle2, Clock, KeyRound, ListChecks, Plane, RefreshCw, Ship, ShieldCheck, Trash2, Unlock, Users, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import SiteHeader from "@/components/SiteHeader";
@@ -17,6 +17,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { ACOES_ACESSO, isAdminEmail } from "@/lib/admin";
 import { normalizePhone } from "@/lib/phone";
+import GerenciaApp, { contarPendentes, useErrosApp } from "@/components/GerenciaApp";
 
 // As funções admin_* ainda não estão em src/integrations/supabase/types.ts.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -113,7 +114,7 @@ const erroAmigavel = (e: unknown) => {
   return "Não foi possível concluir. Tente novamente.";
 };
 
-type Aba = "geral" | "atualizacoes" | "erros" | "usuarios";
+type Aba = "geral" | "atualizacoes" | "erros" | "app" | "usuarios";
 
 function CartaoSaude({ titulo, Icone, saude, linhas, motivo }: { titulo: string; Icone: typeof Plane; saude: Saude; linhas: [string, string | number][]; motivo?: string }) {
   const c = COR_SAUDE[saude];
@@ -147,6 +148,8 @@ const Gerencia = () => {
   const usuarios = useQuery({ queryKey: ["admin", "users"], enabled: admin, queryFn: () => rpc<Usuario[]>("admin_list_users") });
   const acessos = useQuery({ queryKey: ["admin", "log"], enabled: admin, queryFn: () => rpc<Acesso[]>("admin_access_log", { p_limit: 100 }) });
   const bloqueios = useQuery({ queryKey: ["admin", "blocked"], enabled: admin, queryFn: () => rpc<Bloqueio[]>("admin_list_blocked") });
+  const errosApp = useErrosApp(admin);
+  const pendentesApp = contarPendentes(errosApp.data);
 
   const [tipo, setTipo] = useState<"email" | "phone">("email");
   const [valor, setValor] = useState("");
@@ -269,6 +272,7 @@ const Gerencia = () => {
           { id: "geral", nome: "Visão geral", Icone: Activity },
           { id: "atualizacoes", nome: "Atualizações", Icone: ListChecks, selo: m?.execucoes.length ?? null, corSelo: "bg-slate-600" },
           { id: "erros", nome: "Erros", Icone: AlertTriangle, selo: m ? nErros : null, corSelo: nErros ? "bg-red-600" : "bg-green-600" },
+          { id: "app", nome: "App", Icone: Smartphone, selo: errosApp.data ? pendentesApp : null, corSelo: pendentesApp ? "bg-red-600" : "bg-green-600" },
           { id: "usuarios", nome: "Usuários", Icone: Users, selo: lista.length || null, corSelo: "bg-blue-600" },
         ]} />
 
@@ -441,6 +445,8 @@ const Gerencia = () => {
             )}
           </div>
         )}
+
+        {aba === "app" && <GerenciaApp dados={errosApp.data} carregando={errosApp.isLoading} erro={errosApp.error} />}
 
         {aba === "usuarios" && (
           <div className="space-y-6">
