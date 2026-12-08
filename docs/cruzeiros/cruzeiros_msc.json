@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-01",
+ "generated": "2026-12-06",
  "partial": true,
  "ships": [
   {
@@ -16,7 +16,7 @@
    "price_from_brl": 830,
    "price_note": "Melhores Destinos: a partir de R$ 830 por pessoa em cabine dupla (menor roteiro 1 noite); sem bebidas",
    "price_source_url": "https://www.melhoresdestinos.com.br/cruzeiros-brasil-temporada-2026-27.html",
-   "notes": "Chegada prevista a Salvador em 12/11/2026 (correio24horas, em trânsito); 1º roteiro regular saindo de Santos em 17/11/2026 (mesma fonte, duração não informada). Última saída do Brasil: Maceió 18/03/2027 rumo a Civitavecchia (CruiseMapper). Lacunas no calendário 03-15/12/2026 e 05-22/01/2027 (possíveis cruzeiros temáticos/fretados não listados)."
+   "notes": "Chegada prevista a Salvador em 12/11/2026 (correio24horas, em trânsito); 1º roteiro regular saindo de Santos em 17/11/2026 (mesma fonte, duração não informada). Última saída do Brasil: Maceió 18/03/2027 rumo a Civitavecchia (CruiseMapper). Lacuna 03-15/12/2026 = cruzeiros temáticos (\"Navio Roberto Carlos\" com escala no Rio em 07/12 e \"Dominguinho em Alto-Mar\" com escala no Rio em 13/12, Diário do Rio 30/11/2026); lacuna 05-22/01/2027 (possíveis cruzeiros temáticos/fretados não listados)."
   },
   {
    "line": "MSC",
@@ -725,8 +725,8 @@
    ],
    "kind": "temporada",
    "price_from_brl": null,
-   "price_note": "Sem preço em R$ por cruzeiro; CruiseMapper/cruisetimetables mostra 'from' USD 459 por pessoa",
-   "price_source_url": "https://www.cruisetimetables.com/cruisesonmscdivina-dec2026.html",
+   "price_note": "Sem preço em R$ por cruzeiro; CruiseMapper/cruisetimetables mostra 'from' USD 449 por pessoa",
+   "price_source_url": "https://www.cruisemapper.com/ships/MSC-Divina-549",
    "official_url": null,
    "source_url": "https://www.cruisetimetables.com/cruisesonmscdivina-dec2026.html"
   },
@@ -898,8 +898,8 @@
    ],
    "kind": "temporada",
    "price_from_brl": null,
-   "price_note": "Sem preço em R$ por cruzeiro; CruiseMapper/cruisetimetables mostra 'from' USD 909 por pessoa",
-   "price_source_url": "https://www.cruisetimetables.com/cruisesonmscdivina-dec2026.html",
+   "price_note": "Sem preço em R$ por cruzeiro; CruiseMapper/cruisetimetables mostra 'from' USD 899 por pessoa",
+   "price_source_url": "https://www.cruisemapper.com/ships/MSC-Divina-549",
    "official_url": null,
    "source_url": "https://www.cruisetimetables.com/cruisesonmscdivina-dec2026.html"
   },
@@ -1010,8 +1010,8 @@
    ],
    "kind": "temporada",
    "price_from_brl": null,
-   "price_note": "Sem preço em R$ por cruzeiro; CruiseMapper/cruisetimetables mostra 'from' USD 529 por pessoa",
-   "price_source_url": "https://www.cruisetimetables.com/cruisesonmscdivina-dec2026.html",
+   "price_note": "Sem preço em R$ por cruzeiro; CruiseMapper/cruisetimetables mostra 'from' USD 519 por pessoa",
+   "price_source_url": "https://www.cruisemapper.com/ships/MSC-Divina-549",
    "official_url": null,
    "source_url": "https://www.cruisetimetables.com/cruisesonmscdivina-dec2026.html"
   },
