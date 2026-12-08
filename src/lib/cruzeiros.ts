@@ -393,6 +393,37 @@ export function linksDeBusca(f: FiltrosBusca, pax: { adultos: number; criancas: 
   return [...vtg, ...out.filter((l) => !vtg.includes(l))];
 }
 
+/** Data de volta da saída: a do calendário ou, sem ela, embarque + noites. */
+export function fimDaSaida(s: Pick<Saida, "embark_date" | "disembark_date" | "nights">): string | null {
+  if (s.disembark_date) return s.disembark_date;
+  if (s.embark_date && s.nights) return new Date(Date.parse(`${s.embark_date}T12:00:00Z`) + s.nights * 864e5).toISOString().slice(0, 10);
+  return null;
+}
+
+/** Período resumido "12/12 a 19/12/2026 · 7 noites" (ano só no fim quando é o mesmo; escala = só o dia). */
+export function periodoSaida(s: Pick<Saida, "embark_date" | "disembark_date" | "nights"> & { kind?: string | null }): string {
+  const ini = s.embark_date, fim = s.kind === "escala" ? null : fimDaSaida(s);
+  if (!ini) return "—";
+  const dm = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
+  const datas = !fim || fim === ini ? fmtData(ini) : ini.slice(0, 4) === fim.slice(0, 4) ? `${dm(ini)} a ${fmtData(fim)}` : `${fmtData(ini)} a ${fmtData(fim)}`;
+  return s.nights && s.kind !== "escala" ? `${datas} · ${s.nights} noites` : datas;
+}
+
+/**
+ * Link que já abre a compra desta saída: página oficial (quando a pesquisa achou), senão a busca da MSC
+ * filtrada na data de embarque e passageiros (parâmetros verificados), senão a busca na web por navio + porto + data.
+ * Mesma regra em supabase/functions/check-cruise-alerts (linkCompra).
+ */
+export function linkCompraSaida(s: Pick<Saida, "line" | "ship" | "embark_port" | "embark_date" | "nights" | "official_url">, pax: { adultos: number; criancas: number }): LinkBusca {
+  if (s.official_url) return { fonte: `${s.line} — página oficial`, url: s.official_url, tipo: "pagina" };
+  if (norm(s.line) === "msc") {
+    const p = new URLSearchParams({ area: "SOA", departureDateFrom: ddmmyyyy(s.embark_date, "/"), departureDateTo: ddmmyyyy(s.embark_date, "/"), passengers: `${Math.max(1, pax.adultos)}|${pax.criancas}|0|0`, page: "1" });
+    return { fonte: "MSC Cruzeiros (mesma data)", url: `https://www.msccruzeiros.com.br/Search-Result?${p.toString()}`, tipo: "filtrado" };
+  }
+  const termos = `cruzeiro ${s.ship} ${s.embark_port} ${fmtData(s.embark_date)}${s.nights ? ` ${s.nights} noites` : ""}`;
+  return { fonte: "Google — preço desta saída", url: `https://www.google.com/search?q=${q(termos)}`, tipo: "google" };
+}
+
 /** Links para uma saída específica do calendário. */
 export function linksDaSaida(s: Saida, pax: { adultos: number; criancas: number }): LinkBusca[] {
   const out: LinkBusca[] = [];

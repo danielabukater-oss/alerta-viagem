@@ -24,7 +24,7 @@ import { obsDoAlerta, useHotelAlerts } from "@/components/HotelAlertsPanel";
 import { ChaveAgrupar, encerrado, lerPreferencia, gravarPreferencia, type ModoAgrupar } from "@/components/PriceVisuals";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
-import { FILTROS_PADRAO, linksDaSaida, linksDeBusca, rotuloBaseAlvo, type Monitorado, type Saida } from "@/lib/cruzeiros";
+import { FILTROS_PADRAO, fimDaSaida, linkCompraSaida, linksDaSaida, linksDeBusca, periodoSaida, rotuloBaseAlvo, type Monitorado, type Saida } from "@/lib/cruzeiros";
 import { linksComparacao } from "@/lib/hotelBuscaLocal";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -106,12 +106,13 @@ export default function MeusAlertas() {
     queryFn: async () => {
       const { data, error } = await db.from("cruise_alerts").select("*").order("created_at", { ascending: false });
       if (error) throw error;
-      return (data ?? []) as Monitorado[];
+      return (data ?? []) as (Monitorado & { best_sailing_id?: string | null })[];
     },
   });
 
   // Datas das saídas dos cruzeiros (tabela pública do calendário) para saber o período e as noites.
-  const idsSaidas = (cruzeiros.data ?? []).map((m) => m.sailing_id).filter(Boolean) as string[];
+  // Alerta de busca flexível: a saída é a mais barata achada na última verificação (best_sailing_id).
+  const idsSaidas = [...new Set((cruzeiros.data ?? []).map((m) => m.sailing_id ?? m.best_sailing_id).filter(Boolean) as string[])];
   const saidasCruzeiro = useQuery({
     queryKey: ["cruise-sailings-alertas", idsSaidas.join(",")], enabled: idsSaidas.length > 0,
     queryFn: async () => {
@@ -240,15 +241,15 @@ export default function MeusAlertas() {
     const precoPorSaida = new Map<string, NonNullable<typeof saidasCruzeiro.data>["precos"][number]>();
     for (const x of saidasCruzeiro.data?.precos ?? []) if (!precoPorSaida.has(x.sailing_id)) precoPorSaida.set(x.sailing_id, x);
     for (const m of cruzeiros.data ?? []) {
-      const saida = m.sailing_id ? porSaida.get(m.sailing_id) : undefined;
+      const sid = m.sailing_id ?? m.best_sailing_id ?? null;
+      const saida = sid ? porSaida.get(sid) : undefined;
       const pax = m.adults + (m.children_ages?.length ?? 0);
-      const pc = m.sailing_id ? precoPorSaida.get(m.sailing_id) : undefined;
+      const pc = sid ? precoPorSaida.get(sid) : undefined;
       const fichaCruzeiro: [string, string][] = [
         ...(saida ? ([
+          ...(!m.sailing_id ? [["Alerta", "busca flexível · saída mais barata encontrada:"] as [string, string]] : []),
           ["Navio", `${saida.ship}${saida.line ? ` · ${saida.line}` : ""}`],
-          ["Embarque", `${saida.embark_port ?? "—"} · ${fmtData(saida.embark_date)}`],
-          ["Desembarque", `${saida.disembark_port ?? "—"} · ${fmtData(saida.disembark_date)}`],
-          ...(saida.nights ? [["Noites", String(saida.nights)] as [string, string]] : []),
+          ["Período", `${saida.embark_port ?? "—"} → ${saida.disembark_port ?? "—"} · ${periodoSaida(saida)}`],
           ...(saida.itinerary?.length ? [["Roteiro", saida.itinerary.join(" → ")] as [string, string]] : []),
         ] as [string, string][]) : ([["Alerta", m.sailing_id ? "saída não encontrada no calendário" : "busca flexível (várias saídas)"]] as [string, string][])),
         ["Passageiros", `${m.adults} adulto(s)${m.children_ages?.length ? ` + ${m.children_ages.length} criança(s) de ${m.children_ages.join(", ")} anos` : ""} · ${m.cabins} cabine(s) · cabine ${m.cabin_type}`],
@@ -260,11 +261,13 @@ export default function MeusAlertas() {
         ] as [string, string][]) : ([["Preço", "ainda sem preço confirmado"]] as [string, string][])),
         ["Preço-alvo", m.target_price ? `${dinheiro(Number(m.target_price), m.currency)} ${rotuloBaseAlvo(m.target_basis)}` : "—"],
       ];
+      const paxL = { adultos: m.adults, criancas: m.children_ages?.length ?? 0 };
       const linksCruzeiro = [
-        ...(pc?.source_url ? [{ nome: `Preço (${pc.source})`, url: pc.source_url }] : []),
+        // 1º: a página de compra desta saída (oficial / MSC na mesma data); a fonte do preço vem depois.
+        ...(saida ? [(() => { const l = linkCompraSaida({ ...saida, line: saida.line ?? "" }, paxL); return { nome: `Comprar · ${l.fonte}`, url: l.url }; })()] : []),
+        ...(pc?.source_url ? [{ nome: `Fonte do preço (${pc.source})`, url: pc.source_url }] : []),
         // Onde comprar: links da própria saída (oficial, MSC/Costa, CVC, Vacations To Go, Google) ou da busca salva.
         ...(() => {
-          const paxL = { adultos: m.adults, criancas: m.children_ages?.length ?? 0 };
           const ls = saida ? linksDaSaida({ ...saida, itinerary: saida.itinerary ?? [] } as unknown as Saida, paxL) : linksDeBusca({ ...FILTROS_PADRAO, ...(m.search ?? {}) }, paxL);
           return ls.map((l) => ({ nome: l.fonte, url: l.url }));
         })(),
@@ -272,12 +275,12 @@ export default function MeusAlertas() {
       out.push({
         ficha: fichaCruzeiro, links: linksCruzeiro,
         id: `cruzeiro:${m.id}`, tipo: "cruzeiro", titulo: m.label,
-        detalhe: `${m.adults} adulto(s)${m.children_ages?.length ? ` + ${m.children_ages.length} criança(s)` : ""} · ${m.cabins} cabine(s)`,
+        detalhe: `${saida ? `${saida.ship} · ${saida.embark_port ?? "—"} ${periodoSaida(saida)} · ` : ""}${m.adults} adulto(s)${m.children_ages?.length ? ` + ${m.children_ages.length} criança(s)` : ""} · ${m.cabins} cabine(s)`,
         viagem: m.trip_name ?? null, ativo: m.status !== "pausado" && !encerrado(m.monitor_until), pausado: m.status === "pausado",
         preco: m.last_price == null ? null : Number(m.last_price) * pax, moeda: m.last_price_currency ?? m.currency ?? "BRL",
         base: `estimado: preço por pessoa × ${pax}`, porPessoa: false, pessoas: pax,
         alvo: null, data: saida?.embark_date ?? null, pagina: { rota: "/cruzeiros", chave: "cruzeiros-aba" }, noAlvo: m.status === "atingido",
-        inicio: saida?.embark_date ?? null, fim: saida?.disembark_date ?? (saida?.embark_date && saida.nights ? somaDias(saida.embark_date, saida.nights) : null), flex: !m.sailing_id,
+        inicio: saida?.embark_date ?? null, fim: saida ? fimDaSaida(saida) : null, flex: !m.sailing_id,
         duracao: saida?.nights ? `${saida.nights} noites` : m.sailing_id ? null : "datas flexíveis",
       });
     }

@@ -6,7 +6,9 @@ import {
   agruparPorViagem,
   compararAlvo,
   filtrarSaidas,
+  linkCompraSaida,
   linksDaSaida,
+  periodoSaida,
   linksDeBusca,
   resumoHistorico,
   situacaoNavio,
@@ -197,4 +199,24 @@ test("valorNaBase converte o preço por pessoa para a unidade do alvo", async ()
   assert.equal(valorNaBase(1000, "cabine", 4, 2, 7), 2000);
   assert.equal(valorNaBase(1000, "pessoa", 4, 2, 7), 1000);
   assert.equal(rotuloUnidade("total", 2, 1), "total · 2 pessoas");
+});
+
+test("período resumido mostra de quando a quando (com noites) e calcula a volta quando falta", () => {
+  assert.equal(periodoSaida({ embark_date: "2026-12-12", disembark_date: "2026-12-19", nights: 7 }), "12/12 a 19/12/2026 · 7 noites");
+  assert.equal(periodoSaida({ embark_date: "2026-12-29", disembark_date: null, nights: 7 }), "29/12/2026 a 05/01/2027 · 7 noites");
+  assert.equal(periodoSaida({ embark_date: "2026-12-01", disembark_date: "2026-12-01", nights: 0, kind: "escala" }), "01/12/2026");
+});
+
+test("link de compra abre a saída: oficial, senão MSC na mesma data, senão busca desta saída", () => {
+  const pax = { adultos: 2, criancas: 1 };
+  const base = { ship: "MSC Divina", embark_port: "Santos", embark_date: "2026-12-15", nights: 3 };
+  assert.equal(linkCompraSaida({ ...base, line: "MSC", official_url: "https://x.example/oferta" }, pax).url, "https://x.example/oferta");
+  const msc = new URL(linkCompraSaida({ ...base, line: "MSC", official_url: null }, pax).url);
+  assert.equal(msc.hostname, "www.msccruzeiros.com.br");
+  assert.equal(msc.searchParams.get("departureDateFrom"), "15/12/2026");
+  assert.equal(msc.searchParams.get("departureDateTo"), "15/12/2026");
+  assert.equal(msc.searchParams.get("passengers"), "2|1|0|0");
+  const outro = linkCompraSaida({ ...base, line: "Corazul Cruceros", ship: "Buenavista", official_url: null }, pax);
+  assert.equal(outro.tipo, "google");
+  assert.match(decodeURIComponent(outro.url), /Buenavista Santos 15\/12\/2026 3 noites/);
 });

@@ -48,8 +48,10 @@ import {
   fmtData,
   fmtPreco,
   lerValor,
+  linkCompraSaida,
   linksDaSaida,
   linksDeBusca,
+  periodoSaida,
   melhorPreco,
   nomeMes,
   norm,
@@ -131,7 +133,8 @@ function PrecoPill({ preco, grande = false, noites, base, pax = 1, cabines = 1 }
     <span className="inline-flex flex-col items-end rounded-md bg-emerald-600 px-2.5 py-1 text-right text-white">
       <span className="text-[10px] leading-tight opacity-90">{rotuloUnidade(b, pax, cabines)}</span>
       <span className={`font-bold leading-tight ${grande ? "text-xl" : "text-base"}`}>{fmtPreco(valor, preco.currency)}</span>
-      <span className="text-[10px] leading-tight opacity-90">{[b !== "pessoa" && `${fmtPreco(preco.price, preco.currency)}/pessoa`, noites && `${noites} noites`, b !== "dia_pessoa" && noites && `${fmtPreco(preco.price / noites, preco.currency)}/dia`].filter(Boolean).join(" · ")}</span>
+      <span className="text-[10px] leading-tight opacity-90">{/* Resumido: as noites e as datas já aparecem na linha do período. */}
+        {[b !== "pessoa" && `${fmtPreco(preco.price, preco.currency)}/pessoa`, b !== "dia_pessoa" && noites && `${fmtPreco(preco.price / noites, preco.currency)}/dia`].filter(Boolean).join(" · ")}</span>
     </span>
   );
   return (
@@ -173,7 +176,7 @@ function CartaoSaida({ s, precos, pax, onAlertar }: { s: Saida; precos: Preco[];
             {s.kind === "escala" ? (
               <>Escala em <b>{s.embark_port}</b> · {fmtData(s.embark_date)}</>
             ) : (
-              <><b>{s.embark_port}</b> {fmtData(s.embark_date)} → <b>{s.disembark_port ?? "?"}</b> {fmtData(s.disembark_date)}{s.nights ? ` · ${s.nights} noites` : ""}</>
+              <><b>{s.embark_port}</b> → <b>{s.disembark_port ?? "?"}</b> · {periodoSaida(s)}</>
             )}
           </p>
         </div>
@@ -467,7 +470,9 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
     const cmp = compararAlvo(preco, m.target_price, m.target_basis, m.currency, m.adults + m.children_ages.length, m.cabins, saida?.nights);
     const res = resultados[m.id];
     const pax = { adultos: m.adults, criancas: m.children_ages.length };
-    const links = m.sailing_id && saida ? linksDaSaida(saida, pax) : linksDeBusca({ ...FILTROS_PADRAO, ...m.search } as FiltrosBusca, pax);
+    const links = saida ? linksDaSaida(saida, pax) : linksDeBusca({ ...FILTROS_PADRAO, ...m.search } as FiltrosBusca, pax);
+    // Botão principal = página de compra da saída (oficial / MSC na mesma data); a página de onde veio o preço fica nos links.
+    const compra = saida ? linkCompraSaida(saida, pax) : null;
     return (
       <li key={m.id} className={`space-y-2 rounded-lg border-2 p-3 text-sm ${cor.cartao} ${m.status === "pausado" || encerrado ? "opacity-70" : ""}`}>
         <div className="flex items-start gap-2">
@@ -484,14 +489,15 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
           <span>Alvo: <b className="text-foreground">{m.target_price ? `${fmtPreco(m.target_price, m.currency)} ${rotuloBaseAlvo(m.target_basis)}` : "—"}</b></span>
           <span>Até: <b className="text-foreground">{m.monitor_until ? fmtData(m.monitor_until) : "sem data"}</b></span>
           {saidaRemovida(m) && <span className="col-span-2 font-medium text-amber-800">Esta saída saiu do calendário (mudou ou foi cancelada). Exclua o alerta ou crie outro.</span>}
-          {!m.sailing_id && !saidaRemovida(m) && <span className="col-span-2">{qtd} saída(s) combinam · melhor: {saida ? `${saida.ship}, ${saida.embark_port} ${fmtData(saida.embark_date)}` : "—"}</span>}
-          {m.sailing_id && saida && <span className="col-span-2">{saida.ship} · {saida.embark_port} {fmtData(saida.embark_date)} → {saida.disembark_port ?? "?"}{saida.nights ? ` · ${saida.nights} noites` : ""}</span>}
+          {!m.sailing_id && !saidaRemovida(m) && <span className="col-span-2">{qtd} saída(s) combinam{saida ? " · melhor:" : " · melhor: —"}</span>}
+          {saida && <span className="col-span-2 text-foreground"><b>{saida.ship}</b> · {saida.embark_port} → {saida.disembark_port ?? "?"} · <b>{periodoSaida(saida)}</b></span>}
           <span className="col-span-2">{m.adults} adulto(s){m.children_ages.length ? ` + ${m.children_ages.length} criança(s) (${m.children_ages.join(", ")} anos)` : ""} · {m.cabins} cabine(s){modo !== "viagem" && m.trip_name ? ` · Viagem: ${m.trip_name}` : ""}</span>
           <span className="col-span-2">{preco ? `Fonte: ${preco.source} · preço de ${dataHora(preco.observed_at)}` : "Ainda sem preço confirmado"}{m.last_checked_at ? ` · conferido ${dataHora(m.last_checked_at)}` : ""}</span>
         </div>
         {/* Links de compra e gráfico, como nos alertas de Passagens. */}
-        <LinksCompra principal={preco?.source_url ? { rotulo: `Ver melhor preço · ${preco.source} ${textoNaBase(preco, m.target_basis, m.adults + m.children_ages.length, m.cabins, saida?.nights)}`, url: preco.source_url } : null}
-          outros={links.map((l) => ({ nome: l.fonte, url: l.url }))} />
+        <LinksCompra principal={compra ? { rotulo: `Ver esta saída · ${compra.fonte.replace(/ \(mesma data\)| — página oficial/, "")}${preco ? ` · ${textoNaBase(preco, m.target_basis, m.adults + m.children_ages.length, m.cabins, saida?.nights)}` : ""}`, url: compra.url }
+            : preco?.source_url ? { rotulo: `Ver melhor preço · ${preco.source}`, url: preco.source_url } : null}
+          outros={[...(preco?.source_url ? [{ nome: `Fonte do preço (${preco.source})`, url: preco.source_url }] : []), ...links.map((l) => ({ nome: l.fonte, url: l.url }))]} />
         {(() => {
           // Histórico da saída monitorada, na mesma unidade do alvo (por dia/pessoa, por pessoa, por cabine ou total).
           const h = saida ? resumoHistorico(precos, saida.id) : null;
@@ -520,8 +526,8 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
             <ul className="space-y-1">
               {res.ofertas.map(({ saida: s, preco: p }) => (
                 <li key={s.id} className="flex items-center justify-between gap-2 rounded border px-2 py-1">
-                  <span className="min-w-0">{s.ship} · {s.embark_port} {fmtData(s.embark_date)}{s.nights ? ` · ${s.nights} noites` : ""}<span className="block text-[11px] text-muted-foreground">{p.source} · {dataHora(p.observed_at)}</span></span>
-                  {p.source_url ? <a href={p.source_url} target="_blank" rel="noopener noreferrer" className="shrink-0 font-semibold text-blue-700 underline">{fmtPreco(p.price, p.currency)}</a> : <b className="shrink-0">{fmtPreco(p.price, p.currency)}</b>}
+                  <span className="min-w-0">{s.ship} · {s.embark_port} · {periodoSaida(s)}<span className="block text-[11px] text-muted-foreground">{p.source} · {dataHora(p.observed_at)}</span></span>
+                  <a href={linkCompraSaida(s, pax).url} target="_blank" rel="noopener noreferrer" className="shrink-0 font-semibold text-blue-700 underline">{fmtPreco(p.price, p.currency)}</a>
                 </li>
               ))}
             </ul>
@@ -865,7 +871,7 @@ function MelhoresOfertas({ logado, itens, saidas, precos, onBuscar, onEntrar, on
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <p className="font-semibold leading-tight">{o.saida.ship} <span className="text-xs font-normal text-muted-foreground">· {o.saida.line}</span></p>
-                        <p className="mt-0.5 text-xs"><b>{o.saida.embark_port}</b> {fmtData(o.saida.embark_date)} → <b>{o.saida.disembark_port ?? "?"}</b> {fmtData(o.saida.disembark_date)}{o.saida.nights ? ` · ${o.saida.nights} noites` : ""}</p>
+                        <p className="mt-0.5 text-xs"><b>{o.saida.embark_port}</b> → <b>{o.saida.disembark_port ?? "?"}</b> · {periodoSaida(o.saida)}</p>
                       </div>
                       <PrecoPill preco={o.preco} grande noites={o.saida.nights} base="total" pax={o.m.adults + o.m.children_ages.length} cabines={o.m.cabins} />
                     </div>
@@ -875,11 +881,11 @@ function MelhoresOfertas({ logado, itens, saidas, precos, onBuscar, onEntrar, on
                     </p>
                     <p className="text-[11px] text-muted-foreground">Fonte: {o.preco.source} · {dataHora(o.preco.observed_at)}</p>
                     <div className="flex flex-wrap gap-2">
-                      {o.preco.source_url && (
-                        <a href={o.preco.source_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground">
-                          Ver oferta <ExternalLink className="h-3.5 w-3.5" aria-hidden />
-                        </a>
-                      )}
+                      {/* "Ver oferta" abre a compra desta saída (oficial / MSC na mesma data), não a página de onde veio o preço. */}
+                      <a href={linkCompraSaida(o.saida, { adultos: o.m.adults, criancas: o.m.children_ages.length }).url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground">
+                        Ver oferta <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+                      </a>
+                      {o.preco.source_url && <a href={o.preco.source_url} target="_blank" rel="noopener noreferrer" className="self-center text-xs text-blue-700 underline">Fonte do preço</a>}
                       <Button size="sm" variant="outline" onClick={() => setAberto(aberto === k ? null : k)}>{aberto === k ? "Fechar" : "Ver nos sites"}</Button>
                     </div>
                     {aberto === k && <LinksLista links={linksDaSaida(o.saida, { adultos: o.m.adults, criancas: o.m.children_ages.length })} />}
@@ -932,7 +938,7 @@ function Temporada({ navios, saidas, precos }: { navios: Navio[]; saidas: Saida[
                 <span className="rounded bg-orange-50 px-2 py-1 text-orange-900">Vai embora: <b>{fmtData(n.season_end)}</b></span>
               </div>
               {!!n.home_ports.length && <p className="mt-1 text-xs text-muted-foreground">Embarques: {n.home_ports.join(", ")} · {proximas.length} saída(s) futuras</p>}
-              {melhor && <p className="text-[11px] text-muted-foreground">Menor preço: {melhor.saida.embark_port} {fmtData(melhor.saida.embark_date)} · {melhor.preco.source} · {dataHora(melhor.preco.observed_at)}</p>}
+              {melhor && <p className="text-[11px] text-muted-foreground">Menor preço: {melhor.saida.embark_port} {periodoSaida(melhor.saida)} · {melhor.preco.source} · {dataHora(melhor.preco.observed_at)}</p>}
               {n.notes && <details className="mt-1 text-xs text-muted-foreground"><summary className="cursor-pointer">Detalhes das fontes</summary><p className="mt-1">{n.notes}</p></details>}
               {n.source_url && <a className="text-xs text-blue-700 underline" href={n.source_url} target="_blank" rel="noopener noreferrer">Fonte das datas</a>}
             </li>

@@ -20,6 +20,26 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const hojeSP = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
 const fmt = (v: number, moeda: string) => { try { return v.toLocaleString("pt-BR", { style: "currency", currency: moeda, maximumFractionDigits: 0 }); } catch { return `${moeda} ${Math.round(v)}`; } };
 const fmtD = (d: string | null) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : "—");
+// Período resumido "12/12 a 19/12/2026 · 7 noites" (igual a periodoSaida em src/lib/cruzeiros.ts).
+function periodo(s: any): string {
+  const ini: string | null = s.embark_date ?? null;
+  if (!ini) return "—";
+  const fim: string | null = s.disembark_date ?? (s.nights ? new Date(Date.parse(`${ini}T12:00:00Z`) + s.nights * 864e5).toISOString().slice(0, 10) : null);
+  const dm = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
+  const datas = !fim || fim === ini ? fmtD(ini) : ini.slice(0, 4) === fim.slice(0, 4) ? `${dm(ini)} a ${fmtD(fim)}` : `${fmtD(ini)} a ${fmtD(fim)}`;
+  return s.nights ? `${datas} · ${s.nights} noites` : datas;
+}
+// Link que já abre a compra da saída (igual a linkCompraSaida em src/lib/cruzeiros.ts): página oficial,
+// senão a busca da MSC filtrada na data de embarque e passageiros, senão a busca na web por navio + porto + data.
+function linkCompra(s: any, a: any): string {
+  if (s.official_url) return s.official_url;
+  const dmy = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
+  if (String(s.line ?? "").trim().toLowerCase() === "msc") {
+    const p = new URLSearchParams({ area: "SOA", departureDateFrom: dmy(s.embark_date), departureDateTo: dmy(s.embark_date), passengers: `${Math.max(1, Number(a.adults) || 1)}|${a.children_ages?.length ?? 0}|0|0`, page: "1" });
+    return `https://www.msccruzeiros.com.br/Search-Result?${p.toString()}`;
+  }
+  return `https://www.google.com/search?q=${encodeURIComponent(`cruzeiro ${s.ship} ${s.embark_port} ${dmy(s.embark_date)}${s.nights ? ` ${s.nights} noites` : ""}`)}`;
+}
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
 
 // PTAX (venda) do Banco Central, último fechamento dos últimos 10 dias.
@@ -97,12 +117,16 @@ async function avaliar(admin: SupabaseClient, a: any, sailingId: string | null):
 async function avisar(admin: SupabaseClient, a: any, s: any, p: any, precoNaMoeda: number): Promise<boolean> {
   const { data: prof } = await admin.from("profiles").select("*").eq("user_id", a.user_id).maybeSingle();
   const ch = a.notify_channel ?? prof?.notify_channel ?? "email"; // canal do alerta, senão o do perfil
-  const titulo = `Cruzeiro: ${s.ship} · ${s.embark_port} ${fmtD(s.embark_date)}`;
-  const base = a.target_basis === "dia_pessoa" ? "por dia por pessoa" : a.target_basis === "total" ? "no total (todos)" : a.target_basis === "cabine" ? "por cabine" : "por pessoa";
-  const porDia = s.nights && a.target_basis === "pessoa" ? ` (${fmt(precoNaMoeda / s.nights, a.currency)} por dia por pessoa, ${s.nights} noites)` : a.target_basis === "dia_pessoa" ? ` (${s.nights} noites)` : "";
-  const preco = `${fmt(precoNaMoeda, a.currency)} ${base}${porDia}${p.currency !== a.currency || a.target_basis !== "pessoa" ? ` · na fonte ${fmt(Number(p.price), p.currency)} por pessoa (cruzeiro todo)` : ""}`;
-  const alvo = `${fmt(Number(a.target_price), a.currency)} ${base}`;
-  const link = p.source_url || s.official_url || s.source_url || `${SITE}/cruzeiros`;
+  // Mensagem resumida (Daniel): navio, de onde/para onde, de quando a quando, preço × alvo numa linha, link de compra.
+  const titulo = `${s.ship} · ${s.embark_port} ${fmtD(s.embark_date)}`;
+  const base = a.target_basis === "dia_pessoa" ? "/dia por pessoa" : a.target_basis === "total" ? " total" : a.target_basis === "cabine" ? "/cabine" : "/pessoa";
+  const rota = `${s.embark_port} → ${s.disembark_port ?? "?"} · ${periodo(s)}`;
+  const preco = `${fmt(precoNaMoeda, a.currency)}${base} (alvo ${fmt(Number(a.target_price), a.currency)})`;
+  // Preço como a fonte publicou, só quando a unidade ou a moeda é outra.
+  const naFonte = p.currency !== a.currency || a.target_basis !== "pessoa" ? `${fmt(Number(p.price), p.currency)}/pessoa na fonte` : "";
+  const fonte = `${p.source}, ${fmtD(String(p.observed_at).slice(0, 10))}`;
+  const link = linkCompra(s, a);
+  const linkFonte = p.source_url || s.source_url || null;
   let enviado = false;
   if (ch === "email" || ch === "both") {
     const key = Deno.env.get("BREVO_API_KEY"), sender = Deno.env.get("ALERT_SENDER_EMAIL");
@@ -111,19 +135,19 @@ async function avisar(admin: SupabaseClient, a: any, s: any, p: any, precoNaMoed
     if (key && sender && email) {
       const html = `<!doctype html><html lang="pt-BR"><body style="font-family:Arial,sans-serif;background:#f4f6fb;padding:24px;color:#1a1d24">
 <div style="max-width:580px;margin:auto;background:#fff;border-radius:12px;padding:28px">
-<h1 style="font-size:22px;margin:0 0 8px">${esc(titulo)}</h1>
-<p style="font-size:16px;margin:0 0 12px">Preço dentro do seu alvo — alerta "${esc(a.label)}"</p>
+<h1 style="font-size:22px;margin:0 0 4px">🚢 ${esc(s.ship)}</h1>
+<p style="font-size:16px;margin:0 0 12px"><strong>${esc(rota)}</strong></p>
 <p style="font-size:15px;margin:0 0 6px"><strong style="color:#15803d;font-size:18px">${esc(preco)}</strong></p>
-<p style="font-size:14px;margin:0 0 6px">Alvo: ${esc(alvo)} · a partir de, cabine dupla · fonte: ${esc(p.source)} (${fmtD(String(p.observed_at).slice(0, 10))})</p>
-<p style="font-size:14px;margin:0 0 12px">${esc(s.embark_port)} ${fmtD(s.embark_date)} → ${esc(s.disembark_port ?? "?")} ${fmtD(s.disembark_date)}</p>
-<p style="margin:0 0 12px"><a href="${esc(link)}" style="display:inline-block;background:#15803d;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:bold">Ver oferta</a></p>
+<p style="font-size:13px;color:#555;margin:0 0 14px">${naFonte ? `${esc(naFonte)} · ` : ""}a partir de, cabine dupla · ${esc(fonte)} · alerta "${esc(a.label)}"</p>
+<p style="margin:0 0 8px"><a href="${esc(link)}" style="display:inline-block;background:#15803d;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:bold">Ver esta saída e reservar</a></p>
+${linkFonte ? `<p style="font-size:12px;margin:0 0 12px"><a href="${esc(linkFonte)}" style="color:#3b82f6">Página de onde veio o preço</a></p>` : ""}
 <p style="font-size:13px;margin-top:24px"><a href="${SITE}/cruzeiros" style="color:#3b82f6">Gerenciar meus alertas de cruzeiro</a> — o alerta ficou como "atingido"; reative no site para continuar monitorando.</p>
 <p style="font-size:12px;color:#888">Preço de referência; confirme o valor final, a cabine e as taxas no site.</p>
 </div></body></html>`;
       try {
         const r = await fetch("https://api.brevo.com/v3/smtp/email", {
           method: "POST", headers: { "api-key": key, "Content-Type": "application/json", accept: "application/json" },
-          body: JSON.stringify({ sender: { email: sender, name: "Alerta de Viagem" }, to: [{ email }], subject: `${titulo}: preço no seu alvo`.slice(0, 150), htmlContent: html }),
+          body: JSON.stringify({ sender: { email: sender, name: "Alerta de Viagem" }, to: [{ email }], subject: `Cruzeiro no alvo: ${titulo}`.slice(0, 150), htmlContent: html }),
         });
         const txt = await r.text();
         await admin.from("notification_log").insert({ user_id: a.user_id, site: "cruzeiro", alert_id: a.id, channel: "email", ok: r.ok, reply: `${r.status} ${txt.slice(0, 300)}` }).then(() => {}, () => {});
@@ -134,7 +158,7 @@ async function avisar(admin: SupabaseClient, a: any, s: any, p: any, precoNaMoed
   if (ch === "whatsapp" || ch === "both") {
     const phone = prof?.whatsapp_phone, key = prof?.callmebot_apikey;
     if (phone && key) {
-      const text = [`🚢 Alerta de Cruzeiro: ${titulo}`, "Preço dentro do seu alvo", `Preço: ${preco} · fonte: ${p.source}`, `Alvo: ${alvo}`, link, `${SITE}/cruzeiros`].join("\n");
+      const text = [`🚢 Cruzeiro no alvo: ${s.ship}`, rota, `${preco}${naFonte ? ` · ${naFonte}` : ""}`, `Fonte: ${fonte}`, `Reservar: ${link}`].join("\n");
       try {
         const r = await fetch(`https://api.callmebot.com/whatsapp.php?phone=${encodeURIComponent(String(phone).replace(/^\+/, ""))}&text=${encodeURIComponent(text)}&apikey=${encodeURIComponent(key)}`);
         const b = await r.text();
