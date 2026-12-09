@@ -13,6 +13,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { useAuth } from "@/hooks/useAuth";
 import { fmtExibir, useCambio } from "@/lib/cambio";
 import { valorParaAlvoVoo } from "@/lib/alvo";
+import { BotaoAtualizarVersao } from "@/components/AppRemoto";
 
 const Index = () => {
   useCambio(); // re-desenha os preços ao trocar R$/US$ no topo
@@ -105,6 +106,7 @@ const Index = () => {
 
       <footer className="border-t border-border/50 py-6 px-4 text-center text-xs text-muted-foreground">
         Preços de referência obtidos de fontes públicas; o valor final pode variar no site da companhia.
+        <div className="mt-2"><BotaoAtualizarVersao compacto /></div>
       </footer>
 
       <AuthDialog open={authOpen} onOpenChange={setAuthOpen} />

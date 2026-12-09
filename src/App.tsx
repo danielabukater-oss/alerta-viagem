@@ -12,6 +12,7 @@ import NotFound from "./pages/NotFound";
 import ResetPassword from "./pages/ResetPassword";
 import { AuthProvider } from "@/hooks/useAuth";
 import { AvisoAtualizacao, ErroTela } from "@/components/AppRemoto";
+import BarraApp from "@/components/BarraApp";
 
 const queryClient = new QueryClient();
 
@@ -34,6 +35,7 @@ const App = () => (
             <Route path="*" element={<NotFound />} />
           </Routes>
           </ErroTela>
+          <BarraApp />
         </BrowserRouter>
       </TooltipProvider>
     </AuthProvider>

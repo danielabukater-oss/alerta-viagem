@@ -7,14 +7,14 @@ import { AlertTriangle, Bug, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { atualizarAgora, useVersaoApp } from "@/lib/versao";
+import { atualizarAgora, BUILD_ATUAL, procurarAtualizacao, useVersaoApp } from "@/lib/versao";
 import { registrarErro } from "@/lib/erros";
 
 export const AvisoAtualizacao = () => {
   const s = useVersaoApp();
   const [fechado, setFechado] = useState<string | null>(null);
   const [indo, setIndo] = useState(false);
-  const ir = () => { setIndo(true); void atualizarAgora(); };
+  const ir = () => { setIndo(true); void atualizarAgora(s.tipo === "atual" ? null : s.publicada); };
 
   if (s.tipo === "obrigatoria") {
     return (
@@ -30,7 +30,7 @@ export const AvisoAtualizacao = () => {
   }
   if (s.tipo === "nova" && fechado !== s.publicada) {
     return (
-      <div role="status" className="fixed inset-x-0 bottom-0 z-50 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+      <div role="status" className="app-acima-barra fixed inset-x-0 bottom-0 z-50 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         <div className="mx-auto flex max-w-xl items-center gap-2 rounded-lg border bg-card p-3 text-sm shadow-lg">
           <RefreshCw className="h-4 w-4 shrink-0 text-primary" aria-hidden />
           <span className="flex-1">{s.mensagem ?? "Nova versão do app disponível."}</span>
@@ -41,6 +41,39 @@ export const AvisoAtualizacao = () => {
     );
   }
   return null;
+};
+
+/**
+ * "Atualizar versão" (site e app): procura a versão publicada agora; se houver nova, baixa e reabre.
+ * Se já estiver na mais nova, avisa e oferece recarregar assim mesmo (limpa o que ficou guardado no celular).
+ */
+export const BotaoAtualizarVersao = ({ compacto = false, className = "" }: { compacto?: boolean; className?: string }) => {
+  const [indo, setIndo] = useState(false);
+  const procurar = async () => {
+    setIndo(true);
+    const r = await procurarAtualizacao();
+    if (r.tipo === "nova") {
+      toast.success("Versão nova encontrada. Atualizando…");
+      await atualizarAgora(r.publicada);
+      return;
+    }
+    setIndo(false);
+    if (r.tipo === "atual") {
+      toast.success(`Você já está na versão mais nova (${BUILD_ATUAL}).`, {
+        action: { label: "Recarregar assim mesmo", onClick: () => { setIndo(true); void atualizarAgora(); } },
+      });
+    } else {
+      toast.error("Não deu para conferir agora (sem internet?). Tente de novo em instantes.", {
+        action: { label: "Recarregar", onClick: () => { setIndo(true); void atualizarAgora(); } },
+      });
+    }
+  };
+  return (
+    <Button type="button" variant={compacto ? "link" : "outline"} size="sm" disabled={indo}
+      className={`${compacto ? "h-auto p-0 text-xs" : ""} ${className}`} onClick={() => void procurar()}>
+      <RefreshCw className={`mr-1 h-4 w-4 ${indo ? "animate-spin" : ""}`} aria-hidden />{indo ? "Procurando…" : "Atualizar versão"}
+    </Button>
+  );
 };
 
 export const RelatarProblema = ({ compacto = false }: { compacto?: boolean }) => {

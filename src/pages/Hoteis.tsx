@@ -24,6 +24,7 @@ import AuthDialog from "@/components/AuthDialog";
 import ProfileDialog from "@/components/ProfileDialog";
 import { useAuth } from "@/hooks/useAuth";
 import { fmtExibir, useCambio } from "@/lib/cambio";
+import { BotaoAtualizarVersao } from "@/components/AppRemoto";
 import {
   RAIOS,
   buscarHoteisNoRaio,
@@ -1245,6 +1246,7 @@ export default function Hoteis() {
       </main>
       <footer className="border-t border-border/50 py-6 px-4 text-center text-xs text-muted-foreground">
         Mapa e dados de hotéis © OpenStreetMap. Preços de referência; confirme o valor final no site do hotel.
+        <div className="mt-2"><BotaoAtualizarVersao compacto /></div>
       </footer>
       {dialogs}
     </div>

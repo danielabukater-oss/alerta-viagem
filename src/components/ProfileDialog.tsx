@@ -1,6 +1,6 @@
 import { useRef, useEffect, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { RelatarProblema } from "@/components/AppRemoto";
+import { BotaoAtualizarVersao, RelatarProblema } from "@/components/AppRemoto";
 import InstalarApp from "@/components/InstalarApp";
 import { BUILD_ATUAL } from "@/lib/versao";
 import { Button } from "@/components/ui/button";
@@ -120,7 +120,7 @@ const ProfileDialog = ({ open, onOpenChange }: { open: boolean; onOpenChange: (o
         </form>
         <div className="flex items-center justify-between gap-2 border-t pt-3 text-xs text-muted-foreground">
           <RelatarProblema compacto />
-          <span>Versão {BUILD_ATUAL}</span>
+          <span className="flex items-center gap-2">Versão {BUILD_ATUAL} <BotaoAtualizarVersao compacto /></span>
         </div>
       </DialogContent>
     </Dialog>

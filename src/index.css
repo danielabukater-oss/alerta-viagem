@@ -92,3 +92,41 @@ All colors MUST be HSL.
     @apply bg-background text-foreground;
   }
 }
+
+/* ---------- Modo app (só no app instalado, tela cheia; o site no navegador não muda) ---------- */
+/* <html class="modo-app"> vem de src/lib/app.ts (display-mode: standalone). */
+@layer base {
+  .modo-app body {
+    /* espaço para a barra de baixo + a área do gesto/home do celular */
+    padding-bottom: calc(4.25rem + env(safe-area-inset-bottom));
+    -webkit-tap-highlight-color: transparent;
+  }
+  /* iPhone: campos com letra < 16px dão zoom ao tocar; no app ficam em 16px. */
+  .modo-app input,
+  .modo-app select,
+  .modo-app textarea {
+    font-size: 16px;
+  }
+  /* Botões e links da barra não ficam "selecionados" ao segurar o dedo. */
+  .modo-app .barra-app {
+    padding-bottom: env(safe-area-inset-bottom);
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  /* A troca Passagens/Hotéis/Cruzeiros fica na barra de baixo. */
+  .modo-app .app-esconder {
+    display: none;
+  }
+  /* Faixas fixas embaixo (nova versão, total da viagem) ficam acima da barra. */
+  .modo-app .app-acima-barra {
+    bottom: calc(4.25rem + env(safe-area-inset-bottom));
+  }
+  /* Avisos (toasts) acima da barra. */
+  .modo-app [data-sonner-toaster][data-y-position="bottom"] {
+    bottom: calc(4.75rem + env(safe-area-inset-bottom)) !important;
+  }
+  /* Topo do app (sem barra do navegador): respeita o recorte/relógio do iPhone. */
+  .modo-app .app-topo {
+    padding-top: max(0.75rem, env(safe-area-inset-top));
+  }
+}

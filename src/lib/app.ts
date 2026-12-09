@@ -32,8 +32,27 @@ export function deveRegistrar(host: string, emIframe: boolean, producao: boolean
   return true;
 }
 
+/**
+ * Modo app (só no app instalado, tela cheia): marca <html class="modo-app"> para o CSS e a barra de baixo.
+ * No navegador (site) nada muda.
+ */
+function marcarModoApp() {
+  document.documentElement.classList.toggle("modo-app", estaInstalado());
+}
+
+/** Depois de "Atualizar versão" a página abre com ?atualizado=...: tira da barra de endereço. */
+function limparMarcaAtualizacao() {
+  const u = new URL(location.href);
+  if (!u.searchParams.has("atualizado")) return;
+  u.searchParams.delete("atualizado");
+  history.replaceState(history.state, "", u.pathname + (u.search || "") + u.hash);
+}
+
 export function iniciarApp() {
   if (typeof window === "undefined") return;
+  marcarModoApp();
+  try { window.matchMedia?.("(display-mode: standalone)").addEventListener?.("change", marcarModoApp); } catch { /* navegador antigo */ }
+  try { limparMarcaAtualizacao(); } catch { /* segue */ }
   window.addEventListener("beforeinstallprompt", (e) => {
     e.preventDefault(); // guarda para o botão "Instalar app"
     eventoGuardado = e as EventoInstalar;
@@ -70,4 +89,16 @@ export function useInstalarApp() {
       return outcome === "accepted";
     },
   };
+}
+
+/** O app está aberto em tela cheia (instalado)? Reage se mudar. */
+export function useModoApp(): boolean {
+  const [modo, setModo] = useState(estaInstalado);
+  useEffect(() => {
+    const mq = window.matchMedia?.("(display-mode: standalone)");
+    const f = () => setModo(estaInstalado());
+    mq?.addEventListener?.("change", f);
+    return () => mq?.removeEventListener?.("change", f);
+  }, []);
+  return modo;
 }

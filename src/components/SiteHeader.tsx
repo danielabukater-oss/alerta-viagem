@@ -29,7 +29,7 @@ const SiteHeader = ({ onLogin, onProfile }: Props) => {
 
   return (
     <>
-      <header className="mx-auto w-full px-3 sm:px-4 py-3 sm:py-4 max-w-3xl flex items-center justify-between gap-2">
+      <header className="app-topo mx-auto w-full px-3 sm:px-4 py-3 sm:py-4 max-w-3xl flex items-center justify-between gap-2">
         <Link to="/" className="flex items-center gap-2 font-bold text-lg min-w-0">
           <Plane className="w-5 h-5 text-primary shrink-0" aria-hidden /> <span className="truncate">Alerta de Viagem</span>
         </Link>
@@ -51,7 +51,8 @@ const SiteHeader = ({ onLogin, onProfile }: Props) => {
           <Button size="sm" onClick={onLogin}><LogIn className="w-4 h-4 mr-1" aria-hidden />Entrar</Button>
         )}
       </header>
-      <nav className="mx-auto w-full max-w-3xl px-3 sm:px-4 pb-3" aria-label="Trocar de seção">
+      {/* No app instalado esta linha some: a barra de baixo (BarraApp) faz a troca de seção. */}
+      <nav className="app-esconder mx-auto w-full max-w-3xl px-3 sm:px-4 pb-3" aria-label="Trocar de seção">
         <div className="flex gap-1 rounded-lg bg-muted p-1">
           {tab("/", "Passagens", Plane)}
           {hoteis && tab("/hoteis", "Hotéis", BedDouble)}

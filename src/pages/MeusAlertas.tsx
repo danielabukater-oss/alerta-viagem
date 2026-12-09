@@ -690,7 +690,7 @@ export default function MeusAlertas() {
       </main>
 
       {marcados.length > 0 && (
-        <div className="fixed inset-x-0 bottom-0 z-30 bg-gradient-to-r from-emerald-600 to-cyan-700 text-white shadow-[0_-4px_16px_rgba(0,0,0,0.18)]">
+        <div className="app-acima-barra fixed inset-x-0 bottom-0 z-30 bg-gradient-to-r from-emerald-600 to-cyan-700 text-white shadow-[0_-4px_16px_rgba(0,0,0,0.18)]">
           <button type="button" className="mx-auto flex w-full max-w-3xl items-center justify-between gap-2 px-3 py-2.5 text-left sm:px-4" onClick={() => document.getElementById("planeje")?.scrollIntoView({ behavior: "smooth", block: "start" })}>
             <span className="flex min-w-0 items-center gap-2 text-sm font-semibold"><Wallet className="h-5 w-5 shrink-0" aria-hidden />
               <span className="truncate">{marcados.length} {marcados.length === 1 ? "item" : "itens"}{diasViagem != null ? ` · ${diasViagem} dia${diasViagem > 1 ? "s" : ""}` : ""}{aproximado && diasViagem != null ? " (aprox.)" : ""}</span>

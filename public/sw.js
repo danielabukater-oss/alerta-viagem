@@ -2,7 +2,7 @@
 // Regra: o app SEMPRE busca dados atuais na internet (preços, alertas, login nunca vêm do cache).
 // O cache só guarda a "casca" do app (arquivos de /assets com nome versionado, ícones) para abrir rápido
 // e mostrar uma tela de "sem internet" em vez de erro quando o celular está offline.
-const VERSAO = "av-2026-12-06";
+const VERSAO = "av-2026-12-09";
 const CASCA = `casca-${VERSAO}`;
 
 self.addEventListener("install", (e) => {
@@ -22,11 +22,14 @@ self.addEventListener("fetch", (e) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return; // Supabase, Banco Central, Xotelo etc.: sempre direto na rede
 
-  // Páginas: rede primeiro (versão nova do site na hora); sem internet, a última casca guardada.
+  // Páginas: rede primeiro, SEM o cache do navegador (cache: "no-store"), para o app nunca abrir a versão
+  // antiga do site depois de uma publicação; sem internet, a última casca guardada.
   if (req.mode === "navigate") {
     e.respondWith(
-      fetch(req)
+      fetch(req.url, { cache: "no-store", credentials: "same-origin" })
         .then((r) => {
+          // Página que redireciona: deixa o navegador seguir (resposta redirecionada não serve para navegação).
+          if (r.redirected) return Response.redirect(r.url, 302);
           const copia = r.clone();
           caches.open(CASCA).then((c) => c.put("/", copia)).catch(() => {});
           return r;

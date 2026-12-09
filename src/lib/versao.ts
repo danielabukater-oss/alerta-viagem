@@ -28,13 +28,33 @@ export async function lerControle(): Promise<ControleApp | null> {
   } catch { return null; }
 }
 
-/** Recarrega já com a versão nova: pede ao service worker para se atualizar e abre a página de novo. */
-export async function atualizarAgora() {
+/**
+ * Atualiza de verdade (site e app): pede ao service worker a versão nova, apaga os arquivos guardados
+ * no celular (só a "casca" do app; login e alertas ficam no servidor) e abre a página de novo com um
+ * endereço novo (?atualizado=...), para o navegador não reaproveitar a página antiga.
+ */
+export async function atualizarAgora(publicada?: string | null) {
   try {
     const reg = await navigator.serviceWorker?.getRegistration();
     await reg?.update();
   } catch { /* segue */ }
-  location.reload();
+  try {
+    if ("caches" in window) { const nomes = await caches.keys(); await Promise.all(nomes.map((n) => caches.delete(n))); }
+  } catch { /* segue */ }
+  const u = new URL(location.href);
+  u.searchParams.set("atualizado", publicada || String(Date.now()));
+  location.replace(u.toString());
+}
+
+export type ResultadoProcura = { tipo: "nova"; publicada: string } | { tipo: "atual" } | { tipo: "sem_resposta" };
+
+/** Botão "Procurar atualização": confere a versão publicada agora. */
+export async function procurarAtualizacao(): Promise<ResultadoProcura> {
+  const [publicada, controle] = await Promise.all([versaoPublicada(), lerControle()]);
+  if (!publicada) return { tipo: "sem_resposta" };
+  const s = decidirAtualizacao(BUILD_ATUAL, publicada, controle);
+  if (s.tipo === "atual") return { tipo: "atual" };
+  return { tipo: "nova", publicada };
 }
 
 /** Confere ao abrir, ao voltar para o app e a cada 30 minutos. */
