@@ -646,3 +646,78 @@ export const COR_SITUACAO: Record<SituacaoAlerta, { cartao: string; texto: strin
   sem_alvo: { cartao: "border-blue-200 bg-blue-50/40", texto: "text-blue-800", rotulo: "Sem alvo definido" },
   nao_comparavel: { cartao: "border-slate-200", texto: "text-slate-600", rotulo: "Moeda diferente do alvo" },
 };
+
+// ---------------- Melhores opções do alerta (agrupadas de forma inteligente) ----------------
+
+/**
+ * Uma "opção" = várias datas do MESMO cruzeiro (companhia, navio, embarque, desembarque, noites) com o
+ * MESMO preço atual. Assim "MSC Musica Santos→Santos 3 noites US$ 434" aparece uma vez com as datas
+ * 10/12, 19/03, 29/03… em vez de 3 linhas iguais.
+ * A variação compara SEMPRE a mesma saída com ela mesma (mesmo navio e mesma data), nunca datas diferentes:
+ * anterior = último preço diferente daquela saída; desde = desde quando está no preço atual.
+ */
+export interface OpcaoCruzeiro {
+  chave: string;
+  saidas: Saida[];
+  preco: Preco;
+  /** Preço anterior (mesma saída), quando mudou; null = nunca mudou desde a 1ª coleta. */
+  anterior: number | null;
+  /** Variação em % contra o preço anterior da mesma saída. */
+  pct: number | null;
+  /** Quantas destas datas mudaram de preço (as outras seguem iguais). */
+  mudaram: number;
+  /** Desde quando (data da coleta) está neste preço. */
+  desde: string;
+  /** Menor e maior já vistos nestas datas (mesma moeda). */
+  menorJa: number;
+  maiorJa: number;
+  /** Quantas coletas de preço existem para estas datas. */
+  coletas: number;
+}
+
+export function opcoesAgrupadas(saidas: Saida[], precos: Preco[], hoje: string, porDia = false): OpcaoCruzeiro[] {
+  const porSaida = new Map<string, Preco[]>();
+  for (const p of precos) if (p.sailing_id) { const l = porSaida.get(p.sailing_id) ?? []; l.push(p); porSaida.set(p.sailing_id, l); }
+  const grupos = new Map<string, { saidas: Saida[]; preco: Preco }>();
+  for (const s of saidas) {
+    if (s.kind === "escala" || s.embark_date < hoje) continue;
+    const hist = (porSaida.get(s.id) ?? []).slice().sort((a, b) => a.observed_at.localeCompare(b.observed_at));
+    const atual = hist[hist.length - 1];
+    if (!atual) continue;
+    const k = [norm(s.line), norm(s.ship), norm(s.embark_port), norm(s.disembark_port), s.nights ?? "", atual.currency, Number(atual.price)].join("|");
+    const g = grupos.get(k);
+    if (g) { g.saidas.push(s); if (atual.observed_at > g.preco.observed_at) g.preco = atual; } else grupos.set(k, { saidas: [s], preco: atual });
+  }
+  const out: OpcaoCruzeiro[] = [];
+  for (const [chave, g] of grupos) {
+    g.saidas.sort((a, b) => a.embark_date.localeCompare(b.embark_date));
+    const anteriores: number[] = [];
+    let desde = g.preco.observed_at, menorJa = Infinity, maiorJa = -Infinity, coletas = 0;
+    for (const s of g.saidas) {
+      const hist = (porSaida.get(s.id) ?? []).filter((p) => p.currency === g.preco.currency).sort((a, b) => a.observed_at.localeCompare(b.observed_at));
+      coletas += hist.length;
+      for (const p of hist) { menorJa = Math.min(menorJa, Number(p.price)); maiorJa = Math.max(maiorJa, Number(p.price)); }
+      // fim da série: preço atual; volta até achar um preço diferente (= o anterior da MESMA saída)
+      let i = hist.length - 1;
+      while (i > 0 && Number(hist[i - 1].price) === Number(g.preco.price)) i--;
+      if (hist[i] && hist[i].observed_at < desde) desde = hist[i].observed_at;
+      if (i > 0) anteriores.push(Number(hist[i - 1].price));
+    }
+    // anterior mais comum entre as datas que mudaram (normalmente é o mesmo para todas)
+    const cont = new Map<number, number>();
+    for (const v of anteriores) cont.set(v, (cont.get(v) ?? 0) + 1);
+    const anterior = anteriores.length ? [...cont.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0][0] : null;
+    const atual = Number(g.preco.price);
+    out.push({
+      chave, saidas: g.saidas, preco: g.preco, anterior, mudaram: anteriores.length,
+      pct: anterior ? Math.round(((atual - anterior) / anterior) * 1000) / 10 : null,
+      desde, menorJa: Number.isFinite(menorJa) ? menorJa : atual, maiorJa: Number.isFinite(maiorJa) ? maiorJa : atual, coletas,
+    });
+  }
+  const valor = (o: OpcaoCruzeiro) => {
+    const n = porDia && o.saidas[0].nights ? o.saidas[0].nights : 1;
+    const brl = paraBRL(Number(o.preco.price), o.preco.currency);
+    return [brl == null ? 1 : 0, (brl ?? Number(o.preco.price)) / n] as const;
+  };
+  return out.sort((a, b) => { const [ga, va] = valor(a), [gb, vb] = valor(b); return ga - gb || va - vb || a.saidas[0].embark_date.localeCompare(b.saidas[0].embark_date); });
+}

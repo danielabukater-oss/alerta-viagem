@@ -8,6 +8,7 @@ import {
   filtrarSaidas,
   linkCompraSaida,
   linksOrdenadosSaida,
+  opcoesAgrupadas,
   PROMOCOES,
   linksDaSaida,
   periodoSaida,
@@ -237,4 +238,25 @@ test("links da saída: companhia → promoção → busca, Google sempre por úl
   assert.equal(q[q.length - 1].url, "https://www.costacruzeiros.com/");
   const msc = linksOrdenadosSaida({ ...costa, line: "MSC", ship: "MSC Divina" }, pax, new Set());
   assert.match(msc[0].url, /^https:\/\/www\.msccruzeiros\.com\.br\/Search-Result\?/);
+});
+
+test("melhores opções: junta datas do mesmo cruzeiro com o mesmo preço e compara cada saída com ela mesma", () => {
+  const s = (id: string, data: string, o: Partial<Saida> = {}) => saida({ id, embark_date: data, disembark_port: "Santos", nights: 3, kind: "temporada", ...o });
+  const p = (sid: string, v: number, quando: string, moeda = "USD") => ({ id: sid + quando, sailing_id: sid, price: v, currency: moeda, basis: "", source: "CruiseMapper", source_url: null, observed_at: quando }) as Preco;
+  const saidas = [s("a", "2027-03-19"), s("b", "2027-03-29"), s("c", "2027-03-22", { nights: 4 }), s("d", "2026-12-01")];
+  const precos = [
+    p("a", 459, "2026-12-01T10:00:00Z"), p("a", 434, "2026-12-06T10:00:00Z"),
+    p("b", 434, "2026-12-01T10:00:00Z"), p("b", 434, "2026-12-06T10:00:00Z"),
+    p("c", 490, "2026-12-06T10:00:00Z"), p("d", 100, "2026-11-20T10:00:00Z"),
+  ];
+  const ops = opcoesAgrupadas(saidas, precos, "2026-12-10");
+  assert.equal(ops.length, 2); // "d" já partiu; "c" tem outra duração
+  assert.deepEqual(ops[0].saidas.map((x) => x.id), ["a", "b"]);
+  assert.equal(ops[0].anterior, 459);
+  assert.equal(ops[0].mudaram, 1); // só a saída "a" mudou; "b" sempre custou 434
+  assert.equal(ops[0].pct, -5.4);
+  assert.equal(ops[0].desde, "2026-12-01T10:00:00Z"); // "b" já estava em 434 desde 01/12
+  assert.equal(ops[0].menorJa, 434);
+  assert.equal(ops[0].maiorJa, 459);
+  assert.equal(ops[1].anterior, null);
 });

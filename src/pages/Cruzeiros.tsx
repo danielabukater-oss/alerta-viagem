@@ -50,6 +50,8 @@ import {
   fmtPreco,
   lerValor,
   linkCompraSaida,
+  opcoesAgrupadas,
+  type OpcaoCruzeiro,
   linksDaSaida,
   linksDeBusca,
   periodoSaida,
@@ -308,6 +310,59 @@ const STATUS_TXT: Record<Monitorado["status"], string> = { ativo: "Ativo", pausa
 type Avaliado = ReturnType<typeof avaliarAlertas>[number];
 type Grupo = { chave: string; titulo: string; nome: string | null; itens: Avaliado[] };
 type ResultadoBusca = { em: string; ofertas: { saida: Saida; preco: Preco }[]; qtd: number };
+/** Uma linha de "Melhores opções encontradas": preço na unidade do alvo, variação da mesma saída e as datas (cada uma com link). */
+function OpcaoLinha({ o, m, paxN, pax }: { o: OpcaoCruzeiro; m: Monitorado; paxN: number; pax: { adultos: number; criancas: number } }) {
+  const [todas, setTodas] = useState(false);
+  const s0 = o.saidas[0];
+  const v = (x: number) => valorNaBase(x, m.target_basis, paxN, m.cabins, s0.nights);
+  const atual = v(Number(o.preco.price));
+  const unidade = rotuloUnidade(m.target_basis, paxN, m.cabins);
+  const fmtU = (x: number | null) => (x == null ? "—" : `${fmtPreco(x, o.preco.currency)}`);
+  const principal = linkCompraSaida(s0, pax);
+  const datas = todas ? o.saidas : o.saidas.slice(0, 6);
+  const dm = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
+  return (
+    <div className="space-y-1.5 rounded-md border bg-card p-2 text-sm">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="font-semibold leading-tight">{s0.ship} <span className="text-xs font-normal text-muted-foreground">· {s0.line}</span></p>
+          <p className="text-xs">{s0.embark_port} → {s0.disembark_port ?? "?"}{s0.nights ? ` · ${s0.nights} noites` : ""} · {o.saidas.length} data{o.saidas.length > 1 ? "s" : ""}</p>
+        </div>
+        <div className="shrink-0 text-right">
+          <p className="text-base font-bold leading-tight text-green-700">{fmtU(atual ?? Number(o.preco.price))}</p>
+          <p className="text-[10px] leading-tight text-muted-foreground">{atual != null ? unidade : "por pessoa"}{m.target_basis !== "pessoa" ? ` · ${fmtPreco(Number(o.preco.price), o.preco.currency)}/pessoa` : ""}</p>
+        </div>
+      </div>
+      <p className="text-xs">
+        {o.pct != null && o.anterior != null ? (
+          <span className={o.pct < 0 ? "font-semibold text-green-700" : "font-semibold text-red-700"}>
+            {o.pct < 0 ? "↓ baixou" : "↑ subiu"} {Math.abs(o.pct)}% (era {fmtU(v(o.anterior) ?? o.anterior)}){o.mudaram < o.saidas.length ? ` em ${o.mudaram} de ${o.saidas.length} datas` : ""}
+          </span>
+        ) : <span className="text-muted-foreground">sem mudança de preço</span>}
+        <span className="text-muted-foreground"> · neste preço desde {fmtData(o.desde.slice(0, 10))}</span>
+        {o.coletas > o.saidas.length && <span className="text-muted-foreground"> · menor já visto {fmtU(v(o.menorJa) ?? o.menorJa)}, maior {fmtU(v(o.maiorJa) ?? o.maiorJa)}</span>}
+      </p>
+      <div className="flex flex-wrap gap-1">
+        {datas.map((s) => (
+          <a key={s.id} href={linkCompraSaida(s, pax).url} target="_blank" rel="noopener noreferrer"
+            className="rounded-full border border-green-300 bg-green-50 px-2 py-0.5 text-[11px] text-green-900 hover:bg-green-100">
+            {dm(s.embark_date)}{s.disembark_date ? ` a ${dm(s.disembark_date)}` : ""}
+          </a>
+        ))}
+        {o.saidas.length > 6 && (
+          <button type="button" className="rounded-full border px-2 py-0.5 text-[11px]" onClick={() => setTodas(!todas)}>{todas ? "menos" : `+${o.saidas.length - 6} datas`}</button>
+        )}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <a href={principal.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 rounded-md bg-green-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-green-800">
+          Ver em {principal.fonte.replace(/ \(mesma data\)| — página oficial desta saída| \(página da companhia\)/, "")} · {dm(s0.embark_date)} <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+        </a>
+        <span className="text-[11px] text-muted-foreground">{o.preco.source} · coletado {dataHora(o.preco.observed_at)}</span>
+      </div>
+    </div>
+  );
+}
+
 /** Uma verificação do alerta (cruise_alert_history), com a saída mais barata daquele dia. */
 type HistAlerta = {
   alert_id: string; dia: string; checked_at: string; sailing_id: string | null; price: number; currency: string;
@@ -337,6 +392,8 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
   const [novaSel, setNovaSel] = useState<Set<string>>(new Set());
   const [editando, setEditando] = useState<Monitorado | null>(null);
   const [verHist, setVerHist] = useState<Record<string, boolean>>({});
+  const [verOpcoes, setVerOpcoes] = useState<Record<string, boolean>>({});
+  const [maisOpcoes, setMaisOpcoes] = useState<Record<string, boolean>>({});
   const hoje = hojeSP();
   // Histórico de cada alerta: 1 registro por dia de verificação (gravado pelo banco, ver docs/sql/cruzeiros_historico_links.sql).
   const historico = useQuery({
@@ -488,7 +545,7 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
   }
 
   const cartao = (a: Avaliado) => {
-    const { m, saida, preco, qtd, encerrado } = a;
+    const { m, saida, preco, qtd, encerrado, casa } = a;
     const sit = sitDe(a);
     const cor = COR_SITUACAO[sit];
     const cmp = compararAlvo(preco, m.target_price, m.target_basis, m.currency, m.adults + m.children_ages.length, m.cabins, saida?.nights);
@@ -522,6 +579,35 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
         <LinksCompra principal={compra ? { rotulo: `Ver esta saída · ${compra.fonte.replace(/ \(mesma data\)| — página oficial/, "")}${preco ? ` · ${textoNaBase(preco, m.target_basis, m.adults + m.children_ages.length, m.cabins, saida?.nights)}` : ""}`, url: compra.url }
             : preco?.source_url ? { rotulo: `Ver melhor preço · ${preco.source}`, url: preco.source_url } : null}
           outros={[...(preco?.source_url ? [{ nome: `Fonte do preço (${preco.source})`, url: preco.source_url }] : []), ...links.map((l) => ({ nome: l.fonte, url: l.url }))]} />
+        {(() => {
+          // "Melhores opções encontradas" (botão verde, como em Passagens): datas do mesmo cruzeiro com o mesmo preço
+          // juntas numa linha; a variação compara cada saída com ela mesma (mesmo navio e data) ao longo das coletas.
+          const opcoes = opcoesAgrupadas(casa, precos, hoje, m.target_basis === "dia_pessoa");
+          if (!opcoes.length) return null;
+          const aberto = !!verOpcoes[m.id];
+          const lista = maisOpcoes[m.id] ? opcoes : opcoes.slice(0, 5);
+          const paxN = m.adults + m.children_ages.length;
+          return (
+            <div className="rounded-lg border">
+              <Button type="button" variant="ghost" aria-expanded={aberto} onClick={() => setVerOpcoes((v) => ({ ...v, [m.id]: !aberto }))}
+                className={`flex w-full items-center justify-between px-3 py-2 text-sm font-semibold ${aberto ? "bg-green-700 text-white hover:bg-green-800 hover:text-white" : "bg-green-100 text-green-900 hover:bg-green-200 hover:text-green-900"}`}>
+                Melhores opções encontradas ({opcoes.length})
+                <ChevronDown className={`h-4 w-4 transition-transform ${aberto ? "rotate-180" : ""}`} aria-hidden />
+              </Button>
+              {aberto && (
+                <div className="space-y-2 p-2">
+                  {lista.map((o) => <OpcaoLinha key={o.chave} o={o} m={m} paxN={paxN} pax={pax} />)}
+                  {opcoes.length > 5 && (
+                    <Button size="sm" variant="ghost" className="w-full text-xs" onClick={() => setMaisOpcoes((v) => ({ ...v, [m.id]: !v[m.id] }))}>
+                      {maisOpcoes[m.id] ? "Mostrar menos" : `Ver mais ${opcoes.length - 5} opções`}
+                    </Button>
+                  )}
+                  <p className="text-[11px] text-muted-foreground">Datas com o mesmo navio, roteiro, noites e preço aparecem juntas. A variação compara cada saída com ela mesma (mesmo navio e mesma data) nas coletas anteriores. Toque numa data para abrir a compra dela.</p>
+                </div>
+              )}
+            </div>
+          );
+        })()}
         {(() => {
           // Gráfico = histórico do ALERTA (melhor preço de cada dia de verificação, na unidade do alvo);
           // enquanto ele tiver menos de 2 dias, usa o histórico de preços da saída monitorada.
