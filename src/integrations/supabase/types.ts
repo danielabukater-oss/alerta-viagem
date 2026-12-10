@@ -45,6 +45,52 @@ export type Database = {
         }
         Relationships: []
       }
+      app_erros: {
+        Row: {
+          aparelho: string | null
+          criado_em: string
+          detalhe: string | null
+          id: number
+          instalado: boolean | null
+          mensagem: string
+          pagina: string | null
+          resolvido: boolean
+          resolvido_em: string | null
+          tipo: string
+          user_id: string | null
+          versao: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          aparelho?: string | null
+          criado_em?: string
+          detalhe?: string | null
+          id?: number
+          instalado?: boolean | null
+          mensagem: string
+          pagina?: string | null
+          resolvido?: boolean
+          resolvido_em?: string | null
+          tipo: string
+          user_id?: string | null
+          versao?: string | null
+        }
+        Update: {
+          aparelho?: string | null
+          criado_em?: string
+          detalhe?: string | null
+          id?: number
+          instalado?: boolean | null
+          mensagem?: string
+          pagina?: string | null
+          resolvido?: boolean
+          resolvido_em?: string | null
+          tipo?: string
+          user_id?: string | null
+          versao?: string | null
+        }
+        Relationships: []
+      }
       app_settings: {
         Row: {
           key: string
@@ -1005,6 +1051,11 @@ export type Database = {
           ip: string
         }[]
       }
+      admin_app_controle: {
+        Args: { p_build_minimo: string; p_mensagem: string }
+        Returns: Json
+      }
+      admin_app_erros: { Args: { p_dias?: number }; Returns: Json }
       admin_block_contact: {
         Args: { p_kind: string; p_note?: string; p_value: string }
         Returns: undefined
@@ -1039,11 +1090,32 @@ export type Database = {
       }
       admin_monitor: { Args: Record<PropertyKey, never>; Returns: Json }
       admin_norm_phone: { Args: { p: string }; Returns: string }
+      admin_resolver_erro: {
+        Args: {
+          p_id?: number
+          p_mensagem: string
+          p_resolvido?: boolean
+          p_tipo: string
+        }
+        Returns: undefined
+      }
       admin_set_user_blocked: {
         Args: { p_blocked: boolean; p_user: string }
         Returns: undefined
       }
       admin_unblock_contact: { Args: { p_id: string }; Returns: undefined }
+      app_registrar_erro: {
+        Args: {
+          p_aparelho?: string
+          p_detalhe?: string
+          p_instalado?: boolean
+          p_mensagem: string
+          p_pagina?: string
+          p_tipo: string
+          p_versao?: string
+        }
+        Returns: undefined
+      }
       callmebot_buscar: { Args: Record<PropertyKey, never>; Returns: undefined }
       callmebot_formatar: { Args: { d: string }; Returns: string }
       callmebot_processar: { Args: Record<PropertyKey, never>; Returns: Json }
