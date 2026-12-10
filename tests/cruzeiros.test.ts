@@ -7,6 +7,8 @@ import {
   compararAlvo,
   filtrarSaidas,
   linkCompraSaida,
+  linksOrdenadosSaida,
+  PROMOCOES,
   linksDaSaida,
   periodoSaida,
   linksDeBusca,
@@ -216,7 +218,23 @@ test("link de compra abre a saída: oficial, senão MSC na mesma data, senão bu
   assert.equal(msc.searchParams.get("departureDateFrom"), "15/12/2026");
   assert.equal(msc.searchParams.get("departureDateTo"), "15/12/2026");
   assert.equal(msc.searchParams.get("passengers"), "2|1|0|0");
+  // Corazul não tem site próprio de venda: vai para o site de promoção (nunca direto para o Google).
   const outro = linkCompraSaida({ ...base, line: "Corazul Cruceros", ship: "Buenavista", official_url: null }, pax);
-  assert.equal(outro.tipo, "google");
-  assert.match(decodeURIComponent(outro.url), /Buenavista Santos 15\/12\/2026 3 noites/);
+  assert.equal(outro.url, PROMOCOES.corazul);
+});
+
+test("links da saída: companhia → promoção → busca, Google sempre por último, quebrados no fim", () => {
+  const pax = { adultos: 2, criancas: 0 };
+  const costa = { line: "Costa", ship: "Costa Diadema", embark_port: "Santos", embark_country: "Brasil", embark_date: "2026-12-20", nights: 7, official_url: null, source_url: "https://www.cruisemapper.com/x" };
+  const l = linksOrdenadosSaida(costa, pax, new Set());
+  assert.equal(l[0].url, "https://www.costacruzeiros.com/");
+  assert.equal(l[0].grupo, "companhia");
+  const ordem = l.map((x) => x.grupo);
+  assert.deepEqual(ordem, [...ordem].sort((a, b) => ["companhia", "promocao", "busca"].indexOf(a) - ["companhia", "promocao", "busca"].indexOf(b)));
+  assert.ok(l.findIndex((x) => x.tipo === "google") > l.findIndex((x) => x.grupo === "promocao"));
+  const q = linksOrdenadosSaida(costa, pax, new Set(["https://www.costacruzeiros.com/"]));
+  assert.notEqual(q[0].url, "https://www.costacruzeiros.com/");
+  assert.equal(q[q.length - 1].url, "https://www.costacruzeiros.com/");
+  const msc = linksOrdenadosSaida({ ...costa, line: "MSC", ship: "MSC Divina" }, pax, new Set());
+  assert.match(msc[0].url, /^https:\/\/www\.msccruzeiros\.com\.br\/Search-Result\?/);
 });

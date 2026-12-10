@@ -24,8 +24,9 @@ import { obsDoAlerta, useHotelAlerts } from "@/components/HotelAlertsPanel";
 import { ChaveAgrupar, encerrado, lerPreferencia, gravarPreferencia, type ModoAgrupar } from "@/components/PriceVisuals";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
-import { FILTROS_PADRAO, fimDaSaida, linkCompraSaida, linksDaSaida, linksDeBusca, periodoSaida, rotuloBaseAlvo, type Monitorado, type Saida } from "@/lib/cruzeiros";
+import { FILTROS_PADRAO, fimDaSaida, linksDaSaida, linksDeBusca, periodoSaida, rotuloBaseAlvo, type Monitorado, type Saida } from "@/lib/cruzeiros";
 import { linksComparacao } from "@/lib/hotelBuscaLocal";
+import { useLinksCruzeiros } from "@/lib/linksCruzeiros";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = supabase as any;
@@ -99,6 +100,7 @@ export default function MeusAlertas() {
   const ordem = "data" as "data" | "menor" | "maior"; // ordem por data (os sites têm os outros filtros)
   const [fechados, setFechados] = useState<Record<string, boolean>>({});
 
+  useLinksCruzeiros(); // links de cruzeiro quebrados (verificador automático do site) vão para o fim
   const voos = useFlightAlerts();
   const hoteis = useHotelAlerts();
   const cruzeiros = useQuery({
@@ -117,7 +119,7 @@ export default function MeusAlertas() {
     queryKey: ["cruise-sailings-alertas", idsSaidas.join(",")], enabled: idsSaidas.length > 0,
     queryFn: async () => {
       const [{ data, error }, { data: pr }] = await Promise.all([
-        db.from("cruise_sailings").select("id, ship, line, embark_port, embark_country, embark_date, disembark_port, disembark_date, nights, itinerary, official_url").in("id", idsSaidas),
+        db.from("cruise_sailings").select("id, ship, line, embark_port, embark_country, embark_date, disembark_port, disembark_date, nights, itinerary, official_url, source_url").in("id", idsSaidas),
         db.from("cruise_prices").select("sailing_id, price, currency, basis, source, source_url, observed_at").in("sailing_id", idsSaidas).order("observed_at", { ascending: false }).limit(500),
       ]);
       if (error) throw error;
@@ -263,15 +265,12 @@ export default function MeusAlertas() {
       ];
       const paxL = { adultos: m.adults, criancas: m.children_ages?.length ?? 0 };
       const linksCruzeiro = [
-        // 1º: a página de compra desta saída (oficial / MSC na mesma data); a fonte do preço vem depois.
-        ...(saida ? [(() => { const l = linkCompraSaida({ ...saida, line: saida.line ?? "" }, paxL); return { nome: `Comprar · ${l.fonte}`, url: l.url }; })()] : []),
+        // Ordem (Daniel): 1º companhia (o 1º é o de comprar), depois sites de promoção, por último buscas e a fonte do preço.
+        ...(saida
+          ? linksDaSaida({ ...saida, line: saida.line ?? "", itinerary: saida.itinerary ?? [] } as unknown as Saida, paxL).map((l, i) => ({ nome: i === 0 ? `Comprar · ${l.fonte}` : l.fonte, url: l.url }))
+          : linksDeBusca({ ...FILTROS_PADRAO, ...(m.search ?? {}) }, paxL).map((l) => ({ nome: l.fonte, url: l.url }))),
         ...(pc?.source_url ? [{ nome: `Fonte do preço (${pc.source})`, url: pc.source_url }] : []),
-        // Onde comprar: links da própria saída (oficial, MSC/Costa, CVC, Vacations To Go, Google) ou da busca salva.
-        ...(() => {
-          const ls = saida ? linksDaSaida({ ...saida, itinerary: saida.itinerary ?? [] } as unknown as Saida, paxL) : linksDeBusca({ ...FILTROS_PADRAO, ...(m.search ?? {}) }, paxL);
-          return ls.map((l) => ({ nome: l.fonte, url: l.url }));
-        })(),
-      ].filter((l, i, arr) => arr.findIndex((x) => x.url === l.url) === i).slice(0, 6);
+      ].filter((l, i, arr) => arr.findIndex((x) => x.url === l.url) === i).slice(0, 8);
       out.push({
         ficha: fichaCruzeiro, links: linksCruzeiro,
         id: `cruzeiro:${m.id}`, tipo: "cruzeiro", titulo: m.label,

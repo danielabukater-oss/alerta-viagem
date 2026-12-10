@@ -29,15 +29,28 @@ function periodo(s: any): string {
   const datas = !fim || fim === ini ? fmtD(ini) : ini.slice(0, 4) === fim.slice(0, 4) ? `${dm(ini)} a ${fmtD(fim)}` : `${fmtD(ini)} a ${fmtD(fim)}`;
   return s.nights ? `${datas} · ${s.nights} noites` : datas;
 }
-// Link que já abre a compra da saída (igual a linkCompraSaida em src/lib/cruzeiros.ts): página oficial,
-// senão a busca da MSC filtrada na data de embarque e passageiros, senão a busca na web por navio + porto + data.
+// Link que já abre a compra da saída (igual ao 1º de linksOrdenadosSaida em src/lib/cruzeiros.ts):
+// 1º companhia (página oficial da saída → MSC filtrada na data e passageiros → página da companhia),
+// 2º site de promoção (Corazul não tem site próprio de venda), Google só se não houver nada.
+const LINHAS: [string, string][] = [
+  ["costa", "https://www.costacruzeiros.com/"], ["royal", "https://www.royalcaribbean.com/cruises"], ["norwegian", "https://www.ncl.com/vacations"],
+  ["ncl", "https://www.ncl.com/vacations"], ["celebrity", "https://www.celebritycruises.com/cruises"], ["princess", "https://www.princess.com/cruise-search/"],
+  ["holland", "https://www.hollandamerica.com/en/us/find-a-cruise"], ["carnival", "https://www.carnival.com/cruise-search"],
+  ["disney", "https://disneycruise.disney.go.com/cruises-destinations/list/"], ["cunard", "https://www.cunard.com/en-us/find-a-cruise"],
+  ["virgin", "https://www.virginvoyages.com/book/voyage-planner/find-a-voyage"], ["oceania", "https://www.oceaniacruises.com/find-a-cruise"],
+  ["viking", "https://www.vikingcruises.com/oceans/search-cruises/index.html"], ["aida", "https://aida.de/kreuzfahrt"],
+];
 function linkCompra(s: any, a: any): string {
   if (s.official_url) return s.official_url;
   const dmy = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
-  if (String(s.line ?? "").trim().toLowerCase() === "msc") {
+  const linha = String(s.line ?? "").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  if (linha === "msc") {
     const p = new URLSearchParams({ area: "SOA", departureDateFrom: dmy(s.embark_date), departureDateTo: dmy(s.embark_date), passengers: `${Math.max(1, Number(a.adults) || 1)}|${a.children_ages?.length ?? 0}|0|0`, page: "1" });
     return `https://www.msccruzeiros.com.br/Search-Result?${p.toString()}`;
   }
+  const l = LINHAS.find(([k]) => linha.startsWith(k));
+  if (l) return l[1];
+  if (linha.startsWith("corazul")) return "https://www.melhoresdestinos.com.br/corazul-cruzeiros-brasil-valores.html";
   return `https://www.google.com/search?q=${encodeURIComponent(`cruzeiro ${s.ship} ${s.embark_port} ${dmy(s.embark_date)}${s.nights ? ` ${s.nights} noites` : ""}`)}`;
 }
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));

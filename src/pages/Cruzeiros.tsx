@@ -25,6 +25,7 @@ import ProfileDialog from "@/components/ProfileDialog";
 import { supabase } from "@/integrations/supabase/client";
 import { AbasSecao, ChaveAgrupar, gravarPreferencia, lerPreferencia, type ModoAgrupar } from "@/components/PriceVisuals";
 import { useAuth } from "@/hooks/useAuth";
+import { useLinksCruzeiros } from "@/lib/linksCruzeiros";
 import {
   AGRUPAMENTOS,
   COR_REGIAO,
@@ -307,6 +308,13 @@ const STATUS_TXT: Record<Monitorado["status"], string> = { ativo: "Ativo", pausa
 type Avaliado = ReturnType<typeof avaliarAlertas>[number];
 type Grupo = { chave: string; titulo: string; nome: string | null; itens: Avaliado[] };
 type ResultadoBusca = { em: string; ofertas: { saida: Saida; preco: Preco }[]; qtd: number };
+/** Uma verificação do alerta (cruise_alert_history), com a saída mais barata daquele dia. */
+type HistAlerta = {
+  alert_id: string; dia: string; checked_at: string; sailing_id: string | null; price: number; currency: string;
+  source: string | null; source_url: string | null;
+  cruise_sailings: (Pick<Saida, "ship" | "line" | "embark_port" | "embark_country" | "embark_date" | "disembark_port" | "disembark_date" | "nights" | "official_url" | "source_url">) | null;
+};
+
 type Caixa = { titulo: string; texto: string; acao: string; perigo?: boolean; rodar: () => Promise<void> } | null;
 type DialogoGrupo = { modo: "renomear"; grupo: Grupo } | { modo: "mover"; ids: string[]; rotulo: string } | { modo: "nova" } | null;
 
@@ -328,7 +336,20 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
   const [destino, setDestino] = useState<string>(SEM_VIAGEM);
   const [novaSel, setNovaSel] = useState<Set<string>>(new Set());
   const [editando, setEditando] = useState<Monitorado | null>(null);
+  const [verHist, setVerHist] = useState<Record<string, boolean>>({});
   const hoje = hojeSP();
+  // Histórico de cada alerta: 1 registro por dia de verificação (gravado pelo banco, ver docs/sql/cruzeiros_historico_links.sql).
+  const historico = useQuery({
+    queryKey: ["cruise-alert-history", itens.map((i) => i.id).join(",")], enabled: itens.length > 0,
+    queryFn: async () => {
+      const { data, error } = await db.from("cruise_alert_history")
+        .select("alert_id, dia, checked_at, sailing_id, price, currency, source, source_url, cruise_sailings(ship, line, embark_port, embark_country, embark_date, disembark_port, disembark_date, nights, official_url, source_url)")
+        .in("alert_id", itens.map((i) => i.id)).order("dia").limit(5000);
+      if (error) return [] as HistAlerta[];
+      return (data ?? []) as HistAlerta[];
+    },
+  });
+  const histDe = (id: string) => (historico.data ?? []).filter((h) => h.alert_id === id);
   const viagens = useMemo(() => [...new Set(itens.map((i) => i.trip_name).filter(Boolean) as string[])].sort((a, b) => a.localeCompare(b, "pt-BR")), [itens]);
   const avaliado = useMemo(() => avaliarAlertas(itens, saidas, precos, hoje), [itens, precos, saidas, hoje]);
   const ativos = itens.filter((m) => m.status !== "pausado").length;
@@ -362,7 +383,9 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
         const [a] = avaliarAlertas([m], dados.saidas, dados.precos, hoje);
         const ofertas = a.casa.filter((s) => s.embark_date >= hoje).map((s) => ({ saida: s, preco: ultimoPreco(dados.precos, s.id) })).filter((o): o is { saida: Saida; preco: Preco } => !!o.preco).slice(0, 5);
         novos[m.id] = { em: agora, ofertas, qtd: a.qtd };
-        const { error } = await db.from("cruise_alerts").update({ last_price: a.preco?.price ?? null, last_price_currency: a.preco?.currency ?? null, last_checked_at: agora }).eq("id", m.id);
+        // Grava também a melhor saída (busca flexível): o banco guarda o histórico do alerta a cada verificação
+        // (gatilho cruise_alert_historico → cruise_alert_history), que vira o gráfico e o "Histórico de promoções".
+        const { error } = await db.from("cruise_alerts").update({ last_price: a.preco?.price ?? null, last_price_currency: a.preco?.currency ?? null, last_checked_at: agora, ...(m.sailing_id ? {} : { best_sailing_id: a.saida?.id ?? null }) }).eq("id", m.id);
         if (error) throw error;
         // Confere no servidor: se o preço está no alvo, avisa (e-mail/WhatsApp do perfil) e marca "atingido".
         if (m.status === "ativo" && m.target_price) {
@@ -371,6 +394,7 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
         }
       }
       setResultados((r) => ({ ...r, ...novos }));
+      void historico.refetch(); // o banco acabou de gravar o preço de hoje no histórico do alerta
       if (atingidos.length) toast.success(`Alvo atingido: ${atingidos.join(" · ")}`, { duration: 10000 });
       else toast.success(lista.length > 1 ? `${lista.length} alertas atualizados com os preços mais recentes.` : "Alerta atualizado com os preços mais recentes.");
       onMudou();
@@ -499,17 +523,66 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
             : preco?.source_url ? { rotulo: `Ver melhor preço · ${preco.source}`, url: preco.source_url } : null}
           outros={[...(preco?.source_url ? [{ nome: `Fonte do preço (${preco.source})`, url: preco.source_url }] : []), ...links.map((l) => ({ nome: l.fonte, url: l.url }))]} />
         {(() => {
-          // Histórico da saída monitorada, na mesma unidade do alvo (por dia/pessoa, por pessoa, por cabine ou total).
-          const h = saida ? resumoHistorico(precos, saida.id) : null;
+          // Gráfico = histórico do ALERTA (melhor preço de cada dia de verificação, na unidade do alvo);
+          // enquanto ele tiver menos de 2 dias, usa o histórico de preços da saída monitorada.
           const paxN = m.adults + m.children_ages.length;
-          const moedaSerie = h?.atual.currency ?? m.currency;
-          const serie = (h?.serie ?? []).map((p) => ({ price: valorNaBase(p.price, m.target_basis, paxN, m.cabins, saida?.nights), t: p.observed_at }))
+          const hist = histDe(m.id);
+          const h = saida ? resumoHistorico(precos, saida.id) : null;
+          const moedaSerie = hist[hist.length - 1]?.currency ?? h?.atual.currency ?? m.currency;
+          const naMoeda = (v: number, de: string) => (de === moedaSerie ? v : converter(v, de, moedaSerie));
+          const serieAlerta = hist.map((x) => {
+            const v = naMoeda(Number(x.price), x.currency);
+            return { price: v == null ? null : valorNaBase(v, m.target_basis, paxN, m.cabins, x.cruise_sailings?.nights), t: x.checked_at };
+          }).filter((p): p is { price: number; t: string } => p.price != null);
+          const serie = serieAlerta.length >= 2 ? serieAlerta : (h?.serie ?? []).map((p) => ({ price: valorNaBase(p.price, m.target_basis, paxN, m.cabins, saida?.nights), t: p.observed_at }))
             .filter((p): p is { price: number; t: string } => p.price != null);
           const alvoSerie = m.target_price ? converter(Number(m.target_price), m.currency, moedaSerie) : null;
           const unidade = rotuloUnidade(m.target_basis, paxN, m.cabins);
           const fmtU = (v: number) => `${fmtPreco(v, moedaSerie)} ${unidade}`;
-          return <GraficoPreco serie={serie} alvo={alvoSerie} formatar={fmtU} rotulo={`Histórico do preço (${unidade})`} rodape={resumoSerie(serie, (v) => fmtPreco(v, moedaSerie))}
-            aviso={serie.length === 1 ? "O robô coleta os preços de cruzeiro todo domingo; a linha aparece a partir da 2ª coleta." : undefined} />;
+          // Histórico de promoções: os dias em que o melhor preço mudou (ou trocou de saída), mais recentes primeiro.
+          const mudancas = hist.map((x, i) => {
+            const ant = i > 0 ? hist[i - 1] : null;
+            const v = naMoeda(Number(x.price), x.currency);
+            const va = ant ? naMoeda(Number(ant.price), ant.currency) : null;
+            const valor = v == null ? null : valorNaBase(v, m.target_basis, paxN, m.cabins, x.cruise_sailings?.nights);
+            const valorAnt = va == null || !ant ? null : valorNaBase(va, m.target_basis, paxN, m.cabins, ant.cruise_sailings?.nights);
+            const pct = valor != null && valorAnt ? Math.round(((valor - valorAnt) / valorAnt) * 100) : null;
+            const trocou = !!ant && ant.sailing_id !== x.sailing_id;
+            return { x, valor, pct, trocou, primeiro: !ant };
+          }).filter((c) => c.primeiro || c.trocou || (c.pct != null && c.pct !== 0)).reverse();
+          const aberto = !!verHist[m.id];
+          return <>
+            <GraficoPreco serie={serie} alvo={alvoSerie} formatar={fmtU} rotulo={`Histórico do preço (${unidade})`} rodape={resumoSerie(serie, (v) => fmtPreco(v, moedaSerie))}
+              aviso={serie.length < 2 ? "O gráfico se forma sozinho: o site guarda o melhor preço deste alerta a cada verificação (todo dia e no “Buscar agora”)." : undefined} />
+            {!!hist.length && (
+              <div className="rounded-md border bg-background">
+                <button type="button" className="flex w-full items-center justify-between gap-2 px-2 py-1.5 text-left text-xs font-medium" aria-expanded={aberto}
+                  onClick={() => setVerHist((v) => ({ ...v, [m.id]: !aberto }))}>
+                  <span>Histórico de promoções ({mudancas.length})</span>
+                  <ChevronDown className={`h-4 w-4 transition-transform ${aberto ? "rotate-180" : ""}`} aria-hidden />
+                </button>
+                {aberto && (
+                  <ul className="space-y-1 border-t p-2 text-xs">
+                    {mudancas.map(({ x, valor, pct, trocou, primeiro }) => {
+                      const sx = x.cruise_sailings;
+                      const url = sx ? linkCompraSaida(sx, pax).url : x.source_url;
+                      return (
+                        <li key={x.dia} className="flex items-start justify-between gap-2 rounded border px-2 py-1">
+                          <span className="min-w-0">
+                            <b>{fmtData(x.dia)}</b>{" · "}
+                            {primeiro ? "início do acompanhamento" : trocou ? "nova saída mais barata" : pct != null && pct < 0 ? <span className="font-semibold text-green-700">baixou {Math.abs(pct)}%</span> : <span className="text-red-700">subiu {pct}%</span>}
+                            {sx && <span className="block text-[11px] text-muted-foreground">{sx.ship} · {sx.embark_port} · {periodoSaida(sx)}{x.source ? ` · ${x.source}` : ""}</span>}
+                          </span>
+                          {url ? <a href={url} target="_blank" rel="noopener noreferrer" className="shrink-0 font-semibold text-blue-700 underline">{valor != null ? fmtU(valor) : fmtPreco(Number(x.price), x.currency)}</a>
+                            : <b className="shrink-0">{valor != null ? fmtU(valor) : fmtPreco(Number(x.price), x.currency)}</b>}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+            )}
+          </>;
         })()}
         <div className="flex flex-wrap gap-2 border-t pt-2">
           <Button size="sm" variant="outline" className="flex-1" onClick={() => abrirMover([m.id], m.label, m.trip_name)}><FolderInput className="mr-1 h-4 w-4 shrink-0" aria-hidden />Mover</Button>
@@ -963,6 +1036,7 @@ export default function Cruzeiros() {
     try { const v = sessionStorage.getItem("cruzeiros-aba") as Aba | null; sessionStorage.removeItem("cruzeiros-aba"); return v ?? "buscar"; } catch { return "buscar"; }
   });
 
+  useLinksCruzeiros(); // links que o verificador do site marcou como quebrados vão para o fim das listas
   const navios = useQuery({ queryKey: ["cruise-ships"], queryFn: async () => {
     const { data, error } = await db.from("cruise_ships").select("*");
     if (error) throw error;

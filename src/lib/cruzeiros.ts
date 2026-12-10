@@ -410,36 +410,96 @@ export function periodoSaida(s: Pick<Saida, "embark_date" | "disembark_date" | "
 }
 
 /**
- * Link que já abre a compra desta saída: página oficial (quando a pesquisa achou), senão a busca da MSC
- * filtrada na data de embarque e passageiros (parâmetros verificados), senão a busca na web por navio + porto + data.
- * Mesma regra em supabase/functions/check-cruise-alerts (linkCompra).
+ * Página de cada companhia (docs/cruzeiros/cruzeiros_links.json). verificado = endereço conferido no site;
+ * os outros são a página inicial/busca da companhia, marcados "página da companhia" (sem filtros).
+ * Corazul não tem site de venda próprio no Brasil (vende pela agência R11 Travel): cai nos sites de promoção.
  */
-export function linkCompraSaida(s: Pick<Saida, "line" | "ship" | "embark_port" | "embark_date" | "nights" | "official_url">, pax: { adultos: number; criancas: number }): LinkBusca {
-  if (s.official_url) return { fonte: `${s.line} — página oficial`, url: s.official_url, tipo: "pagina" };
-  if (norm(s.line) === "msc") {
+export const LINHAS: { chave: string; nome: string; url: string; verificado: boolean }[] = [
+  { chave: "costa", nome: "Costa Cruzeiros", url: "https://www.costacruzeiros.com/", verificado: true },
+  { chave: "royal", nome: "Royal Caribbean", url: "https://www.royalcaribbean.com/cruises", verificado: true },
+  { chave: "norwegian", nome: "Norwegian Cruise Line", url: "https://www.ncl.com/vacations", verificado: true },
+  { chave: "ncl", nome: "Norwegian Cruise Line", url: "https://www.ncl.com/vacations", verificado: true },
+  { chave: "celebrity", nome: "Celebrity Cruises", url: "https://www.celebritycruises.com/cruises", verificado: true },
+  { chave: "princess", nome: "Princess Cruises", url: "https://www.princess.com/cruise-search/", verificado: true },
+  { chave: "holland", nome: "Holland America", url: "https://www.hollandamerica.com/en/us/find-a-cruise", verificado: true },
+  { chave: "carnival", nome: "Carnival", url: "https://www.carnival.com/cruise-search", verificado: false },
+  { chave: "disney", nome: "Disney Cruise Line", url: "https://disneycruise.disney.go.com/cruises-destinations/list/", verificado: false },
+  { chave: "cunard", nome: "Cunard", url: "https://www.cunard.com/en-us/find-a-cruise", verificado: false },
+  { chave: "virgin", nome: "Virgin Voyages", url: "https://www.virginvoyages.com/book/voyage-planner/find-a-voyage", verificado: false },
+  { chave: "oceania", nome: "Oceania Cruises", url: "https://www.oceaniacruises.com/find-a-cruise", verificado: false },
+  { chave: "viking", nome: "Viking", url: "https://www.vikingcruises.com/oceans/search-cruises/index.html", verificado: false },
+  { chave: "aida", nome: "AIDA", url: "https://aida.de/kreuzfahrt", verificado: false },
+];
+
+/** Sites de promoção de cruzeiros (pedido do Daniel: depois da companhia, antes das buscas). */
+export const PROMOCOES = {
+  melhoresDestinos: "https://www.melhoresdestinos.com.br/cruzeiros-brasil-temporada-2026-27.html",
+  corazul: "https://www.melhoresdestinos.com.br/corazul-cruzeiros-brasil-valores.html",
+  costa: "https://www.melhoresdestinos.com.br/costa-cruzeiros-venda-temporada-2026-27-desconto.html",
+  cvc: "https://www.cvc.com.br/cruzeiros",
+};
+
+/** Links que o verificador automático do site marcou como quebrados (preenchido por useLinksCruzeiros). */
+let QUEBRADOS: ReadonlySet<string> = new Set();
+export function definirLinksQuebrados(urls: Iterable<string>) { QUEBRADOS = new Set(urls); }
+
+type SaidaLink = Pick<Saida, "line" | "ship" | "embark_port" | "embark_date" | "nights" | "official_url"> & Partial<Pick<Saida, "embark_country" | "source_url">>;
+
+/**
+ * Links de uma saída, SEMPRE nesta ordem (Daniel, 10/12/2026), sem IA — só regras fixas:
+ *  1) companhia: página oficial da saída (quando a pesquisa achou) → MSC filtrada na data de embarque e
+ *     passageiros (parâmetros conferidos) → página da companhia;
+ *  2) promoção: Melhores Destinos (temporada Brasil / página da companhia), Vacations To Go, CVC;
+ *  3) busca: Google desta saída e a fonte das datas (CruiseMapper).
+ * O botão principal ("Ver esta saída" / "Ver oferta" / "Reservar") usa o 1º da lista. Links que o
+ * verificador automático do site marcou como quebrados (app_settings 'links_cruzeiros') vão para o fim.
+ */
+export function linksOrdenadosSaida(s: SaidaLink, pax: { adultos: number; criancas: number }, quebrados: ReadonlySet<string> = QUEBRADOS): (LinkBusca & { grupo: "companhia" | "promocao" | "busca" })[] {
+  const out: (LinkBusca & { grupo: "companhia" | "promocao" | "busca" })[] = [];
+  const linha = norm(s.line);
+  const brasil = s.embark_country == null || ehBrasil(s.embark_country);
+  // 1) Companhia
+  if (s.official_url) out.push({ fonte: `${s.line} — página oficial desta saída`, url: s.official_url, tipo: "pagina", grupo: "companhia" });
+  if (linha === "msc") {
     const p = new URLSearchParams({ area: "SOA", departureDateFrom: ddmmyyyy(s.embark_date, "/"), departureDateTo: ddmmyyyy(s.embark_date, "/"), passengers: `${Math.max(1, pax.adultos)}|${pax.criancas}|0|0`, page: "1" });
-    return { fonte: "MSC Cruzeiros (mesma data)", url: `https://www.msccruzeiros.com.br/Search-Result?${p.toString()}`, tipo: "filtrado" };
+    out.push({ fonte: "MSC Cruzeiros (mesma data)", url: `https://www.msccruzeiros.com.br/Search-Result?${p.toString()}`, tipo: "filtrado", grupo: "companhia" });
+  } else {
+    const l = LINHAS.find((x) => linha.startsWith(x.chave));
+    if (l) out.push({ fonte: l.verificado ? l.nome : `${l.nome} (página da companhia)`, url: l.url, tipo: "pagina", grupo: "companhia" });
   }
+  // 2) Promoção
+  if (linha.startsWith("corazul")) out.push({ fonte: "Melhores Destinos — preços da Corazul", url: PROMOCOES.corazul, tipo: "pagina", grupo: "promocao" });
+  if (linha.startsWith("costa")) out.push({ fonte: "Melhores Destinos — promoções da Costa", url: PROMOCOES.costa, tipo: "pagina", grupo: "promocao" });
+  if (brasil) out.push({ fonte: "Melhores Destinos — temporada no Brasil", url: PROMOCOES.melhoresDestinos, tipo: "pagina", grupo: "promocao" });
+  out.push({ fonte: "Vacations To Go — ofertas", url: brasil ? LINKS_VTG.brasil : LINKS_VTG.ticker, tipo: "pagina", grupo: "promocao" });
+  if (brasil) out.push({ fonte: "CVC Cruzeiros", url: PROMOCOES.cvc, tipo: "pagina", grupo: "promocao" });
+  // 3) Busca (por último)
   const termos = `cruzeiro ${s.ship} ${s.embark_port} ${fmtData(s.embark_date)}${s.nights ? ` ${s.nights} noites` : ""}`;
-  return { fonte: "Google — preço desta saída", url: `https://www.google.com/search?q=${q(termos)}`, tipo: "google" };
+  out.push({ fonte: "Google — preço desta saída", url: `https://www.google.com/search?q=${q(termos)}`, tipo: "google", grupo: "busca" });
+  if (s.source_url) out.push({ fonte: "Fonte da data (CruiseMapper e outros)", url: s.source_url, tipo: "pagina", grupo: "busca" });
+  const unicos = out.filter((l, i) => out.findIndex((x) => x.url === l.url) === i);
+  const base = (u: string) => u.split("?")[0];
+  return [...unicos.filter((l) => !quebrados.has(base(l.url))), ...unicos.filter((l) => quebrados.has(base(l.url)))];
 }
 
-/** Links para uma saída específica do calendário. */
-export function linksDaSaida(s: Saida, pax: { adultos: number; criancas: number }): LinkBusca[] {
-  const out: LinkBusca[] = [];
-  if (s.official_url) out.push({ fonte: `${s.line} — página oficial`, url: s.official_url, tipo: "pagina" });
-  const ate = s.embark_date;
-  if (norm(s.line) === "msc") {
-    const p = new URLSearchParams({ area: "SOA", departureDateFrom: ddmmyyyy(s.embark_date, "/"), departureDateTo: ddmmyyyy(ate, "/"), passengers: `${pax.adultos}|${pax.criancas}|0|0`, page: "1" });
-    out.push({ fonte: "MSC Cruzeiros (mesma data)", url: `https://www.msccruzeiros.com.br/Search-Result?${p.toString()}`, tipo: "filtrado" });
-  }
-  if (norm(s.line).startsWith("costa")) out.push({ fonte: "Costa Cruzeiros", url: "https://www.costacruzeiros.com/", tipo: "pagina" });
-  out.push({ fonte: "CVC Cruzeiros", url: "https://www.cvc.com.br/cruzeiros", tipo: "pagina" });
-  out.push({ fonte: "Vacations To Go — ofertas", url: ehBrasil(s.embark_country) ? LINKS_VTG.brasil : LINKS_VTG.ticker, tipo: "pagina" });
-  const termos = `cruzeiro ${s.ship} ${s.embark_port} ${fmtData(s.embark_date)}${s.nights ? ` ${s.nights} noites` : ""}`;
-  out.push({ fonte: "Google — preço desta saída", url: `https://www.google.com/search?q=${q(termos)}`, tipo: "google" });
-  out.push({ fonte: "Fonte da data", url: s.source_url, tipo: "pagina" });
-  return out;
+/** Link principal da saída = o 1º de linksOrdenadosSaida (companhia antes de promoção; Google só se nada mais). */
+export function linkCompraSaida(s: SaidaLink, pax: { adultos: number; criancas: number }, quebrados?: ReadonlySet<string>): LinkBusca {
+  return linksOrdenadosSaida(s, pax, quebrados)[0];
+}
+
+/** Links para uma saída específica do calendário (mesma ordem do link principal). */
+export function linksDaSaida(s: Saida, pax: { adultos: number; criancas: number }, quebrados?: ReadonlySet<string>): LinkBusca[] {
+  return linksOrdenadosSaida(s, pax, quebrados);
+}
+
+/** Todos os endereços-base que o verificador automático do site confere (sem parâmetros). */
+export function enderecosParaVerificar(): string[] {
+  return [...new Set([
+    "https://www.msccruzeiros.com.br/Search-Result",
+    ...LINHAS.map((l) => l.url),
+    ...Object.values(PROMOCOES),
+    LINKS_VTG.brasil, LINKS_VTG.ticker, LINKS_VTG.americaDoSul,
+  ])];
 }
 
 // ---------------- Monitoramento (grupos) ----------------
