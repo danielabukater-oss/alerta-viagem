@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { BedDouble, Bell, BookmarkPlus, ChevronDown, ExternalLink, LocateFixed, MapPin, Search, Tag, Trash2 } from "lucide-react";
+import { BedDouble, Bell, BookmarkPlus, ChevronDown, ExternalLink, Hotel, LocateFixed, MapPin, Plus, Search, Tag, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import SalvarAlerta, { NOVA_VIAGEM, SEM_VIAGEM } from "@/components/SalvarAlerta";
@@ -339,7 +339,7 @@ function EscolherHotel({ onSalvar, onSalvarManual, onSalvarLink }: { onSalvar: (
   const externos = linksBuscaExterna(f);
 
   return (
-    <Secao titulo="Escolher o hotel">
+    <Secao titulo="Cadastrar hotel">
       <div className="grid grid-cols-2 gap-1 rounded-md bg-muted p-1 text-sm">
         {(["filtros", "mapa"] as const).map((m) => (
           <button key={m} type="button" onClick={() => setModo(m)} className={`flex items-center justify-center gap-1 rounded px-2 py-1.5 ${modo === m ? "bg-background font-semibold shadow" : "text-muted-foreground"}`}>
@@ -544,10 +544,12 @@ function LinksAchados({ hotel, onAtualizar }: { hotel: HotelRow; onAtualizar: ()
 
 // ---------------- Card do hotel (site oficial) ----------------
 
-function CardHotel({ hotel, ativo, onAtivar, onAtualizar, onRemover }: {
+function CardHotel({ hotel, ativo, onAtivar, onAtualizar, onRemover, onBuscar }: {
   hotel: HotelRow;
   ativo: boolean;
   onAtivar: () => void;
+  /** Aba "Meus hotéis": leva para a aba Buscar com este hotel escolhido. */
+  onBuscar?: () => void;
   onAtualizar: () => Promise<unknown>;
   onRemover: () => Promise<unknown>;
 }) {
@@ -680,6 +682,7 @@ function CardHotel({ hotel, ativo, onAtivar, onAtualizar, onRemover }: {
         </div>
       ) : (
         <div className="mt-2 flex flex-wrap gap-1">
+          {onBuscar && <Button size="sm" onClick={onBuscar}><Search className="mr-1 h-4 w-4" aria-hidden />Buscar preços</Button>}
           {!hotel.official_url && (
             <Button size="sm" variant="outline" disabled={verificando} onClick={() => verificar("")}>Procurar site oficial</Button>
           )}
@@ -692,6 +695,48 @@ function CardHotel({ hotel, ativo, onAtivar, onAtualizar, onRemover }: {
         </div>
       )}
     </li>
+  );
+}
+
+// ---------------- Aba Buscar: escolher um dos hotéis cadastrados ----------------
+
+function EscolherCadastrado({ hoteis, ativoId, onEscolher, onCadastrar }: {
+  hoteis: HotelRow[];
+  ativoId: string | null;
+  onEscolher: (id: string) => void;
+  onCadastrar: () => void;
+}) {
+  if (!hoteis.length) {
+    return (
+      <div className="rounded-lg border border-dashed p-6 text-center text-sm">
+        <Hotel className="mx-auto mb-2 h-8 w-8 text-amber-600" aria-hidden />
+        <p className="font-medium">Nenhum hotel cadastrado ainda</p>
+        <p className="mt-1 text-muted-foreground">Cadastre o hotel (pelo nome, mapa ou link da Booking/TripAdvisor) e depois busque os preços aqui.</p>
+        <Button className="mt-3" onClick={onCadastrar}><Plus className="mr-1 h-4 w-4" aria-hidden />Cadastrar hotel</Button>
+      </div>
+    );
+  }
+  return (
+    <section className="space-y-2 rounded-lg border bg-card p-3">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="flex items-center gap-2 text-sm font-semibold"><Hotel className="h-4 w-4 text-amber-600" aria-hidden />Qual hotel?</h2>
+        <Button size="sm" variant="ghost" className="h-auto px-2 py-1 text-xs" onClick={onCadastrar}><Plus className="mr-1 h-3.5 w-3.5" aria-hidden />Cadastrar outro</Button>
+      </div>
+      <ul className="grid gap-1.5 sm:grid-cols-2">
+        {hoteis.map((h) => {
+          const sel = h.id === ativoId;
+          return (
+            <li key={h.id}>
+              <button type="button" aria-pressed={sel} onClick={() => onEscolher(h.id)}
+                className={`w-full rounded-md border px-3 py-2 text-left text-sm ${sel ? "border-primary bg-primary/5 ring-2 ring-primary" : "hover:bg-muted"}`}>
+                <span className="block truncate font-medium">{h.name}</span>
+                <span className="block truncate text-xs text-muted-foreground">{[h.city, h.country].filter(Boolean).join(" · ") || "—"}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }
 
@@ -993,7 +1038,7 @@ function OfertasSalvas({ itens, onRemover }: { itens: OfertaSalva[]; onRemover: 
 
 function ComoFunciona() {
   const itens: [string, string][] = [
-    ["Escolha o hotel", "Digite o nome, a cidade ou o bairro, ou cole o link do hotel na Booking/TripAdvisor. Também dá para tocar no mapa (raio de 300 m a 2 km)."],
+    ["Cadastre o hotel (aba Meus hotéis)", "Digite o nome, a cidade ou o bairro, ou cole o link do hotel na Booking/TripAdvisor. Também dá para tocar no mapa (raio de 300 m a 2 km)."],
     ["Site oficial verificado", "O robô procura o site do próprio hotel e confere sinais (nome no site, domínio do OpenStreetMap, motor de reservas, Registro.br). Você pode corrigir o site a qualquer momento."],
     ["Fontes de preço", "1º o site oficial (link de reserva com suas datas e promoções publicadas); 2º preços por noite de agências via Xotelo, se você informar o link do hotel no TripAdvisor; 3º links de busca no Google Hotels, Booking, Decolar e Trivago (preço não confirmado)."],
     ["Avisos", "Quando o preço atinge o alvo, cai 10% ou surge promoção nova, você recebe e-mail ou WhatsApp (no máximo 1 aviso por dia por alerta)."],
@@ -1013,6 +1058,9 @@ function ComoFunciona() {
 
 // ---------------- Página ----------------
 
+const ABAS_HOTEL = ["buscar", "alertas", "ofertas", "cadastro"] as const;
+type AbaHotel = (typeof ABAS_HOTEL)[number];
+
 export default function Hoteis() {
   useCambio(); // re-desenha os preços ao trocar R$/US$ no topo
   const visivel = hoteisVisiveis();
@@ -1021,10 +1069,11 @@ export default function Hoteis() {
   const [authOpen, setAuthOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [ativoId, setAtivoId] = useState<string | null>(null);
-  const [aba, setAba] = useState<"buscar" | "alertas" | "ofertas">(() => {
-    try { return (sessionStorage.getItem("hoteis-aba") as "buscar" | "alertas" | "ofertas") || "buscar"; } catch { return "buscar"; }
+  // 4 abas: Buscar (escolhe um hotel cadastrado e busca preços), Meus alertas, Ofertas e Meus hotéis (cadastro).
+  const [aba, setAba] = useState<AbaHotel>(() => {
+    try { const v = sessionStorage.getItem("hoteis-aba") as AbaHotel | null; return v && ABAS_HOTEL.includes(v) ? v : "buscar"; } catch { return "buscar"; }
   });
-  const irPara = (v: "buscar" | "alertas" | "ofertas") => { setAba(v); try { sessionStorage.setItem("hoteis-aba", v); } catch { /* ignora */ } };
+  const irPara = (v: AbaHotel) => { setAba(v); try { sessionStorage.setItem("hoteis-aba", v); } catch { /* ignora */ } };
   const { data: dadosAlertas } = useHotelAlerts();
   const alertasHotel = dadosAlertas?.alerts ?? [];
   const contOfertas = contarOfertasHotel(alertasHotel, dadosAlertas?.hist ?? []);
@@ -1083,7 +1132,7 @@ export default function Hoteis() {
     const { data: existente } = await db.from("hotels").select("id").eq("osm_type", h.osm_type).eq("osm_id", h.osm_id).maybeSingle();
     if (existente) {
       setAtivoId(existente.id);
-      toast.info("Esse hotel já está em Meus hotéis.");
+      toast.info("Esse hotel já está cadastrado em Meus hotéis.");
       return;
     }
     const { data, error } = await db.from("hotels").insert({
@@ -1092,7 +1141,7 @@ export default function Hoteis() {
     }).select("id").single();
     if (error) return toast.error(error.message);
     setAtivoId(data.id);
-    toast.success(`${h.name} adicionado.`);
+    toast.success(`${h.name} cadastrado.`, { action: { label: "Buscar preços", onClick: () => irPara("buscar") } });
     await recarregarHoteis();
   };
 
@@ -1101,7 +1150,7 @@ export default function Hoteis() {
     const { data: existente } = await db.from("hotels").select("id").is("osm_id", null).ilike("name", semCuringa(h.name)).limit(1).maybeSingle();
     if (existente) {
       setAtivoId(existente.id);
-      toast.info("Esse hotel já está em Meus hotéis.");
+      toast.info("Esse hotel já está cadastrado em Meus hotéis.");
       return;
     }
     const { data, error } = await db.from("hotels").insert({
@@ -1110,7 +1159,7 @@ export default function Hoteis() {
     }).select("id").single();
     if (error) return toast.error("Não foi possível adicionar. Tente novamente.");
     setAtivoId(data.id);
-    toast.success(`${h.name} adicionado.`);
+    toast.success(`${h.name} cadastrado.`, { action: { label: "Buscar preços", onClick: () => irPara("buscar") } });
     await recarregarHoteis();
   };
 
@@ -1121,7 +1170,7 @@ export default function Hoteis() {
     const { data: existente } = await q.limit(1).maybeSingle();
     if (existente) {
       setAtivoId(existente.id);
-      toast.info("Esse hotel já está em Meus hotéis.");
+      toast.info("Esse hotel já está cadastrado em Meus hotéis.");
       return;
     }
     const c = (await coordenadasDoLugar([h.nome, h.cidade].filter(Boolean).join(" "))) ?? (h.cidade ? await coordenadasDoLugar(h.cidade) : null);
@@ -1131,7 +1180,7 @@ export default function Hoteis() {
     }).select("id").single();
     if (error) return toast.error("Não foi possível adicionar. Tente novamente.");
     setAtivoId(data.id);
-    toast.success(`${h.nome} adicionado.`);
+    toast.success(`${h.nome} cadastrado.`, { action: { label: "Buscar preços", onClick: () => irPara("buscar") } });
     await recarregarHoteis();
   };
 
@@ -1157,7 +1206,8 @@ export default function Hoteis() {
     await recarregarHoteis();
   };
 
-  const ativo = hoteis.find((h) => h.id === ativoId) || null;
+  // Com um hotel só cadastrado, ele já vem escolhido na aba Buscar.
+  const ativo = hoteis.find((h) => h.id === ativoId) || (hoteis.length === 1 ? hoteis[0] : null);
   const dialogs = (
     <>
       <AuthDialog open={authOpen} onOpenChange={setAuthOpen} />
@@ -1202,11 +1252,20 @@ export default function Hoteis() {
         ) : (
           <>
             <AbasSecao rotulo="Seções de hotéis" ativa={aba} onChange={irPara} abas={[
-              { id: "buscar", nome: "Buscar", Icone: Search, selo: hoteis.length || null, corSelo: "bg-slate-500" },
+              { id: "buscar", nome: "Buscar", Icone: Search },
               { id: "alertas", nome: "Meus alertas", Icone: Bell, selo: alertasHotel.length, seloDestaque: atingidosHotel, corSelo: "bg-blue-600" },
-              { id: "ofertas", nome: "Melhores ofertas", Icone: Tag, selo: contOfertas.total + salvas.length, seloDestaque: contOfertas.abaixoDoAlvo, corSelo: "bg-emerald-600" },
+              { id: "ofertas", nome: "Ofertas", Icone: Tag, selo: contOfertas.total + salvas.length, seloDestaque: contOfertas.abaixoDoAlvo, corSelo: "bg-emerald-600" },
+              { id: "cadastro", nome: "Meus hotéis", Icone: Hotel, selo: hoteis.length, corSelo: "bg-amber-600" },
             ]} />
             {aba === "buscar" && <>
+            <EscolherCadastrado hoteis={hoteis} ativoId={ativo?.id ?? null} onEscolher={setAtivoId} onCadastrar={() => irPara("cadastro")} />
+            {ativo ? (
+              <BuscarPrecos key={ativo.id} hotel={ativo} userId={user.id} viagens={viagens} onSalvou={aposSalvar} />
+            ) : (
+              !!hoteis.length && <p className="text-center text-xs text-muted-foreground">Escolha um hotel acima para buscar preços.</p>
+            )}
+            </>}
+            {aba === "cadastro" && <>
             <EscolherHotel onSalvar={salvarHotel} onSalvarManual={salvarManual} onSalvarLink={salvarPorLink} />
 
             <Secao titulo={`Meus hotéis (${hoteis.length})`}>
@@ -1222,18 +1281,12 @@ export default function Hoteis() {
                       onAtivar={() => setAtivoId(h.id)}
                       onAtualizar={recarregarHoteis}
                       onRemover={() => removerHotel(h.id)}
+                      onBuscar={() => { setAtivoId(h.id); irPara("buscar"); }}
                     />
                   ))}
                 </ul>
               )}
             </Secao>
-
-            {ativo ? (
-              <BuscarPrecos key={ativo.id} hotel={ativo} userId={user.id} viagens={viagens} onSalvou={aposSalvar} />
-            ) : (
-              !!hoteis.length && <p className="text-center text-xs text-muted-foreground">Toque num hotel acima para buscar preços.</p>
-            )}
-
             </>}
             {aba === "alertas" && <HotelAlertsPanel onEditarSite={editarSite} />}
             {aba === "ofertas" && <>
@@ -1242,7 +1295,7 @@ export default function Hoteis() {
             </>}
           </>
         )}
-        {(!user || aba === "buscar") && <ComoFunciona />}
+        {(!user || aba === "buscar" || aba === "cadastro") && <ComoFunciona />}
       </main>
       <footer className="border-t border-border/50 py-6 px-4 text-center text-xs text-muted-foreground">
         Mapa e dados de hotéis © OpenStreetMap. Preços de referência; confirme o valor final no site do hotel.
