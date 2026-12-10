@@ -37,6 +37,8 @@ const ProfileDialog = ({ open, onOpenChange }: { open: boolean; onOpenChange: (o
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
+  // Abre só para VER (Daniel): editar celular/chave/canal só depois de tocar em "Editar meus dados".
+  const [editando, setEditando] = useState(false);
   const sendTest = async () => {
     setTesting(true);
     const { data, error } = await supabase.functions.invoke("check-flight-prices", { body: { whatsapp_test: true } });
@@ -51,7 +53,7 @@ const ProfileDialog = ({ open, onOpenChange }: { open: boolean; onOpenChange: (o
   // está digitando se outro campo (ex.: buscador preferido) atualizar o perfil.
   const preenchido = useRef(false);
   useEffect(() => {
-    if (!open) { preenchido.current = false; return; }
+    if (!open) { preenchido.current = false; setEditando(false); return; }
     if (preenchido.current || profile === undefined) return;
     preenchido.current = true;
     setPhone(profile?.whatsapp_phone ?? "");
@@ -76,16 +78,37 @@ const ProfileDialog = ({ open, onOpenChange }: { open: boolean; onOpenChange: (o
     if (error) return setError(error.message?.includes("telefone bloqueado") ? "Este telefone não pode ser usado." : "Não foi possível salvar. Tente novamente.");
     toast({ title: "Perfil salvo" });
     qc.invalidateQueries({ queryKey: ["profile"] });
-    onOpenChange(false);
+    setEditando(false);
   };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md max-h-[90vh] overflow-y-auto">
+      {/* Sem foco automático: abrir o perfil não pode abrir o teclado nem cair num campo. */}
+      <DialogContent className="sm:max-w-md max-h-[90vh] overflow-y-auto" onOpenAutoFocus={(e) => e.preventDefault()}>
         <DialogHeader>
           <DialogTitle>Meu perfil</DialogTitle>
           <DialogDescription>{user?.email}</DialogDescription>
         </DialogHeader>
+        {!editando ? (
+          <div className="space-y-4">
+            <dl className="divide-y rounded-lg border text-sm">
+              <div className="flex items-center justify-between gap-3 px-3 py-2"><dt className="text-muted-foreground">Celular (WhatsApp)</dt><dd className="font-medium">{profile?.whatsapp_phone || "não cadastrado"}</dd></div>
+              <div className="flex items-center justify-between gap-3 px-3 py-2"><dt className="text-muted-foreground">Chave CallMeBot</dt><dd className="font-medium">{profile?.callmebot_apikey ? "cadastrada" : "não cadastrada"}</dd></div>
+              <div className="flex items-center justify-between gap-3 px-3 py-2"><dt className="text-muted-foreground">Avisos por</dt><dd className="font-medium">{({ email: "E-mail", whatsapp: "WhatsApp", both: "E-mail e WhatsApp" } as Record<string, string>)[profile?.notify_channel ?? "email"] ?? "E-mail"}</dd></div>
+            </dl>
+            <Button type="button" variant="outline" className="w-full" onClick={() => setEditando(true)}>Editar meus dados</Button>
+            <BotaoMoeda />
+            {/* App: baixar/instalar e, logo ao lado, atualizar a versão. */}
+            <div className="space-y-2 rounded-lg border p-3">
+              <p className="text-sm font-medium">Aplicativo</p>
+              <InstalarApp variante="link" />
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                <span>Versão {BUILD_ATUAL}</span>
+                <BotaoAtualizarVersao />
+              </div>
+            </div>
+          </div>
+        ) : (
         <form onSubmit={save} className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="pf-phone">Celular (WhatsApp)</Label>
@@ -95,7 +118,6 @@ const ProfileDialog = ({ open, onOpenChange }: { open: boolean; onOpenChange: (o
             <Label htmlFor="pf-key">Chave CallMeBot</Label>
             <Input id="pf-key" placeholder="Ex: 123456" value={apikey} onChange={(e) => setApikey(e.target.value.trim())} />
           </div>
-          <InstalarApp variante="link" />
           <div className="space-y-2">
             <Label htmlFor="pf-channel">Canal padrão</Label>
             <Select value={channel} onValueChange={setChannel}>
@@ -111,16 +133,19 @@ const ProfileDialog = ({ open, onOpenChange }: { open: boolean; onOpenChange: (o
             <p className="text-sm font-medium">Buscador preferido</p>
             <EngineSelect id="pf-engine" />
           </div>
-          <BotaoMoeda />
           <WhatsAppHelp defaultOpen={!(profile?.whatsapp_phone && profile?.callmebot_apikey)} />
           <Button type="button" variant="outline" className="w-full" disabled={testing || !phone.trim() || !apikey.trim()} onClick={sendTest}>{testing ? "Enviando..." : "Enviar mensagem de teste"}</Button>
           <p className="text-xs text-muted-foreground">O teste usa o celular e a chave já salvos no perfil.</p>
           {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
-          <Button type="submit" className="w-full" disabled={saving}>{saving ? "Salvando..." : "Salvar"}</Button>
+          <div className="flex gap-2">
+            <Button type="button" variant="outline" className="flex-1" onClick={() => { setEditando(false); preenchido.current = false; setPhone(profile?.whatsapp_phone ?? ""); setApikey(profile?.callmebot_apikey ?? ""); setChannel(profile?.notify_channel ?? "email"); setError(""); }}>Cancelar</Button>
+            <Button type="submit" className="flex-1" disabled={saving}>{saving ? "Salvando..." : "Salvar"}</Button>
+          </div>
         </form>
+        )}
         <div className="flex items-center justify-between gap-2 border-t pt-3 text-xs text-muted-foreground">
           <RelatarProblema compacto />
-          <span className="flex items-center gap-2">Versão {BUILD_ATUAL} <BotaoAtualizarVersao compacto /></span>
+          {editando && <span>Versão {BUILD_ATUAL}</span>}
         </div>
       </DialogContent>
     </Dialog>

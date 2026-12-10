@@ -60,12 +60,21 @@ export async function procurarAtualizacao(): Promise<ResultadoProcura> {
 /** Confere ao abrir, ao voltar para o app e a cada 30 minutos. */
 export function useVersaoApp() {
   const [situacao, setSituacao] = useState<SituacaoVersao>({ tipo: "atual" });
-  const conferir = useCallback(async () => {
+  const conferir = useCallback(async (aoAbrir = false) => {
     const [publicada, controle] = await Promise.all([versaoPublicada(), lerControle()]);
-    setSituacao(decidirAtualizacao(BUILD_ATUAL, publicada, controle));
+    const sit = decidirAtualizacao(BUILD_ATUAL, publicada, controle);
+    // Ao abrir o site/app com versão publicada mais nova: atualiza sozinho UMA vez por versão (a pessoa ainda
+    // não começou a mexer). Se mesmo assim não pegar, fica a faixa "Atualizar" e o botão "Atualizar versão".
+    if (aoAbrir && sit.tipo !== "atual" && sit.publicada) {
+      const chave = `av-auto-${sit.publicada}`;
+      let ja = false;
+      try { ja = sessionStorage.getItem(chave) === "1"; sessionStorage.setItem(chave, "1"); } catch { ja = true; }
+      if (!ja) { void atualizarAgora(sit.publicada); return; }
+    }
+    setSituacao(sit);
   }, []);
   useEffect(() => {
-    void conferir();
+    void conferir(true);
     const vis = () => { if (document.visibilityState === "visible") void conferir(); };
     document.addEventListener("visibilitychange", vis);
     const t = window.setInterval(() => void conferir(), 30 * 60 * 1000);
