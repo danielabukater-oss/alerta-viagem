@@ -1,6 +1,9 @@
 // Página /meus-alertas — a "gerência" de cada usuário: todos os alertas (passagens, hotéis e cruzeiros) numa lista só,
 // agrupados pela viagem. A pessoa marca os alertas e vê quanto a viagem custaria com os preços atuais (sem inventar
 // preço: item sem preço aparece como "sem preço ainda"; cruzeiro é estimado = preço por pessoa × passageiros).
+import ConjuntoAlertas from "@/components/ConjuntoAlertas";
+import { agruparPorChave, ordenarPorPreco } from "@/lib/agruparAlertas";
+import { situacaoPreco, type Situacao } from "@/components/PriceVisuals";
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -467,6 +470,91 @@ export default function MeusAlertas() {
   }
 
   const totalBRL = somaReais;
+  // Um cartão de alerta (o mesmo de antes); usado sozinho ou dentro do conjunto do mesmo alerta-base.
+  const cartaoItem = (i: Item) => {
+                  const t = COR_TIPO[i.tipo];
+                  const marcado = sel.has(i.id);
+                  const c = custo(i);
+                  return (
+                    <li key={i.id} className={`rounded-xl border border-l-[6px] p-3 text-sm shadow-sm transition-colors ${t.borda} ${marcado ? "border-y-primary border-r-primary ring-2 ring-primary/40 " + t.fundo : "bg-background"} ${i.ativo ? "" : "opacity-70"}`}>
+                      {/* O cartão inteiro marca/desmarca (mais fácil no celular). */}
+                      <div className="flex cursor-pointer items-start gap-3" onClick={(e) => { if ((e.target as HTMLElement).closest("button, input, a")) return; alternar([i.id], !marcado); }}>
+                        <span className={`mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white shadow ${t.bola}`}><t.Icone className="h-5 w-5" aria-hidden /></span>
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-semibold ${t.cls}`}>{t.nome}</span>
+                            {!i.ativo && <span className="rounded bg-slate-200 px-1.5 text-[11px] font-semibold text-slate-700">{i.pausado ? "pausado" : "encerrado"}</span>}
+                            {i.noAlvo && <span className="rounded bg-green-600 px-1.5 text-[11px] font-semibold text-white">No alvo</span>}
+                            {maisBaratos.has(i.id) && <span className="inline-flex items-center gap-1 rounded bg-emerald-100 px-1.5 text-[11px] font-semibold text-emerald-900"><Tag className="h-3 w-3" aria-hidden />Mais barato{modo === "viagem" && i.viagem ? " da viagem" : ""}</span>}
+                          </div>
+                          <p className="font-semibold leading-tight">{i.titulo}</p>
+                          {i.duracao && <span className="inline-flex items-center gap-1 rounded-full bg-violet-100 px-2 py-0.5 text-[11px] font-semibold text-violet-900"><Clock className="h-3 w-3" aria-hidden />{i.duracao}{i.flex ? " · datas flexíveis" : ""}</span>}
+                          <p className="text-xs text-muted-foreground">{i.detalhe}</p>
+                          {i.porPessoa && marcado && (
+                            <div className="flex items-center gap-2 pt-1 text-xs">
+                              <span>Pessoas viajando:</span>
+                              <div className="w-28"><CampoNumero aria-label="Pessoas viajando" min={1} max={9} value={pessoasPassagem[i.id] ?? i.pessoas} onChange={(n) => setPessoasPassagem((p) => ({ ...p, [i.id]: n }))} /></div>
+                            </div>
+                          )}
+                        </div>
+                        <div className="flex shrink-0 flex-col items-end gap-1 text-right">
+                          <input type="checkbox" aria-label={`Incluir ${i.titulo} no resumo`} className="h-5 w-5 accent-primary" checked={marcado} onChange={(e) => alternar([i.id], e.target.checked)} />
+                          {i.preco != null ? (
+                            <span className={`rounded-lg px-2 py-1 text-white shadow-sm ${i.noAlvo ? "bg-green-600" : "bg-slate-700"}`}>
+                              <span className="block text-base font-bold leading-tight">{ver(c ?? i.preco, i.moeda)}</span>
+                              <span className="block text-[10px] leading-tight opacity-90">{i.porPessoa ? `${ver(i.preco, i.moeda)}/pessoa` : i.tipo === "hotel" ? "estadia" : "estimado"}</span>
+                            </span>
+                          ) : <span className="rounded-lg bg-muted px-2 py-1 text-[11px] text-muted-foreground">sem preço ainda</span>}
+                          <button type="button" className="inline-flex items-center gap-1 text-xs font-medium text-blue-700 underline" onClick={() => abrir(i)}>Abrir <ExternalLink className="h-3 w-3" aria-hidden /></button>
+                        </div>
+                      </div>
+                      <div className="mt-2 flex gap-2 border-t pt-2">
+                        <Button type="button" size="sm" variant="outline" className="h-8 flex-1" disabled={ocupado === i.id} onClick={() => pausarOuReativar(i)}>
+                          {i.pausado ? <><Play className="mr-1 h-3.5 w-3.5" aria-hidden />Reativar</> : <><Pause className="mr-1 h-3.5 w-3.5" aria-hidden />Pausar</>}
+                        </Button>
+                        <Button type="button" size="sm" variant="outline" className="h-8 flex-1 text-destructive hover:text-destructive" disabled={ocupado === i.id} onClick={() => setConfirmar(i)}>
+                          <Trash2 className="mr-1 h-3.5 w-3.5" aria-hidden />Excluir
+                        </Button>
+                      </div>
+                    </li>
+                  );
+  };
+
+  /** Mesmo alerta-base (mesma rota / hotel / cruzeiro e mesmo tipo) = um cartão só; cada linha mostra só o período e o menor valor. */
+  const chaveBase = (i: Item) => `${i.tipo}|${i.titulo}|${i.tipo === "passagem" ? (i.duracao === "só ida" ? "si" : "iv") : ""}`;
+  const sitItem = (i: Item): Situacao => {
+    if (!i.ativo) return "pausado";
+    if (i.noAlvo) return "atingido";
+    const s = situacaoPreco(i.preco, i.alvo);
+    return s === "atingido" ? "perto" : s;
+  };
+  const conjuntoItens = (lista: Item[], gk: string) => {
+    const i0 = lista[0];
+    const t = COR_TIPO[i0.tipo];
+    const ord = ordenarPorPreco(lista, (i) => emReais(i.preco, i.moeda));
+    const ids = lista.map((i) => i.id);
+    const todos = ids.every((id) => sel.has(id));
+    return (
+      <li key={`${gk}-${chaveBase(i0)}`} className="list-none">
+        <ConjuntoAlertas
+          titulo={<><span className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-semibold ${t.cls}`}>{t.nome}</span><span className="break-words">{i0.titulo}</span></>}
+          comum={i0.tipo === "passagem" ? <>Preço por pessoa · {i0.duracao}</> : null}
+          linhas={ord.map((i) => {
+            const c = custo(i);
+            return {
+              id: i.id, periodo: i.detalhe, preco: i.preco != null ? ver(c ?? i.preco, i.moeda) : null, situacao: sitItem(i),
+              marca: [sel.has(i.id) && "no resumo", !i.ativo && (i.pausado ? "pausado" : "encerrado")].filter(Boolean).join(" · ") || null,
+            };
+          })}
+          detalhe={(id) => { const i = lista.find((x) => x.id === id); return i ? <ul className="list-none">{cartaoItem(i)}</ul> : null; }}
+          acoes={<Button size="sm" variant="outline" onClick={() => alternar(ids, !todos)}>
+            {todos ? <><CheckSquare className="mr-1 h-4 w-4" aria-hidden />Desmarcar todos</> : <><Square className="mr-1 h-4 w-4" aria-hidden />Marcar todos</>}
+          </Button>}
+        />
+      </li>
+    );
+  };
+
   return (
     <div className="min-h-screen overflow-x-clip bg-background pb-24">
       {header}
@@ -634,54 +722,7 @@ export default function MeusAlertas() {
                 </Button>
               </div>
               {!fechado && <ul className="space-y-2">
-                {g.itens.map((i) => {
-                  const t = COR_TIPO[i.tipo];
-                  const marcado = sel.has(i.id);
-                  const c = custo(i);
-                  return (
-                    <li key={i.id} className={`rounded-xl border border-l-[6px] p-3 text-sm shadow-sm transition-colors ${t.borda} ${marcado ? "border-y-primary border-r-primary ring-2 ring-primary/40 " + t.fundo : "bg-background"} ${i.ativo ? "" : "opacity-70"}`}>
-                      {/* O cartão inteiro marca/desmarca (mais fácil no celular). */}
-                      <div className="flex cursor-pointer items-start gap-3" onClick={(e) => { if ((e.target as HTMLElement).closest("button, input, a")) return; alternar([i.id], !marcado); }}>
-                        <span className={`mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white shadow ${t.bola}`}><t.Icone className="h-5 w-5" aria-hidden /></span>
-                        <div className="min-w-0 flex-1 space-y-1">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-semibold ${t.cls}`}>{t.nome}</span>
-                            {!i.ativo && <span className="rounded bg-slate-200 px-1.5 text-[11px] font-semibold text-slate-700">{i.pausado ? "pausado" : "encerrado"}</span>}
-                            {i.noAlvo && <span className="rounded bg-green-600 px-1.5 text-[11px] font-semibold text-white">No alvo</span>}
-                            {maisBaratos.has(i.id) && <span className="inline-flex items-center gap-1 rounded bg-emerald-100 px-1.5 text-[11px] font-semibold text-emerald-900"><Tag className="h-3 w-3" aria-hidden />Mais barato{modo === "viagem" && i.viagem ? " da viagem" : ""}</span>}
-                          </div>
-                          <p className="font-semibold leading-tight">{i.titulo}</p>
-                          {i.duracao && <span className="inline-flex items-center gap-1 rounded-full bg-violet-100 px-2 py-0.5 text-[11px] font-semibold text-violet-900"><Clock className="h-3 w-3" aria-hidden />{i.duracao}{i.flex ? " · datas flexíveis" : ""}</span>}
-                          <p className="text-xs text-muted-foreground">{i.detalhe}</p>
-                          {i.porPessoa && marcado && (
-                            <div className="flex items-center gap-2 pt-1 text-xs">
-                              <span>Pessoas viajando:</span>
-                              <div className="w-28"><CampoNumero aria-label="Pessoas viajando" min={1} max={9} value={pessoasPassagem[i.id] ?? i.pessoas} onChange={(n) => setPessoasPassagem((p) => ({ ...p, [i.id]: n }))} /></div>
-                            </div>
-                          )}
-                        </div>
-                        <div className="flex shrink-0 flex-col items-end gap-1 text-right">
-                          <input type="checkbox" aria-label={`Incluir ${i.titulo} no resumo`} className="h-5 w-5 accent-primary" checked={marcado} onChange={(e) => alternar([i.id], e.target.checked)} />
-                          {i.preco != null ? (
-                            <span className={`rounded-lg px-2 py-1 text-white shadow-sm ${i.noAlvo ? "bg-green-600" : "bg-slate-700"}`}>
-                              <span className="block text-base font-bold leading-tight">{ver(c ?? i.preco, i.moeda)}</span>
-                              <span className="block text-[10px] leading-tight opacity-90">{i.porPessoa ? `${ver(i.preco, i.moeda)}/pessoa` : i.tipo === "hotel" ? "estadia" : "estimado"}</span>
-                            </span>
-                          ) : <span className="rounded-lg bg-muted px-2 py-1 text-[11px] text-muted-foreground">sem preço ainda</span>}
-                          <button type="button" className="inline-flex items-center gap-1 text-xs font-medium text-blue-700 underline" onClick={() => abrir(i)}>Abrir <ExternalLink className="h-3 w-3" aria-hidden /></button>
-                        </div>
-                      </div>
-                      <div className="mt-2 flex gap-2 border-t pt-2">
-                        <Button type="button" size="sm" variant="outline" className="h-8 flex-1" disabled={ocupado === i.id} onClick={() => pausarOuReativar(i)}>
-                          {i.pausado ? <><Play className="mr-1 h-3.5 w-3.5" aria-hidden />Reativar</> : <><Pause className="mr-1 h-3.5 w-3.5" aria-hidden />Pausar</>}
-                        </Button>
-                        <Button type="button" size="sm" variant="outline" className="h-8 flex-1 text-destructive hover:text-destructive" disabled={ocupado === i.id} onClick={() => setConfirmar(i)}>
-                          <Trash2 className="mr-1 h-3.5 w-3.5" aria-hidden />Excluir
-                        </Button>
-                      </div>
-                    </li>
-                  );
-                })}
+                {agruparPorChave(g.itens, chaveBase).map((c) => c.length === 1 ? cartaoItem(c[0]) : conjuntoItens(c, g.chave))}
               </ul>}
             </section>
           );
