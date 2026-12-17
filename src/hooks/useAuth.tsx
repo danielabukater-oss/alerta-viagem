@@ -10,7 +10,14 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => setSession(s));
+    const { data: sub } = supabase.auth.onAuthStateChange((e, s) => {
+      setSession(s);
+      // Link de "esqueci minha senha": se o servidor devolver para outra página (ex.: a inicial), leva para a tela de nova senha.
+      if (e === "PASSWORD_RECOVERY" && window.location.pathname !== "/redefinir-senha") {
+        window.history.replaceState(null, "", "/redefinir-senha");
+        window.dispatchEvent(new PopStateEvent("popstate"));
+      }
+    });
     supabase.auth.getSession().then(({ data }) => {
       setSession(data.session);
       setLoading(false);

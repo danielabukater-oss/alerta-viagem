@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { DICA_EMAIL, ehLimite, segundosEspera, useEspera } from "@/lib/esperaEmail";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
@@ -33,6 +34,7 @@ const AuthDialog = ({ open, onOpenChange }: { open: boolean; onOpenChange: (o: b
   const [info, setInfo] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const { resta, esperar } = useEspera();
 
   const reset = () => { setError(""); setInfo(""); setMode("form"); setPassword(""); };
 
@@ -83,8 +85,13 @@ const AuthDialog = ({ open, onOpenChange }: { open: boolean; onOpenChange: (o: b
     setLoading(true);
     const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: `${window.location.origin}/redefinir-senha` });
     setLoading(false);
-    if (error) return setError(friendly(error.message));
-    setInfo(`Enviamos um link para redefinir a senha para ${email.trim()}.`);
+    if (error) {
+      // Limite do servidor: mostra quanto falta e libera o botão sozinho (não trava a tela).
+      if (ehLimite(error.message)) { const s = segundosEspera(error.message) ?? 60; esperar(s); return setError(`O servidor só aceita um novo pedido daqui a ${s} segundos. O botão libera sozinho.`); }
+      return setError(friendly(error.message));
+    }
+    esperar(60);
+    setInfo(`Enviamos um link para redefinir a senha para ${email.trim()}. ${DICA_EMAIL}`);
   };
 
   const emailField = (id: string) => (
@@ -116,14 +123,15 @@ const AuthDialog = ({ open, onOpenChange }: { open: boolean; onOpenChange: (o: b
             <Mail className="w-10 h-10 mx-auto text-primary" aria-hidden />
             <p className="font-semibold">Verifique sua caixa de entrada</p>
             <p className="text-sm text-muted-foreground">{info}</p>
+            {mode === "forgot" && <Button variant="outline" size="sm" disabled={loading || resta > 0} onClick={(e) => { setInfo(""); void forgot(e as unknown as React.FormEvent); }}>{resta > 0 ? `Reenviar link (${resta}s)` : "Reenviar link"}</Button>}
             <Button variant="link" onClick={reset}>Voltar</Button>
           </div>
         ) : mode !== "form" ? (
           <form onSubmit={mode === "magic" ? magic : forgot} className="space-y-4">
             {emailField("aux-email")}
             {err}
-            <Button type="submit" className="w-full" disabled={loading}>
-              {loading ? "Enviando..." : mode === "magic" ? "Enviar link de acesso" : "Enviar link de redefinição"}
+            <Button type="submit" className="w-full" disabled={loading || resta > 0}>
+              {loading ? "Enviando..." : resta > 0 ? `Aguarde ${resta}s` : mode === "magic" ? "Enviar link de acesso" : "Enviar link de redefinição"}
             </Button>
             <Button type="button" variant="link" className="w-full" onClick={reset}>Voltar</Button>
           </form>
