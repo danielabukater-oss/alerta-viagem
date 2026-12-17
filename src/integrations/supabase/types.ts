@@ -154,6 +154,64 @@ export type Database = {
         }
         Relationships: []
       }
+      cruise_alert_history: {
+        Row: {
+          alert_id: string
+          checked_at: string
+          currency: string
+          dia: string
+          id: number
+          observed_at: string | null
+          price: number
+          sailing_id: string | null
+          source: string | null
+          source_url: string | null
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          alert_id: string
+          checked_at?: string
+          currency: string
+          dia: string
+          id?: number
+          observed_at?: string | null
+          price: number
+          sailing_id?: string | null
+          source?: string | null
+          source_url?: string | null
+          user_id: string
+        }
+        Update: {
+          alert_id?: string
+          checked_at?: string
+          currency?: string
+          dia?: string
+          id?: number
+          observed_at?: string | null
+          price?: number
+          sailing_id?: string | null
+          source?: string | null
+          source_url?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cruise_alert_history_alert_id_fkey"
+            columns: ["alert_id"]
+            isOneToOne: false
+            referencedRelation: "cruise_alerts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cruise_alert_history_sailing_id_fkey"
+            columns: ["sailing_id"]
+            isOneToOne: false
+            referencedRelation: "cruise_sailings"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       cruise_alerts: {
         Row: {
           adults: number
@@ -938,6 +996,25 @@ export type Database = {
         }
         Relationships: []
       }
+      links_cruzeiros_pedidos: {
+        Row: {
+          criado_em: string
+          id: number
+          url: string
+        }
+        ComputedFields: never
+        Insert: {
+          criado_em?: string
+          id: number
+          url: string
+        }
+        Update: {
+          criado_em?: string
+          id?: number
+          url?: string
+        }
+        Relationships: []
+      }
       notification_log: {
         Row: {
           alert_id: string | null
@@ -1120,6 +1197,11 @@ export type Database = {
       callmebot_formatar: { Args: { d: string }; Returns: string }
       callmebot_processar: { Args: Record<PropertyKey, never>; Returns: Json }
       callmebot_rodar: { Args: Record<PropertyKey, never>; Returns: undefined }
+      links_cruzeiros_buscar: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
+      links_cruzeiros_ler: { Args: Record<PropertyKey, never>; Returns: Json }
       serpapi_reserve: {
         Args: {
           p_action: string
