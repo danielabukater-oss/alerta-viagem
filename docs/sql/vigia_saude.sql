@@ -70,6 +70,10 @@ begin
     select count(*) into n from net._http_response
     where created > now() - interval '2 hours' and status_code >= 500;
     if n >= 5 then problemas := problemas || format('%s respostas com erro do servidor (5xx) nas últimas 2 h', n); end if;
+    -- Rotina recusada (401/403): por exemplo, rotina sem o cabeçalho x-cron-secret (docs/sql/seguranca_cron.sql).
+    select count(*) into n from net._http_response
+    where created > now() - interval '2 hours' and status_code in (401, 403);
+    if n >= 3 then problemas := problemas || format('%s chamadas recusadas (401/403) nas últimas 2 h — rotina sem permissão?', n); end if;
   exception when others then null; end;
 
   -- 4. Informativo (não dispara aviso)

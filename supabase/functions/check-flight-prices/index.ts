@@ -625,6 +625,19 @@ function validatePreview(p: any): string | null {
   return null;
 }
 
+// Rotina automática (pg_cron) protegida (17/12/2026): o modo "rodar todos" só aceita chamadas que tragam o
+// cabeçalho x-cron-secret igual ao guardado em public.segredos_internos (chave 'cron', só o banco lê).
+// Antes qualquer pessoa com a chave pública do site podia disparar a rodada inteira (gasta créditos do Cloud
+// e cotas das APIs). Enquanto o segredo não existir no banco, segue aceitando (para não parar o cron na troca).
+// deno-lint-ignore no-explicit-any
+async function cronAutorizado(req: Request, admin: any): Promise<boolean> {
+  try {
+    const { data, error } = await admin.from("segredos_internos").select("valor").eq("chave", "cron").maybeSingle();
+    if (error || !data?.valor) return true;
+    return (req.headers.get("x-cron-secret") ?? "") === data.valor;
+  } catch { return true; }
+}
+
 const waTestHits = new Map<string, number[]>();
 
 Deno.serve(async (req) => {
@@ -696,7 +709,10 @@ Deno.serve(async (req) => {
   if (alertId) {
     const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
     if (!token) return json({ error: "Não autorizado" }, 401);
+    // Chave pública (sem login) só vale para a rotina automática com o segredo; antes qualquer pessoa com a
+    // chave do site e o id de um alerta conseguia rodar o alerta de outra pessoa.
     const isAnon = token === anonKey;
+    if (isAnon && !(await cronAutorizado(req, supabase))) return json({ error: "Não autorizado" }, 401);
     const { data: a, error } = await supabase.from("flight_alerts").select("*").eq("id", alertId).maybeSingle();
     if (error || !a) return json({ error: "Alerta não encontrado" }, 404);
     if (!isAnon) {
@@ -713,6 +729,7 @@ Deno.serve(async (req) => {
   }
 
   // Cron diário: todos os ativos (grava route_price_stats em cada busca)
+  if (!(await cronAutorizado(req, supabase))) return json({ error: "Rotina automática: acesso negado." }, 403);
   const summary = { checked: 0, skipped: 0, errors: 0 };
   const { data: alerts, error } = await supabase.from("flight_alerts").select("*").eq("status", "active").order("last_price", { ascending: true, nullsFirst: true }).order("last_checked_at", { ascending: true, nullsFirst: true });
   if (error) return json({ error: error.message }, 500);

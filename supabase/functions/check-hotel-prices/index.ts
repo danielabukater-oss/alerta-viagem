@@ -640,6 +640,19 @@ async function rodarCron(admin: SupabaseClient) {
 
 // ---------- handler ----------
 
+// Rotina automática (pg_cron) protegida (17/12/2026): o modo "rodar todos" só aceita chamadas que tragam o
+// cabeçalho x-cron-secret igual ao guardado em public.segredos_internos (chave 'cron', só o banco lê).
+// Antes qualquer pessoa com a chave pública do site podia disparar a rodada inteira (gasta créditos do Cloud
+// e cotas das APIs). Enquanto o segredo não existir no banco, segue aceitando (para não parar o cron na troca).
+// deno-lint-ignore no-explicit-any
+async function cronAutorizado(req: Request, admin: any): Promise<boolean> {
+  try {
+    const { data, error } = await admin.from("segredos_internos").select("valor").eq("chave", "cron").maybeSingle();
+    if (error || !data?.valor) return true;
+    return (req.headers.get("x-cron-secret") ?? "") === data.valor;
+  } catch { return true; }
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
@@ -648,7 +661,10 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => ({}));
 
     // Modo cron (sem preview/alert_id): só roda com app_settings.hoteis_liberado = true
-    if (!body?.preview && !body?.alert_id) return json(await rodarCron(admin));
+    if (!body?.preview && !body?.alert_id) {
+      if (!(await cronAutorizado(req, admin))) return json({ error: "Rotina automática: acesso negado." }, 403);
+      return json(await rodarCron(admin));
+    }
 
     const userClient = createClient(SUPABASE_URL, Deno.env.get("SUPABASE_ANON_KEY")!, {
       global: { headers: { Authorization: req.headers.get("Authorization") || "" } },

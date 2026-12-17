@@ -184,6 +184,19 @@ ${linkFonte ? `<p style="font-size:12px;margin:0 0 12px"><a href="${esc(linkFont
   return enviado;
 }
 
+// Rotina automática (pg_cron) protegida (17/12/2026): o modo "rodar todos" só aceita chamadas que tragam o
+// cabeçalho x-cron-secret igual ao guardado em public.segredos_internos (chave 'cron', só o banco lê).
+// Antes qualquer pessoa com a chave pública do site podia disparar a rodada inteira (gasta créditos do Cloud
+// e cotas das APIs). Enquanto o segredo não existir no banco, segue aceitando (para não parar o cron na troca).
+// deno-lint-ignore no-explicit-any
+async function cronAutorizado(req: Request, admin: any): Promise<boolean> {
+  try {
+    const { data, error } = await admin.from("segredos_internos").select("valor").eq("chave", "cron").maybeSingle();
+    if (error || !data?.valor) return true;
+    return (req.headers.get("x-cron-secret") ?? "") === data.valor;
+  } catch { return true; }
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
@@ -201,6 +214,7 @@ Deno.serve(async (req) => {
       return json(await avaliar(admin, a, sid));
     }
     // Cron: todos os ativos
+    if (!(await cronAutorizado(req, admin))) return json({ error: "Rotina automática: acesso negado." }, 403);
     const { data: alertas, error } = await admin.from("cruise_alerts").select("*").eq("status", "ativo").limit(500);
     if (error) return json({ error: error.message }, 500);
     const resumo: Record<string, number> = {};
