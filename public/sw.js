@@ -2,7 +2,7 @@
 // Regra: o app SEMPRE busca dados atuais na internet (preços, alertas, login nunca vêm do cache).
 // O cache só guarda a "casca" do app (arquivos de /assets com nome versionado, ícones) para abrir rápido
 // e mostrar uma tela de "sem internet" em vez de erro quando o celular está offline.
-const VERSAO = "av-2026-12-09";
+const VERSAO = "av-2026-12-17";
 const CASCA = `casca-${VERSAO}`;
 
 self.addEventListener("install", (e) => {
