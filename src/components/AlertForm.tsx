@@ -172,7 +172,10 @@ const AlertForm = ({ onRequireLogin, onOpenProfile, editar, onFechar }: { onRequ
     if (price < 50) return fail("Preço-alvo muito baixo. Confira: \"1.500\" são mil e quinhentos reais.");
     const pax = Math.max(1, Math.min(9, Number(f.passengers) || 1));
     if (f.monitorUntil && (!dataValida(f.monitorUntil) || f.monitorUntil < hojeSP())) return fail("\"Monitorar até\" precisa ser uma data válida a partir de hoje.");
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.trim())) return fail("Informe um e-mail válido.");
+    // Segurança (17/12/2026): os avisos vão SEMPRE para o e-mail da conta. Antes dava para digitar qualquer
+    // e-mail e o site mandaria avisos para terceiros (uso indevido para spam).
+    const emailConta = (user.email ?? "").trim();
+    if (!emailConta) return fail("Sua conta não tem e-mail. Entre de novo.");
     if (needsWa && !hasWa) return fail("Configure o WhatsApp no seu perfil para receber por WhatsApp.");
     const trip = tripSel === "__new" ? newTrip.trim() : tripSel === "__none" ? "" : tripSel;
     if (tripSel === "__new" && (trip.length < 1 || trip.length > 60)) return fail("O nome da viagem deve ter de 1 a 60 caracteres.");
@@ -181,7 +184,7 @@ const AlertForm = ({ onRequireLogin, onOpenProfile, editar, onFechar }: { onRequ
     if (editar) {
       // Editar: grava tudo por cima do mesmo alerta; volta a ficar ativo e pode avisar de novo.
       const { error: e2 } = await supabase.from("flight_alerts").update({
-        user_email: f.email.trim(), origin: f.origin, destination: dest, destination_type: isRegion ? "region" : "airport",
+        user_email: emailConta, origin: f.origin, destination: dest, destination_type: isRegion ? "region" : "airport",
         target_price: price, target_type: f.targetType, passengers: pax, frequency: f.frequency, max_stops: f.maxStops, checked_baggage: f.checkedBaggage,
         notify_channel: f.notifyChannel, trip_name: trip || null, monitor_until: f.monitorUntil || null,
         departure_date: null, return_date: null, depart_from: null, depart_to: null, trip_days: null, ...extra,
@@ -196,7 +199,7 @@ const AlertForm = ({ onRequireLogin, onOpenProfile, editar, onFechar }: { onRequ
       return;
     }
     const linha = {
-      user_id: user.id, user_email: f.email.trim(), origin: f.origin, destination: dest,
+      user_id: user.id, user_email: emailConta, origin: f.origin, destination: dest,
       destination_type: isRegion ? "region" : "airport",
       target_price: price, frequency: f.frequency, max_stops: f.maxStops, checked_baggage: f.checkedBaggage,
       status: "active", notify_channel: f.notifyChannel, trip_name: trip || null, ...extra,
@@ -414,7 +417,7 @@ const AlertForm = ({ onRequireLogin, onOpenProfile, editar, onFechar }: { onRequ
             viagem={user ? { opcoes: trips, sel: tripSel === "__none" ? SEM_VIAGEM : tripSel === "__new" ? NOVA_VIAGEM : tripSel, setSel: (v) => setTripSel(v === SEM_VIAGEM ? "__none" : v === NOVA_VIAGEM ? "__new" : v), nova: newTrip, setNova: setNewTrip } : undefined}
             frequencia={{ valor: f.frequency, setValor: (v) => set("frequency", v) }}
             monitorAte={{ valor: f.monitorUntil, setValor: (v) => set("monitorUntil", v), min: todayStr(), dica: "Depois dessa data o alerta é pausado sozinho. Vazio = até a data da viagem." }}
-            extras={<div className="space-y-1"><label htmlFor="email" className="text-xs font-medium">E-mail para os avisos</label><Input id="email" type="email" placeholder="seu@email.com" value={f.email} onChange={(e) => set("email", e.target.value)} /></div>}
+            extras={<div className="space-y-1"><label htmlFor="email" className="text-xs font-medium">E-mail para os avisos</label><Input id="email" type="email" value={user?.email ?? ""} readOnly aria-readonly="true" className="bg-muted" /><p className="text-[11px] text-muted-foreground">Os avisos vão para o e-mail da sua conta.</p></div>}
             onConfigurarWhatsApp={onOpenProfile}
             botao={{ texto: editar ? "Salvar alterações" : user ? "Criar alerta de preço" : "Entre para criar seu alerta", salvando: saving, submit: true }}
           />

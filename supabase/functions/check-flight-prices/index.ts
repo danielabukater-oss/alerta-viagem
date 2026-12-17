@@ -593,7 +593,11 @@ async function processAlert(supabase: any, a: any, tp: string, opts: { notify: b
       const key = prof?.callmebot_apikey ?? a.callmebot_apikey;
       let sent = false;
       if (ch === "email" || ch === "both") {
-        if (opts.brevoKey && opts.sender) sent = (await sendEmail(opts.brevoKey, opts.sender, a, r, eng)) || sent;
+        // Segurança: envia para o e-mail da CONTA (auth), nunca para um e-mail digitado no alerta.
+        let emailConta: string | null = null;
+        if (a.user_id) { try { emailConta = (await supabase.auth.admin.getUserById(a.user_id)).data?.user?.email ?? null; } catch { emailConta = null; } }
+        if (!emailConta) console.error(`Alerta ${a.id}: conta sem e-mail; aviso por e-mail não enviado.`);
+        else if (opts.brevoKey && opts.sender) sent = (await sendEmail(opts.brevoKey, opts.sender, { ...a, user_email: emailConta }, r, eng)) || sent;
         else console.error(`Alerta ${a.id}: e-mail não configurado.`);
       }
       if (ch === "whatsapp" || ch === "both") sent = (await sendWhatsApp(a, phone, key, r, eng)) || sent;
