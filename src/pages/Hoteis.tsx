@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { BedDouble, Bell, BookmarkPlus, ChevronDown, ExternalLink, Hotel, LocateFixed, MapPin, Plus, Search, Tag, Trash2 } from "lucide-react";
+import { BedDouble, Bell, BookmarkPlus, ChevronDown, ChevronLeft, ChevronRight, ExternalLink, Hotel, LocateFixed, MapPin, Plus, Search, Tag, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import SalvarAlerta, { NOVA_VIAGEM, SEM_VIAGEM } from "@/components/SalvarAlerta";
@@ -1069,9 +1069,10 @@ export default function Hoteis() {
   const [authOpen, setAuthOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [ativoId, setAtivoId] = useState<string | null>(null);
-  // 4 abas: Buscar (escolhe um hotel cadastrado e busca preços), Meus alertas, Ofertas e Meus hotéis (cadastro).
+  // Nova estrutura (igual nas 3 seções): Ofertas · Novo alerta · Meus alertas. "Meus hotéis" (cadastro) não é
+  // mais aba: abre pelo botão "Meus hotéis (N)" dentro de Novo alerta e tem "Voltar".
   const [aba, setAba] = useState<AbaHotel>(() => {
-    try { const v = sessionStorage.getItem("hoteis-aba") as AbaHotel | null; return v && ABAS_HOTEL.includes(v) ? v : "buscar"; } catch { return "buscar"; }
+    try { const v = sessionStorage.getItem("hoteis-aba") as AbaHotel | null; return v && ABAS_HOTEL.includes(v) ? v : "ofertas"; } catch { return "ofertas"; }
   });
   const irPara = (v: AbaHotel) => { setAba(v); try { sessionStorage.setItem("hoteis-aba", v); } catch { /* ignora */ } };
   const { data: dadosAlertas } = useHotelAlerts();
@@ -1251,13 +1252,18 @@ export default function Hoteis() {
           </div>
         ) : (
           <>
-            <AbasSecao rotulo="Seções de hotéis" ativa={aba} onChange={irPara} abas={[
-              { id: "buscar", nome: "Buscar", Icone: Search },
-              { id: "alertas", nome: "Meus alertas", Icone: Bell, selo: alertasHotel.length, seloDestaque: atingidosHotel, corSelo: "bg-blue-600" },
+            <AbasSecao<AbaHotel> rotulo="Seções de hotéis" ativa={aba === "cadastro" ? "buscar" : aba} onChange={irPara} abas={[
               { id: "ofertas", nome: "Ofertas", Icone: Tag, selo: contOfertas.total + salvas.length, seloDestaque: contOfertas.abaixoDoAlvo, corSelo: "bg-emerald-600" },
-              { id: "cadastro", nome: "Meus hotéis", Icone: Hotel, selo: hoteis.length, corSelo: "bg-amber-600" },
+              { id: "buscar", nome: "Novo alerta", Icone: Plus },
+              { id: "alertas", nome: "Meus alertas", Icone: Bell, selo: alertasHotel.length, seloDestaque: atingidosHotel, corSelo: "bg-blue-600" },
             ]} />
             {aba === "buscar" && <>
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs text-muted-foreground">Escolha um hotel já cadastrado ou cadastre outro em Meus hotéis.</p>
+              <Button size="sm" variant="outline" className="h-9 border-amber-300 text-amber-800" onClick={() => irPara("cadastro")}>
+                <Hotel className="mr-1 h-4 w-4" aria-hidden />Meus hotéis ({hoteis.length})<ChevronRight className="ml-0.5 h-4 w-4" aria-hidden />
+              </Button>
+            </div>
             <EscolherCadastrado hoteis={hoteis} ativoId={ativo?.id ?? null} onEscolher={setAtivoId} onCadastrar={() => irPara("cadastro")} />
             {ativo ? (
               <BuscarPrecos key={ativo.id} hotel={ativo} userId={user.id} viagens={viagens} onSalvou={aposSalvar} />
@@ -1266,6 +1272,13 @@ export default function Hoteis() {
             )}
             </>}
             {aba === "cadastro" && <>
+            <div className="flex items-center gap-2">
+              <Button size="sm" variant="outline" className="h-9" onClick={() => irPara("buscar")} aria-label="Voltar para Novo alerta">
+                <ChevronLeft className="mr-0.5 h-4 w-4" aria-hidden />Voltar
+              </Button>
+              <h2 className="text-base font-bold">Meus hotéis</h2>
+              <span className="text-xs text-muted-foreground">{hoteis.length} cadastrado{hoteis.length === 1 ? "" : "s"}</span>
+            </div>
             <EscolherHotel onSalvar={salvarHotel} onSalvarManual={salvarManual} onSalvarLink={salvarPorLink} />
 
             <Secao titulo={`Meus hotéis (${hoteis.length})`}>

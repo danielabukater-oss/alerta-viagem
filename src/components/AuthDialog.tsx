@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { DICA_EMAIL, ehLimite, segundosEspera, useEspera } from "@/lib/esperaEmail";
+import { ehFalhaServidor } from "@/lib/authErros";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
@@ -10,8 +11,9 @@ import { Mail } from "lucide-react";
 
 const emailOk = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e.trim());
 
-const friendly = (msg: string) => {
-  const m = msg.toLowerCase();
+const friendly = (msg: string, status?: number) => {
+  const m = (msg || "").toLowerCase();
+  if (ehFalhaServidor(msg, status)) return "O servidor do site não respondeu agora (não é sua senha). Seus dados e alertas continuam salvos — tente de novo em alguns minutos.";
   if (m.includes("invalid login")) return "E-mail ou senha incorretos.";
   if (m.includes("not confirmed")) return "Seu e-mail ainda não foi confirmado. Abra o link que enviamos.";
   if (m.includes("already registered") || m.includes("already been registered")) return "Este e-mail já tem conta. Use a aba Entrar.";
@@ -48,9 +50,9 @@ const AuthDialog = ({ open, onOpenChange }: { open: boolean; onOpenChange: (o: b
     e.preventDefault(); setError("");
     if (!validate(true)) return;
     setLoading(true);
-    const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+    const { error } = await supabase.auth.signInWithPassword({ email: email.trim().toLowerCase(), password });
     setLoading(false);
-    if (error) return setError(friendly(error.message));
+    if (error) return setError(friendly(error.message, (error as { status?: number }).status));
     onOpenChange(false); reset();
   };
 
@@ -62,7 +64,7 @@ const AuthDialog = ({ open, onOpenChange }: { open: boolean; onOpenChange: (o: b
       email: email.trim(), password, options: { emailRedirectTo: window.location.origin },
     });
     setLoading(false);
-    if (error) return setError(friendly(error.message));
+    if (error) return setError(friendly(error.message, (error as { status?: number }).status));
     if (data.session) { onOpenChange(false); reset(); return; }
     // Com confirmação de e-mail ligada, e-mail já cadastrado volta sem erro e sem identidades.
     if (data.user && (data.user.identities ?? []).length === 0) return setError("Este e-mail já tem conta. Use a aba Entrar ou \"Esqueci minha senha\".");
@@ -75,7 +77,7 @@ const AuthDialog = ({ open, onOpenChange }: { open: boolean; onOpenChange: (o: b
     setLoading(true);
     const { error } = await supabase.auth.signInWithOtp({ email: email.trim(), options: { emailRedirectTo: window.location.origin } });
     setLoading(false);
-    if (error) return setError(friendly(error.message));
+    if (error) return setError(friendly(error.message, (error as { status?: number }).status));
     setInfo(`Enviamos um link de acesso para ${email.trim()}.`);
   };
 
@@ -88,7 +90,7 @@ const AuthDialog = ({ open, onOpenChange }: { open: boolean; onOpenChange: (o: b
     if (error) {
       // Limite do servidor: mostra quanto falta e libera o botão sozinho (não trava a tela).
       if (ehLimite(error.message)) { const s = segundosEspera(error.message) ?? 60; esperar(s); return setError(`O servidor só aceita um novo pedido daqui a ${s} segundos. O botão libera sozinho.`); }
-      return setError(friendly(error.message));
+      return setError(friendly(error.message, (error as { status?: number }).status));
     }
     esperar(60);
     setInfo(`Enviamos um link para redefinir a senha para ${email.trim()}. ${DICA_EMAIL}`);

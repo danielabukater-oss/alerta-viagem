@@ -5,6 +5,7 @@ import { ExternalLink, Plane } from "lucide-react";
 import FiltrosOfertas, { aplicarFiltros, linhasFiltro, useFiltrosOfertas } from "@/components/FiltrosOfertas";
 import { Button } from "@/components/ui/button";
 import { useFlightAlerts, cheapestOffer, destLabel, type FlightAlert } from "@/components/AlertsPanel";
+import IdadePreco from "@/components/IdadePreco";
 import { airlineText, offerLinkInput, type FlightOffer } from "@/components/OfferCard";
 import { brl, getPreferredLink } from "@/lib/flightLinks";
 import { atingiuAlvoVoo, rotuloAlvoVoo, valorParaAlvoVoo, passageirosDe } from "@/lib/alvo";
@@ -102,6 +103,7 @@ export default function FlightBestOffers({ onCriarAlerta }: { onCriarAlerta: () 
                       <p className="font-semibold"><span className="font-mono text-primary">{i.alerta.origin}</span> → {i.oferta.city || i.oferta.destination}{i.alerta.destination_type === "region" ? <span className="text-xs font-normal text-muted-foreground"> ({destLabel(i.alerta)})</span> : null}</p>
                       <p className="text-xs">Ida {fmt(i.oferta.depart_at)}{i.oferta.return_at ? ` · Volta ${fmt(i.oferta.return_at)}` : " · Só ida"}</p>
                       <p className="text-xs text-muted-foreground">{airlineText(i.oferta.airline_name, i.oferta.airline, i.oferta.flight_number_label).replace(/^Companhia: /, "")}</p>
+                      <IdadePreco quando={i.alerta.last_checked_at} />
                     </div>
                     <PrecoDestaque valor={brl(i.oferta.price * passageirosDe(i.alerta))} situacao={s}
                       rotulo={`${eMelhor ? "melhor · " : ""}total · ${passageirosDe(i.alerta)} pessoa${passageirosDe(i.alerta) > 1 ? "s" : ""}`}

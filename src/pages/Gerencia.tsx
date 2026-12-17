@@ -17,6 +17,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { ACOES_ACESSO, isAdminEmail } from "@/lib/admin";
 import { normalizePhone } from "@/lib/phone";
+import VigiaSaude from "@/components/VigiaSaude";
 import GerenciaApp, { contarPendentes, useErrosApp } from "@/components/GerenciaApp";
 
 // As funções admin_* ainda não estão em src/integrations/supabase/types.ts.
@@ -285,6 +286,7 @@ const Gerencia = () => {
 
         {aba === "geral" && m && (
           <div className="space-y-3">
+            <VigiaSaude />
             <CartaoSaude titulo="Passagens" Icone={Plane} saude={saudePassagens}
               motivo={saudePassagens === "erro" ? (!rFlight?.ultimo_inicio ? "A rotina de preços de passagens não existe ou nunca rodou." : "A rotina de preços não roda há mais de 1h30 ou a última execução falhou.") : m.passagens.atrasados.length ? `${m.passagens.atrasados.length} alerta(s) ativo(s) sem verificação há mais de 1 dia.` : serpBloq ? `Google Voos (SerpApi) pausado até ${dataHora(serpBloq.blocked_until)}: ${serpBloq.block_reason ?? ""}` : undefined}
               linhas={[

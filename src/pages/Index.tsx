@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Plane, Lightbulb, CalendarX, Briefcase, BellRing, ChevronDown, Search, Bell, Tag } from "lucide-react";
+import { Plane, Lightbulb, CalendarX, Briefcase, BellRing, ChevronDown, Plus, Bell, Tag } from "lucide-react";
 import HeroSecao from "@/components/HeroSecao";
 import AlertForm from "@/components/AlertForm";
 import AlertsPanel, { useFlightAlerts } from "@/components/AlertsPanel";
@@ -17,12 +17,15 @@ import { BotaoAtualizarVersao } from "@/components/AppRemoto";
 
 const Index = () => {
   useCambio(); // re-desenha os preços ao trocar R$/US$ no topo
-  const { user } = useAuth();
+  const { user, loading } = useAuth();
   const [authOpen, setAuthOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
-  const [aba, setAba] = useState<"buscar" | "alertas" | "ofertas">(() => {
-    try { return (sessionStorage.getItem("passagens-aba") as "buscar" | "alertas" | "ofertas") || "buscar"; } catch { return "buscar"; }
+  // Nova estrutura (igual nas 3 seções): Ofertas · Novo alerta · Meus alertas. Abre em Ofertas;
+  // quem não entrou na conta abre em Novo alerta (Ofertas e Meus alertas pedem login).
+  const [escolhida, setAba] = useState<"buscar" | "alertas" | "ofertas" | null>(() => {
+    try { return (sessionStorage.getItem("passagens-aba") as "buscar" | "alertas" | "ofertas" | null) || null; } catch { return null; }
   });
+  const aba = escolhida ?? (!loading && !user ? "buscar" : "ofertas");
   const irPara = (v: "buscar" | "alertas" | "ofertas") => {
     setAba(v);
     try { sessionStorage.setItem("passagens-aba", v); } catch { /* ignora */ }
@@ -54,9 +57,9 @@ const Index = () => {
         </div>
 
         <AbasSecao className="mb-5" rotulo="Seções de passagens" ativa={aba} onChange={irPara} abas={[
-            { id: "buscar", nome: "Buscar", Icone: Search },
+            { id: "ofertas", nome: "Ofertas", Icone: Tag, selo: user ? ofertas.total : null, seloDestaque: ofertas.abaixoDoAlvo, corSelo: "bg-emerald-600" },
+            { id: "buscar", nome: "Novo alerta", Icone: Plus },
             { id: "alertas", nome: "Meus alertas", Icone: Bell, selo: user ? alertas.length : null, seloDestaque: atingidos, corSelo: "bg-blue-600" },
-            { id: "ofertas", nome: "Melhores ofertas", Icone: Tag, selo: user ? ofertas.total : null, seloDestaque: ofertas.abaixoDoAlvo, corSelo: "bg-emerald-600" },
           ]} />
 
         {aba === "buscar" && <div className="grid min-w-0 gap-6 sm:gap-8 mb-10 sm:mb-12">

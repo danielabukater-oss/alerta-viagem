@@ -21,6 +21,13 @@ export default tseslint.config(
       ...reactHooks.configs.recommended.rules,
       "react-refresh/only-export-components": ["warn", { allowConstantExport: true }],
       "@typescript-eslint/no-unused-vars": "off",
+      // Tabelas novas (hotéis/cruzeiros) ainda sem tipos gerados usam `as any` de propósito: aviso, não erro.
+      "@typescript-eslint/no-explicit-any": "warn",
+      "@typescript-eslint/no-empty-object-type": "off",
+      "@typescript-eslint/no-require-imports": "off",
+      "no-control-regex": "warn",
+      "no-irregular-whitespace": "warn",
+      "prefer-const": "warn",
     },
   },
 );

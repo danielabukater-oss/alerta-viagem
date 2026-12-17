@@ -1,0 +1,91 @@
+# Vigia externo (grátis no GitHub Actions): a cada 3 horas confere de FORA se o site e o banco respondem.
+# Cobre o caso que o vigia interno (docs/sql/vigia_saude.sql) não consegue ver: o banco inteiro parado
+# (ex.: Lovable Cloud pausado, que derruba login e alertas).
+# Quando algo falha, abre uma "issue" no GitHub com o título "Vigia: problema no site" — o GitHub manda
+# e-mail para o dono do repositório. Quando volta ao normal, comenta e fecha a issue sozinho.
+name: Vigia do site
+
+on:
+  schedule:
+    - cron: "23 */3 * * *"
+  workflow_dispatch:
+
+permissions:
+  issues: write
+  contents: read
+
+jobs:
+  vigia:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .env
+          sparse-checkout-cone-mode: false
+      - name: Conferir site, banco e rotinas
+        id: conferir
+        run: |
+          set +e
+          URL=$(grep '^VITE_SUPABASE_URL=' .env | cut -d= -f2- | tr -d '"')
+          KEY=$(grep '^VITE_SUPABASE_PUBLISHABLE_KEY=' .env | cut -d= -f2- | tr -d '"')
+          PROBLEMAS=""
+
+          # 1. Site publicado
+          S=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "https://alerta-viagem.lovable.app/version.json")
+          [ "$S" = "200" ] || PROBLEMAS="$PROBLEMAS\n- Site fora do ar (alerta-viagem.lovable.app respondeu $S)"
+
+          # 2. Login (servidor de autenticação)
+          A=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 -H "apikey: $KEY" "$URL/auth/v1/health")
+          [ "$A" = "200" ] || PROBLEMAS="$PROBLEMAS\n- Servidor de LOGIN não responde (código $A). Se for Lovable Cloud pausado: Lovable → projeto → Cloud → Resume."
+
+          # 3. Banco de dados + vigia interno
+          R=$(curl -s --max-time 20 -w '\n%{http_code}' -H "apikey: $KEY" -H "Authorization: Bearer $KEY" \
+              "$URL/rest/v1/app_settings?key=eq.saude&select=value")
+          C=$(echo "$R" | tail -1); B=$(echo "$R" | sed '$d')
+          if [ "$C" != "200" ]; then
+            PROBLEMAS="$PROBLEMAS\n- BANCO DE DADOS não responde (código $C). Login e alertas param. Lovable → projeto → Cloud → Resume."
+          elif [ "$B" != "[]" ]; then
+            QUANDO=$(echo "$B" | jq -r '.[0].value.verificado_em // empty')
+            OK=$(echo "$B" | jq -r '.[0].value.ok')
+            if [ -n "$QUANDO" ]; then
+              IDADE=$(( $(date +%s) - $(date -d "$QUANDO" +%s) ))
+              [ $IDADE -gt 10800 ] && PROBLEMAS="$PROBLEMAS\n- O vigia interno do banco não roda há $((IDADE/3600)) h (pg_cron parado?)"
+            fi
+            if [ "$OK" = "false" ]; then
+              LISTA=$(echo "$B" | jq -r '.[0].value.problemas[]' | sed 's/^/- /')
+              PROBLEMAS="$PROBLEMAS\n$LISTA"
+            fi
+          fi
+
+          if [ -n "$PROBLEMAS" ]; then
+            printf "%b\n" "$PROBLEMAS" > problemas.txt
+            echo "falhou=1" >> "$GITHUB_OUTPUT"
+            cat problemas.txt
+          else
+            echo "falhou=0" >> "$GITHUB_OUTPUT"
+            echo "Tudo certo."
+          fi
+          exit 0
+
+      - name: Abrir ou atualizar aviso
+        if: steps.conferir.outputs.falhou == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          N=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "Vigia: problema no site in:title" --json number -q '.[0].number')
+          CORPO=$(printf "Conferido em %s (horário UTC).\n\n%s\n\nEste aviso fecha sozinho quando tudo voltar ao normal." "$(date -u '+%d/%m %H:%M')" "$(cat problemas.txt)")
+          if [ -z "$N" ]; then
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "Vigia: problema no site" --body "$CORPO"
+          else
+            gh issue comment "$N" --repo "$GITHUB_REPOSITORY" --body "$CORPO"
+          fi
+
+      - name: Fechar aviso quando voltar ao normal
+        if: steps.conferir.outputs.falhou == '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for N in $(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "Vigia: problema no site in:title" --json number -q '.[].number'); do
+            gh issue close "$N" --repo "$GITHUB_REPOSITORY" --comment "Tudo voltou ao normal em $(date -u '+%d/%m %H:%M') (UTC)."
+          done

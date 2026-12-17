@@ -1,3 +1,4 @@
+import { ehFalhaServidor } from "@/lib/authErros";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -45,6 +46,7 @@ const ResetPassword = () => {
     setLoading(true);
     const { error } = await supabase.auth.updateUser({ password });
     setLoading(false);
+    if (error && ehFalhaServidor(error.message, (error as { status?: number }).status)) return setError("O servidor do site não respondeu agora. Tente de novo em alguns minutos; o link continua valendo por um tempo.");
     if (error) return setError(error.message.toLowerCase().includes("different from the old") ? "A nova senha precisa ser diferente da anterior." : error.message.toLowerCase().includes("weak") || error.message.toLowerCase().includes("pwned") ? "Essa senha é fraca ou já vazou em outro site. Escolha outra." : "Link vencido ou já usado. Peça um novo link logo abaixo.");
     toast({ title: "Senha alterada com sucesso!" });
     nav("/");

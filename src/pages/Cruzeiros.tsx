@@ -1,10 +1,11 @@
 // Página /cruzeiros — fácil de ver preços e criar alertas.
 // Abas: Buscar (destino flexível por regiões, período, noites, preço até) · Meus alertas (agrupados) · Ofertas · Temporada.
 // Preços sempre com fonte, moeda, base ("a partir de, por pessoa em cabine dupla") e data. Nada é inventado.
+import IdadePreco from "@/components/IdadePreco";
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Anchor, Bell, Tag, CalendarDays, ChevronDown, ChevronUp, ExternalLink, FolderInput, FolderOpen, FolderPlus, Layers, List, MapPin, Pause, Pencil, Play, Search, Ship, SlidersHorizontal, Trash2, Ungroup, Users, X } from "lucide-react";
+import { Anchor, Bell, Tag, CalendarDays, ChevronDown, ChevronUp, ExternalLink, FolderInput, FolderOpen, FolderPlus, Layers, List, MapPin, Pause, Pencil, Play, Plus, Search, Ship, SlidersHorizontal, Trash2, Ungroup, Users, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import CampoNumero from "@/components/CampoNumero";
 import CriancasIdades, { idadesOk } from "@/components/CriancasIdades";
@@ -1076,7 +1077,7 @@ function MelhoresOfertas({ logado, itens, saidas, precos, onBuscar, onEntrar, on
                       {cor.rotulo}{cmp && cmp.comparavel ? ` · ${cmp.pct > 0 ? "+" : ""}${cmp.pct.toFixed(0)}% do alvo${cmp.estimado ? " (estimado)" : ""}` : ""}
                       {` · alerta: ${o.m.label}`}{modo !== "viagem" && o.m.trip_name ? ` · ${o.m.trip_name}` : ""}
                     </p>
-                    <p className="text-[11px] text-muted-foreground">Fonte: {o.preco.source} · {dataHora(o.preco.observed_at)}</p>
+                    <p className="flex flex-wrap items-center gap-x-2 text-[11px] text-muted-foreground"><span>Fonte: {o.preco.source}</span><IdadePreco quando={o.preco.observed_at} limiteH={8 * 24} /></p>
                     <div className="flex flex-wrap gap-2">
                       {/* "Ver oferta" abre a compra desta saída (oficial / MSC na mesma data), não a página de onde veio o preço. */}
                       <a href={linkCompraSaida(o.saida, { adultos: o.m.adults, criancas: o.m.children_ages.length }).url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground">
@@ -1156,9 +1157,14 @@ export default function Cruzeiros() {
   const [authOpen, setAuthOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   // Vindo de "Meus alertas", abre direto na aba pedida (uma vez).
-  const [aba, setAba] = useState<Aba>(() => {
-    try { const v = sessionStorage.getItem("cruzeiros-aba") as Aba | null; sessionStorage.removeItem("cruzeiros-aba"); return v ?? "buscar"; } catch { return "buscar"; }
+  // Nova estrutura (igual nas 3 seções): Ofertas · Novo alerta · Meus alertas. A antiga aba Temporada fica
+  // dentro de Ofertas ("Temporada: navios no Brasil", recolhível); pedido antigo de "temporada" abre Ofertas com ela aberta.
+  const [abaInicial] = useState<Aba>(() => {
+    try { const v = sessionStorage.getItem("cruzeiros-aba") as Aba | null; sessionStorage.removeItem("cruzeiros-aba"); return v ?? "ofertas"; } catch { return "ofertas"; }
   });
+  const [aba, setAbaBruta] = useState<Aba>(abaInicial === "temporada" ? "ofertas" : abaInicial);
+  const [temporadaAberta, setTemporadaAberta] = useState(abaInicial === "temporada");
+  const setAba = (v: Aba) => { if (v === "temporada") { setTemporadaAberta(true); setAbaBruta("ofertas"); } else setAbaBruta(v); };
 
   useLinksCruzeiros(); // links que o verificador do site marcou como quebrados vão para o fim das listas
   const navios = useQuery({ queryKey: ["cruise-ships"], queryFn: async () => {
@@ -1296,10 +1302,9 @@ export default function Cruzeiros() {
         ]} />
 
         <AbasSecao<Aba> rotulo="Seções de cruzeiros" ativa={aba} onChange={setAba} abas={[
-          { id: "buscar", nome: "Buscar", Icone: Search },
-          { id: "alertas", nome: "Meus alertas", Icone: Bell, selo: user ? qtdAlertas : null, seloDestaque: atingidosCruzeiro, corSelo: "bg-blue-600" },
           { id: "ofertas", nome: "Ofertas", Icone: Tag, selo: user ? ofertasCruzeiro.length : null, seloDestaque: ofertasCruzeiro.filter((o) => o.sit === "atingido").length, corSelo: "bg-emerald-600" },
-          { id: "temporada", nome: "Temporada", Icone: Anchor, selo: naBr || null, corSelo: "bg-teal-600" },
+          { id: "buscar", nome: "Novo alerta", Icone: Plus },
+          { id: "alertas", nome: "Meus alertas", Icone: Bell, selo: user ? qtdAlertas : null, seloDestaque: atingidosCruzeiro, corSelo: "bg-blue-600" },
         ]} />
 
         {erro && <p className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm">Não foi possível carregar o calendário agora. Os links de busca continuam funcionando.</p>}
@@ -1473,7 +1478,18 @@ export default function Cruzeiros() {
         ))}
 
         {aba === "ofertas" && <MelhoresOfertas logado={!!user} itens={meus.data ?? []} saidas={saidas} precos={precos} onBuscar={() => setAba("buscar")} onEntrar={() => setAuthOpen(true)} onAlertar={pedirAlerta} />}
-        {aba === "temporada" && <Temporada navios={navios.data ?? []} saidas={saidas} precos={precos} />}
+        {aba === "ofertas" && (
+          <section className="rounded-xl border bg-card/40">
+            <button type="button" aria-expanded={temporadaAberta} onClick={() => setTemporadaAberta((v) => !v)}
+              className="flex min-h-11 w-full items-center gap-2 rounded-xl px-3 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <Anchor className="h-5 w-5 shrink-0 text-teal-700" aria-hidden />
+              <span className="flex-1"><span className="block text-base font-bold">Temporada: navios no Brasil</span>
+                <span className="block text-xs text-muted-foreground">{naBr ? `${naBr} navio${naBr === 1 ? "" : "s"} na costa agora · ` : ""}quando chegam e quando vão embora</span></span>
+              <ChevronDown className={`h-5 w-5 shrink-0 transition-transform ${temporadaAberta ? "rotate-180" : ""}`} aria-hidden />
+            </button>
+            {temporadaAberta && <div className="border-t p-2 sm:p-3"><Temporada navios={navios.data ?? []} saidas={saidas} precos={precos} /></div>}
+          </section>
+        )}
 
         <details className="rounded-lg border p-3 text-sm">
           <summary className="cursor-pointer font-semibold">Como funciona e limites</summary>

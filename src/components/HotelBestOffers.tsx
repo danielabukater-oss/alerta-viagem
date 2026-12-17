@@ -1,5 +1,6 @@
 // Aba "Melhores ofertas" de Hotéis: ofertas com preço das últimas verificações (site oficial, OTAs/Xotelo e
 // Booking.com do robô diário), do menor para o maior, coloridas pelo alvo de cada alerta.
+import IdadePreco from "@/components/IdadePreco";
 import { useMemo, useState } from "react";
 import { BedDouble, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -100,7 +101,8 @@ export default function HotelBestOffers({ onBuscar }: { onBuscar: () => void }) 
                     <div className="min-w-0">
                       <p className="font-semibold">{nomeHotel(o)}</p>
                       <p className="text-xs">{fmt(o.check_in)} → {fmt(o.check_out)} · {noites(o.check_in, o.check_out)} noite(s)</p>
-                      <p className="text-xs text-muted-foreground">{o.fonte}{o.quando ? ` · ${new Date(o.quando).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}` : ""}</p>
+                      <p className="text-xs text-muted-foreground">{o.fonte}</p>
+                      <IdadePreco quando={o.quando} />
                     </div>
                     <PrecoDestaque valor={brl(o.total)} rotulo={`total · ${noites(o.check_in, o.check_out)} noite(s)`} detalhe={`${brl(o.diaria)}/diária`} situacao={s} />
                   </div>

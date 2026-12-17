@@ -33,7 +33,22 @@ export async function lerControle(): Promise<ControleApp | null> {
  * no celular (só a "casca" do app; login e alertas ficam no servidor) e abre a página de novo com um
  * endereço novo (?atualizado=...), para o navegador não reaproveitar a página antiga.
  */
+/**
+ * Espera o login terminar de carregar/renovar antes de recarregar a página. Sem isso, recarregar no meio da
+ * renovação da sessão faz o servidor trocar a chave de acesso sem o celular guardar a nova — e na próxima
+ * abertura o login some ("perdi o login de novo"). Limite de 5 s para nunca travar a atualização.
+ */
+export async function esperarLoginEstavel(limiteMs = 5000): Promise<void> {
+  try {
+    await Promise.race([
+      supabase.auth.getSession(),
+      new Promise((r) => setTimeout(r, limiteMs)),
+    ]);
+  } catch { /* segue */ }
+}
+
 export async function atualizarAgora(publicada?: string | null) {
+  await esperarLoginEstavel();
   try {
     const reg = await navigator.serviceWorker?.getRegistration();
     await reg?.update();
