@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { BedDouble, ChevronDown, Copy, ExternalLink, FolderInput, FolderOpen, FolderPlus, Loader2, Pause, Pencil, Play, Search, Trash2, Ungroup } from "lucide-react";
+import { BedDouble, ChevronDown, ChevronUp, Copy, ExternalLink, FolderInput, FolderOpen, FolderPlus, Loader2, Pause, Pencil, Play, Search, Trash2, Ungroup } from "lucide-react";
 import { LineChart, Line, ResponsiveContainer, Tooltip, YAxis, ReferenceLine } from "recharts";
 import { Badge } from "@/components/ui/badge";
 import CampoNumero from "@/components/CampoNumero";
@@ -15,8 +15,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ToastAction } from "@/components/ui/toast";
-import ConjuntoAlertas from "@/components/ConjuntoAlertas";
-import { agruparPorChave, ordenarPorPreco } from "@/lib/agruparAlertas";
 import { ChaveAgrupar, COR_SITUACAO, LegendaSituacao, MODOS_AGRUPAR, ORDEM_SITUACAO, PrecoDestaque, Segmentado, encerrado, gravarPreferencia, lerPreferencia, pctAlvo, situacaoPreco, type ModoAgrupar } from "@/components/PriceVisuals";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
@@ -145,6 +143,8 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
 
   const [busyGroup, setBusyGroup] = useState<string | null>(null);
   const [openOffers, setOpenOffers] = useState<Record<string, boolean>>({});
+  // Cada alerta começa resumido (como na aba Ofertas); a seta abre gráfico, ofertas e ações.
+  const [abertos, setAbertos] = useState<Record<string, boolean>>({});
   const [closed, setClosed] = useState<Record<string, boolean>>({});
   const [filter, setFilter] = useState<string>("all");
   const [dialog, setDialog] = useState<DialogState>(null);
@@ -415,7 +415,43 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
     qc.invalidateQueries({ queryKey: ["hotels"] });
   };
 
+  /** Alerta resumido, no padrão da aba Ofertas; a seta abre o alerta completo. */
+  const renderResumo = (a: HotelAlert) => {
+    const sit = sitOf(a);
+    const v = precoComparavel(a);
+    const pct = pctAlvo(v, a.target_price == null ? null : Number(a.target_price));
+    const ofs = ((a.last_result?.ofertas ?? []) as Oferta[]).filter((o) => o.price_total != null).sort((x, y) => x.price_total! - y.price_total!);
+    const melhor = ofs.find((o) => o.url) ?? null;
+    const url = melhor?.url ?? a.hotels?.booking_url ?? a.hotels?.official_url ?? null;
+    const n = noites(a);
+    return (
+      <div key={a.id} className={`space-y-2 rounded-lg p-3 text-sm min-w-0 ${COR_SITUACAO[sit].cartao}`}>
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <p className="font-semibold break-words">{a.hotels?.name ?? "Hotel"}{a.hotels?.city ? <span className="text-xs font-normal text-muted-foreground"> · {a.hotels.city}</span> : null}</p>
+            <p className="text-xs">{melhor ? `${fmtDate(melhor.check_in)} → ${fmtDate(melhor.check_out)}` : datasTxt(a)}</p>
+            <p className="text-xs text-muted-foreground">{hospTxt(a)}{melhor ? ` · ${melhor.source}` : ""}</p>
+          </div>
+          {a.target_type === "total"
+            ? <PrecoDestaque valor={a.last_price != null ? brl(Number(a.last_price)) : null} situacao={sit} rotulo={`melhor · total${n ? ` · ${n} noite(s)` : ""}`} detalhe={menorDiaria(a) != null ? `${brl(menorDiaria(a))}/diária` : null} />
+            : <PrecoDestaque valor={menorDiaria(a) != null ? brl(menorDiaria(a)) : null} situacao={sit} rotulo="melhor · diária" detalhe={a.last_price != null ? `total ${brl(Number(a.last_price))}` : null} />}
+        </div>
+        <p className={`text-xs font-medium ${COR_SITUACAO[sit].texto}`}>
+          {a.status === "paused" ? "Pausado" : encerrado(a.monitor_until) ? "Período de monitoramento encerrado" : COR_SITUACAO[sit].rotulo}
+          {pct != null && sit !== "pausado" && a.target_price != null ? ` · ${pct > 0 ? "+" : ""}${pct}% do alvo de ${brl(a.target_price)}${a.target_type === "total" ? " total" : "/diária"}` : ""}{a.trip_name ? ` · ${a.trip_name}` : ""}
+        </p>
+        <div className="flex items-center justify-between gap-2">
+          {url ? <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground">Ver melhor preço <ExternalLink className="h-3.5 w-3.5" aria-hidden /></a> : <span />}
+          <Button type="button" size="sm" variant="outline" className="h-8" aria-expanded={false} onClick={() => setAbertos((o) => ({ ...o, [a.id]: true }))}>
+            Detalhes <ChevronDown className="ml-1 h-4 w-4" aria-hidden />
+          </Button>
+        </div>
+      </div>
+    );
+  };
+
   const renderAlert = (a: HotelAlert, embutido = false) => {
+    if (!embutido && !abertos[a.id]) return renderResumo(a);
     // Gráfico em diária: price_night da fonte, ou total ÷ noites das datas daquela observação.
     const diariaDe = (total: number, night: number | null | undefined, ci: string | null | undefined, co: string | null | undefined) =>
       night != null ? Number(night) : ci && co ? total / Math.max(1, Math.round((Date.parse(co) - Date.parse(ci)) / 864e5)) : null;
@@ -543,6 +579,7 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
                 ? <PrecoDestaque valor={totalMin != null ? brl(totalMin) : null} rotulo={`total${noitesMin ? ` · ${noitesMin} noite(s)` : ""}`} detalhe={diariaMin != null ? `${brl(diariaMin)}/diária` : null} situacao={sit} />
                 : <PrecoDestaque valor={diariaMin != null ? brl(diariaMin) : null} rotulo="menor diária" detalhe={totalMin != null ? `total ${brl(totalMin)}${noitesMin ? ` · ${noitesMin} noite(s)` : ""}` : null} situacao={sit} />}
               <Badge variant={a.status === "active" ? "default" : "secondary"} className={st.cls}>{st.label}</Badge>
+              <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" aria-expanded onClick={() => setAbertos((o) => ({ ...o, [a.id]: false }))}><ChevronUp className="mr-1 h-4 w-4" aria-hidden />Recolher</Button>
             </div>
           </div>
         </CardHeader>
@@ -550,33 +587,6 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
           {corpo}
         </CardContent>
       </Card>
-    );
-  };
-
-  /** Mesmo hotel + mesmos hóspedes/quartos = um cartão só; cada linha mostra só o período e o menor valor. */
-  const chaveHotel = (a: HotelAlert) => `${a.hotel_id}|${a.adults}|${a.rooms}|${a.children_ages.length}`;
-  const renderConjunto = (lista: HotelAlert[], gk: string) => {
-    const a0 = lista[0];
-    const ord = ordenarPorPreco(lista, (a) => menorDiaria(a));
-    const pseudo: Group = { key: `${gk}-${chaveHotel(a0)}`, name: null, alerts: lista, nextDate: "" };
-    const alvos = [...new Set(lista.map((a) => a.target_price == null ? "sem alvo" : `${brl(a.target_price)}${a.target_type === "total" ? " total" : "/diária"}`))];
-    return (
-      <ConjuntoAlertas key={pseudo.key}
-        titulo={<span className="break-words">{a0.hotels?.name ?? "Hotel"}{a0.hotels?.city ? <span className="text-sm font-normal text-muted-foreground"> · {a0.hotels.city}</span> : null}</span>}
-        comum={<>{hospTxt(a0)} · alvo {alvos.join(" / ")}</>}
-        linhas={ord.map((a) => {
-          const v = precoComparavel(a);
-          return {
-            id: a.id, periodo: datasTxt(a), preco: v != null ? `${brl(v)}${a.target_type === "total" ? " total" : "/diária"}` : null,
-            situacao: sitOf(a), marca: a.status === "paused" ? "pausado" : a.status === "triggered" ? "disparado" : encerrado(a.monitor_until) ? "encerrado" : null,
-          };
-        })}
-        detalhe={(id) => { const a = lista.find((x) => x.id === id); return a ? renderAlert(a, true) : null; }}
-        acoes={<>
-          <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => pauseGroup(pseudo)} disabled={!lista.some((a) => a.status === "active")}><Pause className="w-4 h-4 mr-1" aria-hidden />Pausar todos</Button>
-          <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => reactivateGroup(pseudo)}><Play className="w-4 h-4 mr-1" aria-hidden />Reativar todos</Button>
-        </>}
-      />
     );
   };
 
@@ -618,7 +628,7 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
             </>}
           </div>
         </div>
-        {!isClosed && <div className="grid gap-3 p-2 sm:p-4 pt-0 sm:pt-0">{agruparPorChave(g.alerts, chaveHotel).map((c) => c.length === 1 ? renderAlert(c[0]) : renderConjunto(c, g.key))}</div>}
+        {!isClosed && <div className="grid gap-3 p-2 sm:p-4 pt-0 sm:pt-0">{g.alerts.map((a) => renderAlert(a))}</div>}
       </section>
     );
   };

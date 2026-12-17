@@ -23,8 +23,9 @@ import { salesMayNotBeOpen } from "@/lib/alertAvailability";
 import { ToastAction } from "@/components/ui/toast";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ChaveAgrupar, COR_SITUACAO, LegendaSituacao, MODOS_AGRUPAR, ORDEM_SITUACAO, PrecoDestaque, Segmentado, encerrado, gravarPreferencia, lerPreferencia, pctAlvo, situacaoPreco, type ModoAgrupar } from "@/components/PriceVisuals";
-import ConjuntoAlertas from "@/components/ConjuntoAlertas";
-import { agruparPorChave, chaveRotaVoo, ordenarPorPreco, periodoVoo, precoAlternativoVoo } from "@/lib/agruparAlertas";
+import { periodoVoo, precoAlternativoVoo } from "@/lib/agruparAlertas";
+import { passageirosDe } from "@/lib/alvo";
+import { ExternalLink, ChevronUp } from "lucide-react";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 
 type Offer = FlightOffer;
@@ -110,6 +111,8 @@ const AlertsPanel = ({ onOpenProfile }: { onOpenProfile?: () => void } = {}) => 
 
   const [busyGroup, setBusyGroup] = useState<string | null>(null);
   const [openOffers, setOpenOffers] = useState<Record<string, boolean>>({});
+  // Cada alerta começa resumido (como na aba Ofertas); a seta abre gráfico, melhores opções e ações.
+  const [abertos, setAbertos] = useState<Record<string, boolean>>({});
   const [closed, setClosed] = useState<Record<string, boolean>>({});
   const [filter, setFilter] = useState<string>("all");
   const [dialog, setDialog] = useState<DialogState>(null);
@@ -300,7 +303,42 @@ const AlertsPanel = ({ onOpenProfile }: { onOpenProfile?: () => void } = {}) => 
     refresh();
   };
 
+  /** Alerta resumido, no padrão da aba Ofertas; a seta abre o alerta completo. */
+  const renderResumo = (a: Alert) => {
+    const best = cheapestOffer(a);
+    const sit = sitOf(a);
+    const pct = pctAlvo(valorParaAlvoVoo(a, a.last_price), Number(a.target_price));
+    const pax = passageirosDe(a);
+    const link = best ? getPreferredLink(offerLinkInput(best, a.origin), engine) : null;
+    const fmtD = (d: string | null | undefined) => (d ? fmtDate(d.slice(0, 10)) : "—");
+    return (
+      <div key={a.id} className={`space-y-2 rounded-lg p-3 text-sm min-w-0 ${COR_SITUACAO[sit].cartao}`}>
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <p className="font-semibold"><span className="font-mono text-primary">{a.origin}</span> → {best?.city || destLabel(a)}{a.destination_type === "region" ? <span className="text-xs font-normal text-muted-foreground"> ({destLabel(a)})</span> : null}</p>
+            <p className="text-xs">{best ? `Ida ${fmtD(best.depart_at)}${best.return_at ? ` · Volta ${fmtD(best.return_at)}` : " · Só ida"}` : periodoVoo(a)}</p>
+            {best && <p className="text-xs text-muted-foreground">{airlineText(best.airline_name, best.airline, best.flight_number_label).replace(/^Companhia: /, "")}{best.source === "combo_one_way" ? " · ida e volta separadas" : ""}</p>}
+          </div>
+          <PrecoDestaque valor={a.last_price != null ? brl(Number(a.last_price) * pax) : null} situacao={sit}
+            rotulo={`melhor · total · ${pax} pessoa${pax > 1 ? "s" : ""}`} detalhe={a.last_price != null ? `${brl(Number(a.last_price))}/pessoa` : null}
+            semPreco={precoAlternativoVoo(a, brl)} />
+        </div>
+        <p className={`text-xs font-medium ${COR_SITUACAO[sit].texto}`}>
+          {a.status === "paused" ? "Pausado" : encerrado(a.monitor_until) ? "Período de monitoramento encerrado" : COR_SITUACAO[sit].rotulo}
+          {pct != null && sit !== "pausado" ? ` · ${pct > 0 ? "+" : ""}${pct}% do alvo de ${rotuloAlvoVoo(a, brl)}` : ""}{a.trip_name ? ` · ${a.trip_name}` : ""}
+        </p>
+        <div className="flex items-center justify-between gap-2">
+          {link ? <a href={link.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground">Ver no {link.label} <ExternalLink className="h-3.5 w-3.5" aria-hidden /></a> : <span />}
+          <Button type="button" size="sm" variant="outline" className="h-8" aria-expanded={false} onClick={() => setAbertos((o) => ({ ...o, [a.id]: true }))}>
+            Detalhes <ChevronDown className="ml-1 h-4 w-4" aria-hidden />
+          </Button>
+        </div>
+      </div>
+    );
+  };
+
   const renderAlert = (a: Alert, embutido = false) => {
+    if (!embutido && !abertos[a.id]) return renderResumo(a);
     const series = (data?.hist ?? []).filter((h) => h.alert_id === a.id).map((h) => ({ price: Number(h.price), t: h.checked_at }));
     const st = statusInfo[a.status] ?? statusInfo.active;
     const hit = atingiuAlvoVoo(a, a.last_price);
@@ -418,6 +456,7 @@ const AlertsPanel = ({ onOpenProfile }: { onOpenProfile?: () => void } = {}) => 
             <div className="flex flex-col items-end gap-1 shrink-0">
               <PrecoDestaque valor={a.last_price != null ? brl(Number(a.last_price)) : null} rotulo="último preço" situacao={sit} semPreco={precoAlternativoVoo(a, brl)} />
               <Badge variant={a.status === "active" ? "default" : "secondary"} className={st.cls}>{st.label}</Badge>
+              <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" aria-expanded onClick={() => setAbertos((o) => ({ ...o, [a.id]: false }))}><ChevronUp className="mr-1 h-4 w-4" aria-hidden />Recolher</Button>
               <span className="flex items-center gap-1 text-xs text-muted-foreground" title="Canal de aviso">
                 {a.notify_channel !== "whatsapp" && <Mail className="w-3.5 h-3.5" aria-hidden />}
                 {a.notify_channel !== "email" && <MessageCircle className="w-3.5 h-3.5" aria-hidden />}
@@ -430,32 +469,6 @@ const AlertsPanel = ({ onOpenProfile }: { onOpenProfile?: () => void } = {}) => 
           {corpo}
         </CardContent>
       </Card>
-    );
-  };
-
-  /** Vários alertas da mesma rota (ex.: SAO→MEX em jan, fev e mar) num cartão só: linhas com período + menor valor. */
-  const renderRota = (lista: Alert[], gk: string) => {
-    const a0 = lista[0];
-    const ord = ordenarPorPreco(lista, (a) => (a.last_price == null ? null : Number(a.last_price)));
-    const alvos = [...new Set(lista.map((a) => rotuloAlvoVoo(a, brl)))];
-    const canais = [...new Set(lista.map((a) => a.notify_channel === "both" ? "E-mail e WhatsApp" : a.notify_channel === "whatsapp" ? "WhatsApp" : "E-mail"))];
-    const freqs = [...new Set(lista.map((a) => freqLabel[a.frequency] ?? a.frequency))];
-    const pseudo: Group = { key: `${gk}-${chaveRotaVoo(a0)}`, name: null, alerts: lista, nextDate: "" };
-    return (
-      <ConjuntoAlertas key={pseudo.key}
-        titulo={<><span className="font-mono text-primary">{a0.origin}</span><span className="text-muted-foreground" aria-label="para">→</span><span className={a0.destination_type === "region" ? "text-secondary" : "font-mono text-secondary"}>{destLabel(a0)}</span></>}
-        comum={<>Alvo {alvos.length === 1 ? alvos[0] : alvos.join(" / ")} · {canais.join(" / ")} · {freqs.join(" / ")} · {lista.filter((a) => a.status === "active").length} de {lista.length} ativos{(() => { const t = lista.map((a) => a.last_checked_at).filter(Boolean).sort().pop(); return t ? ` · verificado ${new Date(t).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}` : ""; })()}</>}
-        linhas={ord.map((a) => ({
-          id: a.id, periodo: periodoVoo(a), preco: a.last_price != null ? brl(Number(a.last_price)) : null,
-          semPreco: precoAlternativoVoo(a, brl), situacao: sitOf(a),
-          marca: a.status === "paused" ? "pausado" : a.status === "triggered" ? "disparado" : encerrado(a.monitor_until) ? "encerrado" : null,
-        }))}
-        detalhe={(id) => { const a = lista.find((x) => x.id === id); return a ? renderAlert(a, true) : null; }}
-        acoes={<>
-          <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => pauseGroup(pseudo)} disabled={!lista.some((a) => a.status === "active")}><Pause className="w-4 h-4 mr-1" aria-hidden />Pausar todos</Button>
-          <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => reactivateGroup(pseudo)} disabled={!lista.some((a) => a.status !== "active" || encerrado(a.monitor_until))}><Play className="w-4 h-4 mr-1" aria-hidden />Reativar todos</Button>
-        </>}
-      />
     );
   };
 
@@ -507,7 +520,7 @@ const AlertsPanel = ({ onOpenProfile }: { onOpenProfile?: () => void } = {}) => 
             </>}
           </div>
         </div>
-        {!isClosed && <div className="grid gap-4 p-2 sm:p-4 pt-0 sm:pt-0">{agruparPorChave(g.alerts, chaveRotaVoo).map((c) => c.length === 1 ? renderAlert(c[0]) : renderRota(c, g.key))}</div>}
+        {!isClosed && <div className="grid gap-4 p-2 sm:p-4 pt-0 sm:pt-0">{g.alerts.map((a) => renderAlert(a))}</div>}
       </section>
     );
   };

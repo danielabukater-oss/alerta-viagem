@@ -1,12 +1,10 @@
 // Página /cruzeiros — fácil de ver preços e criar alertas.
 // Abas: Buscar (destino flexível por regiões, período, noites, preço até) · Meus alertas (agrupados) · Ofertas · Temporada.
 // Preços sempre com fonte, moeda, base ("a partir de, por pessoa em cabine dupla") e data. Nada é inventado.
-import ConjuntoAlertas from "@/components/ConjuntoAlertas";
-import { agruparPorChave } from "@/lib/agruparAlertas";
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Anchor, Bell, Tag, CalendarDays, ChevronDown, ExternalLink, FolderInput, FolderOpen, FolderPlus, Layers, List, MapPin, Pause, Pencil, Play, Search, Ship, SlidersHorizontal, Trash2, Ungroup, Users, X } from "lucide-react";
+import { Anchor, Bell, Tag, CalendarDays, ChevronDown, ChevronUp, ExternalLink, FolderInput, FolderOpen, FolderPlus, Layers, List, MapPin, Pause, Pencil, Play, Search, Ship, SlidersHorizontal, Trash2, Ungroup, Users, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import CampoNumero from "@/components/CampoNumero";
 import CriancasIdades, { idadesOk } from "@/components/CriancasIdades";
@@ -25,7 +23,7 @@ import SalvarAlerta, { NOVA_VIAGEM as NOVA_VIAGEM_SA, SEM_VIAGEM as SEM_VIAGEM_S
 import AuthDialog from "@/components/AuthDialog";
 import ProfileDialog from "@/components/ProfileDialog";
 import { supabase } from "@/integrations/supabase/client";
-import { AbasSecao, ChaveAgrupar, gravarPreferencia, lerPreferencia, type ModoAgrupar, type Situacao } from "@/components/PriceVisuals";
+import { AbasSecao, ChaveAgrupar, gravarPreferencia, lerPreferencia, type ModoAgrupar } from "@/components/PriceVisuals";
 import { useAuth } from "@/hooks/useAuth";
 import { useLinksCruzeiros } from "@/lib/linksCruzeiros";
 import {
@@ -387,6 +385,8 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
   const [fechados, setFechados] = useState<Record<string, boolean>>({});
   const [buscando, setBuscando] = useState<Set<string>>(new Set());
   const [resultados, setResultados] = useState<Record<string, ResultadoBusca>>({});
+  // Cada alerta começa resumido (como na aba Ofertas); a seta abre gráfico, opções e ações.
+  const [abertos, setAbertos] = useState<Record<string, boolean>>({});
   const [caixa, setCaixa] = useState<Caixa>(null);
   const [dlg, setDlg] = useState<DialogoGrupo>(null);
   const [nomeTxt, setNomeTxt] = useState("");
@@ -546,7 +546,40 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
     );
   }
 
+  /** Alerta resumido, no padrão da aba Ofertas; a seta abre o alerta completo. */
+  const resumo = (a: Avaliado) => {
+    const { m, saida, preco, encerrado } = a;
+    const sit = sitDe(a);
+    const cor = COR_SITUACAO[sit];
+    const cmp = compararAlvo(preco, m.target_price, m.target_basis, m.currency, m.adults + m.children_ages.length, m.cabins, saida?.nights);
+    const pax = { adultos: m.adults, criancas: m.children_ages.length };
+    const compra = saida ? linkCompraSaida(saida, pax) : linksDeBusca({ ...FILTROS_PADRAO, ...m.search } as FiltrosBusca, pax)[0] ?? null;
+    return (
+      <li key={m.id} className={`space-y-2 rounded-lg border-2 p-3 text-sm ${cor.cartao} ${m.status === "pausado" || encerrado ? "opacity-70" : ""}`}>
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <p className="font-semibold leading-tight break-words">{m.label}</p>
+            {saida ? <p className="text-xs">{saida.ship} · {saida.embark_port} → {saida.disembark_port ?? "?"} · {periodoSaida(saida)}</p> : <p className="text-xs text-muted-foreground">Ainda sem saída que combine</p>}
+            <p className="text-xs text-muted-foreground">{m.adults} adulto(s){m.children_ages.length ? ` + ${m.children_ages.length} criança(s)` : ""} · {m.cabins} cabine(s)</p>
+          </div>
+          <PrecoPill preco={preco} grande noites={saida?.nights} base={m.target_basis} pax={m.adults + m.children_ages.length} cabines={m.cabins} />
+        </div>
+        <p className={`text-xs font-medium ${cor.texto}`}>
+          {encerrado ? "Encerrado" : m.status === "pausado" ? "Pausado" : m.status === "atingido" ? "Alvo atingido" : cor.rotulo}
+          {cmp && cmp.comparavel && !encerrado && m.status !== "pausado" ? ` · ${cmp.pct > 0 ? "+" : ""}${cmp.pct.toFixed(0)}% do alvo` : ""}{m.target_price ? ` de ${fmtPreco(m.target_price, m.currency)} ${rotuloBaseAlvo(m.target_basis)}` : ""}{m.trip_name ? ` · ${m.trip_name}` : ""}
+        </p>
+        <div className="flex items-center justify-between gap-2">
+          {compra ? <a href={compra.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground">Ver em {compra.fonte} <ExternalLink className="h-3.5 w-3.5" aria-hidden /></a> : <span />}
+          <Button type="button" size="sm" variant="outline" className="h-8" aria-expanded={false} onClick={() => setAbertos((o) => ({ ...o, [m.id]: true }))}>
+            Detalhes <ChevronDown className="ml-1 h-4 w-4" aria-hidden />
+          </Button>
+        </div>
+      </li>
+    );
+  };
+
   const cartao = (a: Avaliado, embutido = false) => {
+    if (!embutido && !abertos[a.m.id]) return resumo(a);
     const { m, saida, preco, qtd, encerrado, casa } = a;
     const sit = sitDe(a);
     const cor = COR_SITUACAO[sit];
@@ -566,7 +599,10 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
               {cmp && cmp.comparavel && !encerrado && m.status !== "pausado" ? ` · ${cmp.pct > 0 ? "+" : ""}${cmp.pct.toFixed(0)}% do alvo${cmp.estimado ? " (estimado)" : ""}` : ""}
             </p>
           </div>
-          <PrecoPill preco={preco} grande noites={saida?.nights} base={m.target_basis} pax={m.adults + m.children_ages.length} cabines={m.cabins} />
+          <div className="flex shrink-0 flex-col items-end gap-1">
+            <PrecoPill preco={preco} grande noites={saida?.nights} base={m.target_basis} pax={m.adults + m.children_ages.length} cabines={m.cabins} />
+            <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" aria-expanded onClick={() => setAbertos((o) => ({ ...o, [m.id]: false }))}><ChevronUp className="mr-1 h-4 w-4" aria-hidden />Recolher</Button>
+          </div>
         </div>}
         <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
           <span>Alvo: <b className="text-foreground">{m.target_price ? `${fmtPreco(m.target_price, m.currency)} ${rotuloBaseAlvo(m.target_basis)}` : "—"}</b></span>
@@ -698,35 +734,6 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
     );
   };
 
-  /** Mesmo navio (alertas de uma saída) ou mesma busca salva = um cartão só; cada linha mostra só o período e o menor valor. */
-  const chaveCruzeiro = (a: Avaliado) => a.m.sailing_id && a.saida ? `navio|${a.saida.line}|${a.saida.ship}|${a.m.adults}|${a.m.cabins}` : `busca|${a.m.label}`;
-  const conjunto = (lista: Avaliado[], gk: string) => {
-    const a0 = lista[0];
-    const ord = [...lista].sort((x, y) => ordemReais(x.preco) - ordemReais(y.preco));
-    const pax = a0.m.adults + a0.m.children_ages.length;
-    const k = `${gk}-${chaveCruzeiro(a0)}`;
-    return (
-      <li key={k} className="list-none">
-        <ConjuntoAlertas
-          titulo={<span className="break-words">{a0.m.sailing_id && a0.saida ? `${a0.saida.ship} · ${a0.saida.line}` : a0.m.label}</span>}
-          comum={<>{a0.m.adults} adulto(s){a0.m.children_ages.length ? ` + ${a0.m.children_ages.length} criança(s)` : ""} · {a0.m.cabins} cabine(s) · alvo {a0.m.target_price ? `${fmtPreco(a0.m.target_price, a0.m.currency)} ${rotuloBaseAlvo(a0.m.target_basis)}` : "—"}</>}
-          linhas={ord.map((a) => ({
-            id: a.m.id,
-            periodo: a.saida ? `${a.saida.embark_port} → ${a.saida.disembark_port ?? "?"} · ${periodoSaida(a.saida)}` : "sem saída que combine",
-            preco: a.preco ? textoNaBase(a.preco, a.m.target_basis, pax, a.m.cabins, a.saida?.nights) : null,
-            situacao: (sitDe(a) === "nao_comparavel" ? "sem_alvo" : sitDe(a)) as Situacao,
-            marca: a.encerrado ? "encerrado" : a.m.status === "pausado" ? "pausado" : a.m.status === "atingido" ? "alvo atingido" : null,
-          }))}
-          detalhe={(id) => { const a = lista.find((x) => x.m.id === id); return a ? <ul className="list-none">{cartao(a, true)}</ul> : null; }}
-          acoes={<>
-            <Button size="sm" variant="outline" className="flex-1 sm:flex-none" disabled={!lista.some((a) => a.m.status === "ativo" && !a.encerrado)} onClick={() => atualizar(lista.filter((a) => a.m.status === "ativo" && !a.encerrado).map((a) => a.m.id), { status: "pausado" }, "Alertas pausados")}><Pause className="mr-1 h-4 w-4" aria-hidden />Pausar todos</Button>
-            <Button size="sm" variant="outline" className="flex-1 sm:flex-none" disabled={!lista.some((a) => a.m.status !== "ativo" || a.encerrado)} onClick={() => reativarTodos(lista)}><Play className="mr-1 h-4 w-4" aria-hidden />Reativar todos</Button>
-          </>}
-        />
-      </li>
-    );
-  };
-
   const renderGrupo = (g: Grupo) => {
     const fechado = !!fechados[g.chave];
     const comPreco = g.itens.filter((a) => a.preco).sort((x, y) => ordemReais(x.preco) - ordemReais(y.preco));
@@ -762,7 +769,7 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
             </>}
           </div>
         </div>
-        {!fechado && <ul className="grid gap-3 p-2 pt-0">{agruparPorChave(g.itens, chaveCruzeiro).map((c) => c.length === 1 ? cartao(c[0]) : conjunto(c, g.chave))}</ul>}
+        {!fechado && <ul className="grid gap-3 p-2 pt-0">{g.itens.map((a) => cartao(a))}</ul>}
       </section>
     );
   };

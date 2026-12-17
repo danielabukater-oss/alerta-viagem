@@ -1,23 +1,4 @@
-// Junta alertas do mesmo "alerta-base" (mesma rota, mesmo hotel, mesma busca de cruzeiro) num único cartão.
-// Puro (sem React) para poder testar.
-
-/** Agrupa mantendo a ordem da primeira aparição de cada chave. */
-export function agruparPorChave<T>(itens: T[], chave: (x: T) => string): T[][] {
-  const mapa = new Map<string, T[]>();
-  for (const x of itens) {
-    const k = chave(x);
-    if (!mapa.has(k)) mapa.set(k, []);
-    mapa.get(k)!.push(x);
-  }
-  return [...mapa.values()];
-}
-
-/** Ordena por preço (sem preço por último), mantendo a ordem original nos empates. */
-export function ordenarPorPreco<T>(itens: T[], preco: (x: T) => number | null | undefined): T[] {
-  return itens.map((x, i) => ({ x, i, p: preco(x) }))
-    .sort((a, b) => (a.p == null ? 1 : 0) - (b.p == null ? 1 : 0) || Number(a.p ?? 0) - Number(b.p ?? 0) || a.i - b.i)
-    .map((o) => o.x);
-}
+// Textos curtos dos alertas de passagem (resumo no padrão da aba Ofertas). Puro (sem React) para poder testar.
 
 type AlertaVoo = {
   origin: string; destination: string; destination_type?: string | null; search_mode?: string | null;
@@ -28,10 +9,7 @@ type AlertaVoo = {
 };
 
 const ehFlex = (a: AlertaVoo) => a.search_mode === "flexible" && !!a.depart_from && !!a.depart_to;
-const temVolta = (a: AlertaVoo) => (ehFlex(a) ? !!a.trip_days : !!a.return_date);
 
-/** Mesma origem + mesmo destino + mesmo tipo (ida e volta / só ida) = mesmo alerta-base. */
-export const chaveRotaVoo = <T extends AlertaVoo>(a: T) => `${a.origin}|${a.destination_type ?? "airport"}|${a.destination}|${temVolta(a) ? "iv" : "si"}`;
 
 const dmy = (d?: string | null) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(2, 4)}` : "—");
 
