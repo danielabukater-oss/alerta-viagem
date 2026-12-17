@@ -415,7 +415,7 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
     qc.invalidateQueries({ queryKey: ["hotels"] });
   };
 
-  const renderAlert = (a: HotelAlert) => {
+  const renderAlert = (a: HotelAlert, embutido = false) => {
     // Gráfico em diária: price_night da fonte, ou total ÷ noites das datas daquela observação.
     const diariaDe = (total: number, night: number | null | undefined, ci: string | null | undefined, co: string | null | undefined) =>
       night != null ? Number(night) : ci && co ? total / Math.max(1, Math.round((Date.parse(co) - Date.parse(ci)) / 864e5)) : null;
@@ -459,25 +459,8 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
     const sit = sitOf(a);
     const comparavel = precoComparavel(a);
     const pct = pctAlvo(comparavel, a.target_price == null ? null : Number(a.target_price));
-    return (
-      <Card key={a.id} className={`shadow-soft min-w-0 ${COR_SITUACAO[sit].cartao}`}>
-        <CardHeader className="p-3 pb-2 sm:p-5 sm:pb-2">
-          <div className="flex items-start justify-between gap-2">
-            <div className="space-y-1 min-w-0">
-              <CardTitle className="text-base sm:text-lg flex items-center gap-2 min-w-0">
-                <BedDouble className="w-4 h-4 text-primary shrink-0" aria-hidden /><span className="truncate">{a.hotels?.name ?? "Hotel"}</span>
-              </CardTitle>
-              <CardDescription className="text-xs sm:text-sm">{datasTxt(a)} · {hospTxt(a)} · {freqLabel[a.frequency]}</CardDescription>
-            </div>
-            <div className="flex shrink-0 flex-col items-end gap-1">
-              {a.target_type === "total"
-                ? <PrecoDestaque valor={totalMin != null ? brl(totalMin) : null} rotulo={`total${noitesMin ? ` · ${noitesMin} noite(s)` : ""}`} detalhe={diariaMin != null ? `${brl(diariaMin)}/diária` : null} situacao={sit} />
-                : <PrecoDestaque valor={diariaMin != null ? brl(diariaMin) : null} rotulo="menor diária" detalhe={totalMin != null ? `total ${brl(totalMin)}${noitesMin ? ` · ${noitesMin} noite(s)` : ""}` : null} situacao={sit} />}
-              <Badge variant={a.status === "active" ? "default" : "secondary"} className={st.cls}>{st.label}</Badge>
-            </div>
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-3 p-3 pt-0 sm:p-5 sm:pt-0">
+    const corpo = (
+      <>
           <p className={`text-sm font-semibold ${COR_SITUACAO[sit].texto}`}>
             {encerrado(a.monitor_until) ? "Período de monitoramento encerrado" : COR_SITUACAO[sit].rotulo}
             {pct != null && sit !== "pausado" ? ` · ${pct > 0 ? "+" : ""}${pct}% do alvo` : ""}
@@ -542,6 +525,29 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
             <Button size="sm" variant="outline" onClick={() => duplicate(a)} aria-label="Duplicar alerta"><Copy className="w-4 h-4" aria-hidden /></Button>
             <Button size="sm" variant="outline" className="text-destructive hover:text-destructive" onClick={() => remove(a)} aria-label="Excluir alerta"><Trash2 className="w-4 h-4" aria-hidden /></Button>
           </div>
+      </>
+    );
+    if (embutido) return <div key={a.id} className="space-y-4">{corpo}</div>;
+    return (
+      <Card key={a.id} className={`shadow-soft min-w-0 ${COR_SITUACAO[sit].cartao}`}>
+        <CardHeader className="p-3 pb-2 sm:p-5 sm:pb-2">
+          <div className="flex items-start justify-between gap-2">
+            <div className="space-y-1 min-w-0">
+              <CardTitle className="text-base sm:text-lg flex items-center gap-2 min-w-0">
+                <BedDouble className="w-4 h-4 text-primary shrink-0" aria-hidden /><span className="truncate">{a.hotels?.name ?? "Hotel"}</span>
+              </CardTitle>
+              <CardDescription className="text-xs sm:text-sm">{datasTxt(a)} · {hospTxt(a)} · {freqLabel[a.frequency]}</CardDescription>
+            </div>
+            <div className="flex shrink-0 flex-col items-end gap-1">
+              {a.target_type === "total"
+                ? <PrecoDestaque valor={totalMin != null ? brl(totalMin) : null} rotulo={`total${noitesMin ? ` · ${noitesMin} noite(s)` : ""}`} detalhe={diariaMin != null ? `${brl(diariaMin)}/diária` : null} situacao={sit} />
+                : <PrecoDestaque valor={diariaMin != null ? brl(diariaMin) : null} rotulo="menor diária" detalhe={totalMin != null ? `total ${brl(totalMin)}${noitesMin ? ` · ${noitesMin} noite(s)` : ""}` : null} situacao={sit} />}
+              <Badge variant={a.status === "active" ? "default" : "secondary"} className={st.cls}>{st.label}</Badge>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-3 p-3 pt-0 sm:p-5 sm:pt-0">
+          {corpo}
         </CardContent>
       </Card>
     );
@@ -565,7 +571,7 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
             situacao: sitOf(a), marca: a.status === "paused" ? "pausado" : a.status === "triggered" ? "disparado" : encerrado(a.monitor_until) ? "encerrado" : null,
           };
         })}
-        detalhe={(id) => { const a = lista.find((x) => x.id === id); return a ? renderAlert(a) : null; }}
+        detalhe={(id) => { const a = lista.find((x) => x.id === id); return a ? renderAlert(a, true) : null; }}
         acoes={<>
           <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => pauseGroup(pseudo)} disabled={!lista.some((a) => a.status === "active")}><Pause className="w-4 h-4 mr-1" aria-hidden />Pausar todos</Button>
           <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => reactivateGroup(pseudo)}><Play className="w-4 h-4 mr-1" aria-hidden />Reativar todos</Button>

@@ -300,7 +300,7 @@ const AlertsPanel = ({ onOpenProfile }: { onOpenProfile?: () => void } = {}) => 
     refresh();
   };
 
-  const renderAlert = (a: Alert) => {
+  const renderAlert = (a: Alert, embutido = false) => {
     const series = (data?.hist ?? []).filter((h) => h.alert_id === a.id).map((h) => ({ price: Number(h.price), t: h.checked_at }));
     const st = statusInfo[a.status] ?? statusInfo.active;
     const hit = atingiuAlvoVoo(a, a.last_price);
@@ -310,34 +310,8 @@ const AlertsPanel = ({ onOpenProfile }: { onOpenProfile?: () => void } = {}) => 
     const isOpen = !!openOffers[a.id];
     const sit = sitOf(a);
     const pct = pctAlvo(valorParaAlvoVoo(a, a.last_price), Number(a.target_price));
-    return (
-      <Card key={a.id} className={`shadow-soft min-w-0 ${COR_SITUACAO[sit].cartao}`}>
-        <CardHeader className="p-4 pb-3 sm:p-6 sm:pb-3">
-          <div className="flex items-start justify-between gap-2">
-            <div className="space-y-1 min-w-0">
-              <CardTitle className="text-lg sm:text-xl flex flex-wrap items-center gap-2">
-                <span className="font-mono text-primary">{a.origin}</span>
-                <span className="text-muted-foreground" aria-label="para">→</span>
-                <span className={a.destination_type === "region" ? "text-secondary" : "font-mono text-secondary"}>{destLabel(a)}</span>
-              </CardTitle>
-              <CardDescription>
-                {a.search_mode === "flexible"
-                  ? `Ida entre ${fmtDate(a.depart_from)} e ${fmtDate(a.depart_to)}${a.trip_days ? ` · ${a.trip_days} dias ±${a.trip_days_flex}` : " · Só ida"}`
-                  : `Ida ${fmtDate(a.departure_date)}${a.return_date ? ` · Volta ${fmtDate(a.return_date)}` : " · Só ida"}`} · {freqLabel[a.frequency] ?? a.frequency}
-              </CardDescription>
-            </div>
-            <div className="flex flex-col items-end gap-1 shrink-0">
-              <PrecoDestaque valor={a.last_price != null ? brl(Number(a.last_price)) : null} rotulo="último preço" situacao={sit} semPreco={precoAlternativoVoo(a, brl)} />
-              <Badge variant={a.status === "active" ? "default" : "secondary"} className={st.cls}>{st.label}</Badge>
-              <span className="flex items-center gap-1 text-xs text-muted-foreground" title="Canal de aviso">
-                {a.notify_channel !== "whatsapp" && <Mail className="w-3.5 h-3.5" aria-hidden />}
-                {a.notify_channel !== "email" && <MessageCircle className="w-3.5 h-3.5" aria-hidden />}
-                {a.notify_channel === "both" ? "E-mail e WhatsApp" : a.notify_channel === "whatsapp" ? "WhatsApp" : "E-mail"}
-              </span>
-            </div>
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-4 p-4 pt-0 sm:p-6 sm:pt-0">
+    const corpo = (
+      <>
           <p className={`text-sm font-semibold ${COR_SITUACAO[sit].texto}`}>
             {encerrado(a.monitor_until) ? "Período de monitoramento encerrado" : COR_SITUACAO[sit].rotulo}
             {pct != null && sit !== "pausado" ? ` · ${pct > 0 ? "+" : ""}${pct}% do alvo` : ""}
@@ -422,6 +396,38 @@ const AlertsPanel = ({ onOpenProfile }: { onOpenProfile?: () => void } = {}) => 
               <Trash2 className="w-4 h-4" aria-hidden />
             </Button>
           </div>
+      </>
+    );
+    if (embutido) return <div key={a.id} className="space-y-4">{corpo}</div>;
+    return (
+      <Card key={a.id} className={`shadow-soft min-w-0 ${COR_SITUACAO[sit].cartao}`}>
+        <CardHeader className="p-4 pb-3 sm:p-6 sm:pb-3">
+          <div className="flex items-start justify-between gap-2">
+            <div className="space-y-1 min-w-0">
+              <CardTitle className="text-lg sm:text-xl flex flex-wrap items-center gap-2">
+                <span className="font-mono text-primary">{a.origin}</span>
+                <span className="text-muted-foreground" aria-label="para">→</span>
+                <span className={a.destination_type === "region" ? "text-secondary" : "font-mono text-secondary"}>{destLabel(a)}</span>
+              </CardTitle>
+              <CardDescription>
+                {a.search_mode === "flexible"
+                  ? `Ida entre ${fmtDate(a.depart_from)} e ${fmtDate(a.depart_to)}${a.trip_days ? ` · ${a.trip_days} dias ±${a.trip_days_flex}` : " · Só ida"}`
+                  : `Ida ${fmtDate(a.departure_date)}${a.return_date ? ` · Volta ${fmtDate(a.return_date)}` : " · Só ida"}`} · {freqLabel[a.frequency] ?? a.frequency}
+              </CardDescription>
+            </div>
+            <div className="flex flex-col items-end gap-1 shrink-0">
+              <PrecoDestaque valor={a.last_price != null ? brl(Number(a.last_price)) : null} rotulo="último preço" situacao={sit} semPreco={precoAlternativoVoo(a, brl)} />
+              <Badge variant={a.status === "active" ? "default" : "secondary"} className={st.cls}>{st.label}</Badge>
+              <span className="flex items-center gap-1 text-xs text-muted-foreground" title="Canal de aviso">
+                {a.notify_channel !== "whatsapp" && <Mail className="w-3.5 h-3.5" aria-hidden />}
+                {a.notify_channel !== "email" && <MessageCircle className="w-3.5 h-3.5" aria-hidden />}
+                {a.notify_channel === "both" ? "E-mail e WhatsApp" : a.notify_channel === "whatsapp" ? "WhatsApp" : "E-mail"}
+              </span>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-4 p-4 pt-0 sm:p-6 sm:pt-0">
+          {corpo}
         </CardContent>
       </Card>
     );
@@ -438,13 +444,13 @@ const AlertsPanel = ({ onOpenProfile }: { onOpenProfile?: () => void } = {}) => 
     return (
       <ConjuntoAlertas key={pseudo.key}
         titulo={<><span className="font-mono text-primary">{a0.origin}</span><span className="text-muted-foreground" aria-label="para">→</span><span className={a0.destination_type === "region" ? "text-secondary" : "font-mono text-secondary"}>{destLabel(a0)}</span></>}
-        comum={<>Alvo {alvos.length === 1 ? alvos[0] : alvos.join(" / ")} · {canais.join(" / ")} · {freqs.join(" / ")}</>}
+        comum={<>Alvo {alvos.length === 1 ? alvos[0] : alvos.join(" / ")} · {canais.join(" / ")} · {freqs.join(" / ")} · {lista.filter((a) => a.status === "active").length} de {lista.length} ativos{(() => { const t = lista.map((a) => a.last_checked_at).filter(Boolean).sort().pop(); return t ? ` · verificado ${new Date(t).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}` : ""; })()}</>}
         linhas={ord.map((a) => ({
           id: a.id, periodo: periodoVoo(a), preco: a.last_price != null ? brl(Number(a.last_price)) : null,
           semPreco: precoAlternativoVoo(a, brl), situacao: sitOf(a),
           marca: a.status === "paused" ? "pausado" : a.status === "triggered" ? "disparado" : encerrado(a.monitor_until) ? "encerrado" : null,
         }))}
-        detalhe={(id) => { const a = lista.find((x) => x.id === id); return a ? renderAlert(a) : null; }}
+        detalhe={(id) => { const a = lista.find((x) => x.id === id); return a ? renderAlert(a, true) : null; }}
         acoes={<>
           <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => pauseGroup(pseudo)} disabled={!lista.some((a) => a.status === "active")}><Pause className="w-4 h-4 mr-1" aria-hidden />Pausar todos</Button>
           <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => reactivateGroup(pseudo)} disabled={!lista.some((a) => a.status !== "active" || encerrado(a.monitor_until))}><Play className="w-4 h-4 mr-1" aria-hidden />Reativar todos</Button>

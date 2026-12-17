@@ -471,7 +471,7 @@ export default function MeusAlertas() {
 
   const totalBRL = somaReais;
   // Um cartão de alerta (o mesmo de antes); usado sozinho ou dentro do conjunto do mesmo alerta-base.
-  const cartaoItem = (i: Item) => {
+  const cartaoItem = (i: Item, embutido = false) => {
                   const t = COR_TIPO[i.tipo];
                   const marcado = sel.has(i.id);
                   const c = custo(i);
@@ -479,15 +479,15 @@ export default function MeusAlertas() {
                     <li key={i.id} className={`rounded-xl border border-l-[6px] p-3 text-sm shadow-sm transition-colors ${t.borda} ${marcado ? "border-y-primary border-r-primary ring-2 ring-primary/40 " + t.fundo : "bg-background"} ${i.ativo ? "" : "opacity-70"}`}>
                       {/* O cartão inteiro marca/desmarca (mais fácil no celular). */}
                       <div className="flex cursor-pointer items-start gap-3" onClick={(e) => { if ((e.target as HTMLElement).closest("button, input, a")) return; alternar([i.id], !marcado); }}>
-                        <span className={`mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white shadow ${t.bola}`}><t.Icone className="h-5 w-5" aria-hidden /></span>
+                        {!embutido && <span className={`mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white shadow ${t.bola}`}><t.Icone className="h-5 w-5" aria-hidden /></span>}
                         <div className="min-w-0 flex-1 space-y-1">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-semibold ${t.cls}`}>{t.nome}</span>
+                            {!embutido && <span className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-semibold ${t.cls}`}>{t.nome}</span>}
                             {!i.ativo && <span className="rounded bg-slate-200 px-1.5 text-[11px] font-semibold text-slate-700">{i.pausado ? "pausado" : "encerrado"}</span>}
                             {i.noAlvo && <span className="rounded bg-green-600 px-1.5 text-[11px] font-semibold text-white">No alvo</span>}
                             {maisBaratos.has(i.id) && <span className="inline-flex items-center gap-1 rounded bg-emerald-100 px-1.5 text-[11px] font-semibold text-emerald-900"><Tag className="h-3 w-3" aria-hidden />Mais barato{modo === "viagem" && i.viagem ? " da viagem" : ""}</span>}
                           </div>
-                          <p className="font-semibold leading-tight">{i.titulo}</p>
+                          {!embutido && <p className="font-semibold leading-tight">{i.titulo}</p>}
                           {i.duracao && <span className="inline-flex items-center gap-1 rounded-full bg-violet-100 px-2 py-0.5 text-[11px] font-semibold text-violet-900"><Clock className="h-3 w-3" aria-hidden />{i.duracao}{i.flex ? " · datas flexíveis" : ""}</span>}
                           <p className="text-xs text-muted-foreground">{i.detalhe}</p>
                           {i.porPessoa && marcado && (
@@ -546,7 +546,7 @@ export default function MeusAlertas() {
               marca: [sel.has(i.id) && "no resumo", !i.ativo && (i.pausado ? "pausado" : "encerrado")].filter(Boolean).join(" · ") || null,
             };
           })}
-          detalhe={(id) => { const i = lista.find((x) => x.id === id); return i ? <ul className="list-none">{cartaoItem(i)}</ul> : null; }}
+          detalhe={(id) => { const i = lista.find((x) => x.id === id); return i ? <ul className="list-none">{cartaoItem(i, true)}</ul> : null; }}
           acoes={<Button size="sm" variant="outline" onClick={() => alternar(ids, !todos)}>
             {todos ? <><CheckSquare className="mr-1 h-4 w-4" aria-hidden />Desmarcar todos</> : <><Square className="mr-1 h-4 w-4" aria-hidden />Marcar todos</>}
           </Button>}

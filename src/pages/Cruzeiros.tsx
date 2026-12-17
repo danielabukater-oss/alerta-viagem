@@ -546,7 +546,7 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
     );
   }
 
-  const cartao = (a: Avaliado) => {
+  const cartao = (a: Avaliado, embutido = false) => {
     const { m, saida, preco, qtd, encerrado, casa } = a;
     const sit = sitDe(a);
     const cor = COR_SITUACAO[sit];
@@ -557,8 +557,8 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
     // Botão principal = página de compra da saída (oficial / MSC na mesma data); a página de onde veio o preço fica nos links.
     const compra = saida ? linkCompraSaida(saida, pax) : null;
     return (
-      <li key={m.id} className={`space-y-2 rounded-lg border-2 p-3 text-sm ${cor.cartao} ${m.status === "pausado" || encerrado ? "opacity-70" : ""}`}>
-        <div className="flex items-start gap-2">
+      <li key={m.id} className={embutido ? "list-none space-y-2 text-sm" : `space-y-2 rounded-lg border-2 p-3 text-sm ${cor.cartao} ${m.status === "pausado" || encerrado ? "opacity-70" : ""}`}>
+        {!embutido && <div className="flex items-start gap-2">
           <div className="min-w-0 flex-1">
             <p className="font-semibold leading-tight">{m.label}</p>
             <p className={`text-xs font-medium ${cor.texto}`}>
@@ -567,7 +567,7 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
             </p>
           </div>
           <PrecoPill preco={preco} grande noites={saida?.nights} base={m.target_basis} pax={m.adults + m.children_ages.length} cabines={m.cabins} />
-        </div>
+        </div>}
         <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
           <span>Alvo: <b className="text-foreground">{m.target_price ? `${fmtPreco(m.target_price, m.currency)} ${rotuloBaseAlvo(m.target_basis)}` : "—"}</b></span>
           <span>Até: <b className="text-foreground">{m.monitor_until ? fmtData(m.monitor_until) : "sem data"}</b></span>
@@ -717,7 +717,7 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
             situacao: (sitDe(a) === "nao_comparavel" ? "sem_alvo" : sitDe(a)) as Situacao,
             marca: a.encerrado ? "encerrado" : a.m.status === "pausado" ? "pausado" : a.m.status === "atingido" ? "alvo atingido" : null,
           }))}
-          detalhe={(id) => { const a = lista.find((x) => x.m.id === id); return a ? <ul className="list-none">{cartao(a)}</ul> : null; }}
+          detalhe={(id) => { const a = lista.find((x) => x.m.id === id); return a ? <ul className="list-none">{cartao(a, true)}</ul> : null; }}
           acoes={<>
             <Button size="sm" variant="outline" className="flex-1 sm:flex-none" disabled={!lista.some((a) => a.m.status === "ativo" && !a.encerrado)} onClick={() => atualizar(lista.filter((a) => a.m.status === "ativo" && !a.encerrado).map((a) => a.m.id), { status: "pausado" }, "Alertas pausados")}><Pause className="mr-1 h-4 w-4" aria-hidden />Pausar todos</Button>
             <Button size="sm" variant="outline" className="flex-1 sm:flex-none" disabled={!lista.some((a) => a.m.status !== "ativo" || a.encerrado)} onClick={() => reativarTodos(lista)}><Play className="mr-1 h-4 w-4" aria-hidden />Reativar todos</Button>
