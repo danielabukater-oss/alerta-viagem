@@ -15,6 +15,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ToastAction } from "@/components/ui/toast";
+import ConjuntoAlertas from "@/components/ConjuntoAlertas";
+import { agruparPorChave, ordenarPorPreco } from "@/lib/agruparAlertas";
 import { ChaveAgrupar, COR_SITUACAO, LegendaSituacao, MODOS_AGRUPAR, ORDEM_SITUACAO, PrecoDestaque, Segmentado, encerrado, gravarPreferencia, lerPreferencia, pctAlvo, situacaoPreco, type ModoAgrupar } from "@/components/PriceVisuals";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
@@ -545,6 +547,33 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
     );
   };
 
+  /** Mesmo hotel + mesmos hóspedes/quartos = um cartão só; cada linha mostra só o período e o menor valor. */
+  const chaveHotel = (a: HotelAlert) => `${a.hotel_id}|${a.adults}|${a.rooms}|${a.children_ages.length}`;
+  const renderConjunto = (lista: HotelAlert[], gk: string) => {
+    const a0 = lista[0];
+    const ord = ordenarPorPreco(lista, (a) => menorDiaria(a));
+    const pseudo: Group = { key: `${gk}-${chaveHotel(a0)}`, name: null, alerts: lista, nextDate: "" };
+    const alvos = [...new Set(lista.map((a) => a.target_price == null ? "sem alvo" : `${brl(a.target_price)}${a.target_type === "total" ? " total" : "/diária"}`))];
+    return (
+      <ConjuntoAlertas key={pseudo.key}
+        titulo={<span className="break-words">{a0.hotels?.name ?? "Hotel"}{a0.hotels?.city ? <span className="text-sm font-normal text-muted-foreground"> · {a0.hotels.city}</span> : null}</span>}
+        comum={<>{hospTxt(a0)} · alvo {alvos.join(" / ")}</>}
+        linhas={ord.map((a) => {
+          const v = precoComparavel(a);
+          return {
+            id: a.id, periodo: datasTxt(a), preco: v != null ? `${brl(v)}${a.target_type === "total" ? " total" : "/diária"}` : null,
+            situacao: sitOf(a), marca: a.status === "paused" ? "pausado" : a.status === "triggered" ? "disparado" : encerrado(a.monitor_until) ? "encerrado" : null,
+          };
+        })}
+        detalhe={(id) => { const a = lista.find((x) => x.id === id); return a ? renderAlert(a) : null; }}
+        acoes={<>
+          <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => pauseGroup(pseudo)} disabled={!lista.some((a) => a.status === "active")}><Pause className="w-4 h-4 mr-1" aria-hidden />Pausar todos</Button>
+          <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => reactivateGroup(pseudo)}><Play className="w-4 h-4 mr-1" aria-hidden />Reativar todos</Button>
+        </>}
+      />
+    );
+  };
+
   const renderGroup = (g: Group) => {
     const isClosed = !!closed[g.key];
     const low = g.alerts.filter((a) => menorDiaria(a) != null).sort((x, y) => menorDiaria(x)! - menorDiaria(y)!)[0];
@@ -583,7 +612,7 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
             </>}
           </div>
         </div>
-        {!isClosed && <div className="grid gap-3 p-2 sm:p-4 pt-0 sm:pt-0">{g.alerts.map(renderAlert)}</div>}
+        {!isClosed && <div className="grid gap-3 p-2 sm:p-4 pt-0 sm:pt-0">{agruparPorChave(g.alerts, chaveHotel).map((c) => c.length === 1 ? renderAlert(c[0]) : renderConjunto(c, g.key))}</div>}
       </section>
     );
   };

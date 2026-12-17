@@ -29,8 +29,8 @@ export const pctAlvo = (preco: number | null | undefined, alvo: number | null | 
   preco != null && alvo ? Math.round(((preco - alvo) / alvo) * 100) : null;
 
 /** `detalhe`: linha pequena embaixo (ex.: o unitário quando o destaque é o total). */
-export function PrecoDestaque({ valor, rotulo, situacao, detalhe }: { valor: string | null; rotulo: string; situacao: Situacao; detalhe?: string | null }) {
-  if (!valor) return <span className="rounded-md bg-slate-100 px-2 py-1 text-xs text-slate-600">Sem preço ainda</span>;
+export function PrecoDestaque({ valor, rotulo, situacao, detalhe, semPreco }: { valor: string | null; rotulo: string; situacao: Situacao; detalhe?: string | null; semPreco?: string | null }) {
+  if (!valor) return <span className="rounded-md bg-slate-100 px-2 py-1 text-xs text-slate-600">{semPreco || "Sem preço ainda"}</span>;
   return (
     <span className={`inline-flex shrink-0 flex-col rounded-md px-2.5 py-1 text-right text-white ${COR_SITUACAO[situacao].pill}`}>
       <span className="text-[10px] leading-tight opacity-90">{rotulo}</span>

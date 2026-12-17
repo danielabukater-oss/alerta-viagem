@@ -23,6 +23,8 @@ import { salesMayNotBeOpen } from "@/lib/alertAvailability";
 import { ToastAction } from "@/components/ui/toast";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ChaveAgrupar, COR_SITUACAO, LegendaSituacao, MODOS_AGRUPAR, ORDEM_SITUACAO, PrecoDestaque, Segmentado, encerrado, gravarPreferencia, lerPreferencia, pctAlvo, situacaoPreco, type ModoAgrupar } from "@/components/PriceVisuals";
+import ConjuntoAlertas from "@/components/ConjuntoAlertas";
+import { agruparPorChave, chaveRotaVoo, ordenarPorPreco, periodoVoo, precoAlternativoVoo } from "@/lib/agruparAlertas";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 
 type Offer = FlightOffer;
@@ -325,7 +327,7 @@ const AlertsPanel = ({ onOpenProfile }: { onOpenProfile?: () => void } = {}) => 
               </CardDescription>
             </div>
             <div className="flex flex-col items-end gap-1 shrink-0">
-              <PrecoDestaque valor={a.last_price != null ? brl(Number(a.last_price)) : null} rotulo="último preço" situacao={sit} />
+              <PrecoDestaque valor={a.last_price != null ? brl(Number(a.last_price)) : null} rotulo="último preço" situacao={sit} semPreco={precoAlternativoVoo(a, brl)} />
               <Badge variant={a.status === "active" ? "default" : "secondary"} className={st.cls}>{st.label}</Badge>
               <span className="flex items-center gap-1 text-xs text-muted-foreground" title="Canal de aviso">
                 {a.notify_channel !== "whatsapp" && <Mail className="w-3.5 h-3.5" aria-hidden />}
@@ -346,7 +348,7 @@ const AlertsPanel = ({ onOpenProfile }: { onOpenProfile?: () => void } = {}) => 
             <div>
               <p className="text-muted-foreground mb-1">Último preço</p>
               <p className="font-bold flex items-center gap-1">
-                {a.last_price != null ? brl(a.last_price) : "—"}
+                {a.last_price != null ? brl(a.last_price) : <span className="text-xs font-normal text-muted-foreground">{precoAlternativoVoo(a, brl) ?? "—"}</span>}
                 {hit && <TrendingDown className="w-4 h-4 text-accent" aria-label="abaixo do alvo" />}
               </p>
             </div>
@@ -425,6 +427,32 @@ const AlertsPanel = ({ onOpenProfile }: { onOpenProfile?: () => void } = {}) => 
     );
   };
 
+  /** Vários alertas da mesma rota (ex.: SAO→MEX em jan, fev e mar) num cartão só: linhas com período + menor valor. */
+  const renderRota = (lista: Alert[], gk: string) => {
+    const a0 = lista[0];
+    const ord = ordenarPorPreco(lista, (a) => (a.last_price == null ? null : Number(a.last_price)));
+    const alvos = [...new Set(lista.map((a) => rotuloAlvoVoo(a, brl)))];
+    const canais = [...new Set(lista.map((a) => a.notify_channel === "both" ? "E-mail e WhatsApp" : a.notify_channel === "whatsapp" ? "WhatsApp" : "E-mail"))];
+    const freqs = [...new Set(lista.map((a) => freqLabel[a.frequency] ?? a.frequency))];
+    const pseudo: Group = { key: `${gk}-${chaveRotaVoo(a0)}`, name: null, alerts: lista, nextDate: "" };
+    return (
+      <ConjuntoAlertas key={pseudo.key}
+        titulo={<><span className="font-mono text-primary">{a0.origin}</span><span className="text-muted-foreground" aria-label="para">→</span><span className={a0.destination_type === "region" ? "text-secondary" : "font-mono text-secondary"}>{destLabel(a0)}</span></>}
+        comum={<>Alvo {alvos.length === 1 ? alvos[0] : alvos.join(" / ")} · {canais.join(" / ")} · {freqs.join(" / ")}</>}
+        linhas={ord.map((a) => ({
+          id: a.id, periodo: periodoVoo(a), preco: a.last_price != null ? brl(Number(a.last_price)) : null,
+          semPreco: precoAlternativoVoo(a, brl), situacao: sitOf(a),
+          marca: a.status === "paused" ? "pausado" : a.status === "triggered" ? "disparado" : encerrado(a.monitor_until) ? "encerrado" : null,
+        }))}
+        detalhe={(id) => { const a = lista.find((x) => x.id === id); return a ? renderAlert(a) : null; }}
+        acoes={<>
+          <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => pauseGroup(pseudo)} disabled={!lista.some((a) => a.status === "active")}><Pause className="w-4 h-4 mr-1" aria-hidden />Pausar todos</Button>
+          <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => reactivateGroup(pseudo)} disabled={!lista.some((a) => a.status !== "active" || encerrado(a.monitor_until))}><Play className="w-4 h-4 mr-1" aria-hidden />Reativar todos</Button>
+        </>}
+      />
+    );
+  };
+
   const renderGroup = (g: Group) => {
     const isClosed = !!closed[g.key];
     const priced = g.alerts.filter((a) => a.last_price != null).sort((x, y) => Number(x.last_price) - Number(y.last_price));
@@ -473,7 +501,7 @@ const AlertsPanel = ({ onOpenProfile }: { onOpenProfile?: () => void } = {}) => 
             </>}
           </div>
         </div>
-        {!isClosed && <div className="grid gap-4 p-2 sm:p-4 pt-0 sm:pt-0">{g.alerts.map(renderAlert)}</div>}
+        {!isClosed && <div className="grid gap-4 p-2 sm:p-4 pt-0 sm:pt-0">{agruparPorChave(g.alerts, chaveRotaVoo).map((c) => c.length === 1 ? renderAlert(c[0]) : renderRota(c, g.key))}</div>}
       </section>
     );
   };

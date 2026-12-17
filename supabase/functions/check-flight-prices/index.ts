@@ -48,6 +48,7 @@ type Offer = {
   flight_number: string | null; raw_link: string | null; link: string; flight_number_label: string; primary_link: string;
   google_flights_url: string; skyscanner_url: string; momondo_url: string; kayak_url: string; decolar_url: string; near_date: boolean; source: string; dd?: number;
   year_avg?: number | null; year_min?: number | null; year_samples?: number; year_basis?: string; one_way_fallback?: boolean;
+  price_out?: number; price_back?: number; back_airline?: string | null;
 };
 type MonthStat = { month: string; avg: number; min: number; samples: number };
 type Raw = { price: number; month: string; dest: string };
@@ -423,6 +424,53 @@ async function search(supabase: any, a: any, tp: string, marker?: string, maxDes
     all = take();
   }
 
+  // Ida e volta compradas separadas: quando a fonte só tem tarifas SÓ IDA, busca a volta (destino→origem)
+  // também só ida e soma as duas. Preços reais da Travelpayouts; no máximo 6 chamadas extras por alerta.
+  if (wantRet && dep0 && !compatibleOffers(all, wantRet).filter((o) => o.source !== "month_stats").length) {
+    const depOk = (dep: string) => dep >= today && (flex ? dep >= a.depart_from && dep <= a.depart_to : Math.abs(dayDiff(dep0, dep)) <= 3);
+    const outs = cands.filter((c) => !c.o.return_at && stopsOk(c.o) && depOk(String(c.o.departure_at ?? "").slice(0, 10)))
+      .sort((x, y) => Number(x.o.price) - Number(y.o.price));
+    const backWin = (dep: string): [string, string] => {
+      if (flex) { const lo = Math.max(1, tripDays - tripFlex), hi = tripDays + tripFlex; return [ymd(new Date(new Date(dep).getTime() + lo * DAY)), ymd(new Date(new Date(dep).getTime() + hi * DAY))]; }
+      return [ymd(new Date(new Date(ret0!).getTime() - 3 * DAY)), ymd(new Date(new Date(ret0!).getTime() + 3 * DAY))];
+    };
+    const destsOut = [...new Set(outs.map((c) => String(c.o.destination ?? c.d)))].slice(0, 2);
+    const backs: any[] = [];
+    let calls = 0;
+    for (const d of destsOut) {
+      const months = new Set<string>();
+      for (const c of outs.filter((x) => String(x.o.destination ?? x.d) === d).slice(0, 5)) {
+        const [lo, hi] = backWin(String(c.o.departure_at).slice(0, 10)); months.add(lo.slice(0, 7)); months.add(hi.slice(0, 7));
+      }
+      for (const m of [...months].slice(0, 2)) for (const to of origins.slice(0, 2)) {
+        if (calls >= 6) break;
+        calls++;
+        try {
+          const rows = await ENDPOINTS.prices_for_dates(tp, { orig: d, dq: to, d, m, rm: null, oneWay: true, direct: a.max_stops === "0" });
+          for (const r of rows) if (Number(r.price) > 0 && !r.return_at && stopsOk(r)) backs.push({ ...r, _from: d });
+        } catch (e) { console.log(`[combo] volta ${d}→${to} ${m} falhou: ${e}`); }
+      }
+    }
+    const combos: Offer[] = [];
+    for (const c of outs.slice(0, 30)) {
+      const dep = String(c.o.departure_at).slice(0, 10), d = String(c.o.destination ?? c.d);
+      const [lo, hi] = backWin(dep);
+      const b = backs.filter((r) => r._from === d).filter((r) => { const rd = String(r.departure_at ?? "").slice(0, 10); return rd > dep && rd >= lo && rd <= hi; })
+        .sort((x, y) => Number(x.price) - Number(y.price))[0];
+      if (!b) continue;
+      const off = toOffer({ ...c.o, link: null, return_at: b.departure_at, duration_back: b.duration_to ?? b.duration ?? null, return_transfers: b.transfers ?? 0, price: Number(c.o.price) + Number(b.price) }, c.orig, c.d, flex ? null : dep0, ret0);
+      off.source = "combo_one_way"; off.one_way_fallback = false;
+      off.price_out = Number(c.o.price); off.price_back = Number(b.price); off.back_airline = b.airline ?? null;
+      off.transfers = Math.max(Number(c.o.transfers ?? 0), Number(b.transfers ?? 0));
+      if (flex) { off.dd = 0; off.near_date = false; }
+      else { off.dd = Math.abs(dayDiff(dep0, dep)); off.near_date = off.dd > 3 || Math.abs(dayDiff(ret0!, off.return_at!)) > 3; }
+      combos.push(off);
+      if (combos.length >= 10) break;
+    }
+    console.log(`[combo] idas=${outs.length} voltas=${backs.length} chamadas=${calls} combinações=${combos.length}`);
+    if (combos.length) all = [...combos, ...all];
+  }
+
   // Estatísticas do período
   const statsFrom = (rows: Raw[]) => windowMonths.map((m) => {
     const ps = rows.filter((r) => r.month === m && r.price > 0).map((r) => r.price);
@@ -747,7 +795,7 @@ ${air ? `<h2 style="font-size:16px;margin:20px 0 6px">Menor preço por companhia
 async function sendWhatsApp(a: any, phone: string | null, key: string | null, r: SearchResult, eng = "google") {
   try {
     if (!phone || !key) { console.error(`Alerta ${a.id}: WhatsApp sem telefone ou chave CallMeBot.`); return false; }
-    const lines = r.top3.map((o, i) => `${i + 1}) ${brl(o.price)} · ${flightTxt(o.airline_name, o.airline, o.flight_number_label)} · ${o.city || o.destination} ${fmt(o.depart_at)}${o.return_at ? `–${fmt(o.return_at)}` : ""} · ${stopsText(o.out_transfers, o.stops_out)}${o.out_depart ? ` · sai ${fmtDT(o.out_depart)}` : ""}${o.year_avg ? ` · média ano ${brl(o.year_avg)}` : ""}\n${(() => { const p = prefLink(o, eng); const ls = engLinks(o); return [`${p.label}: ${p.url}`, ...["google", "kayak", "decolar"].filter((k) => k !== p.key).map((k) => `${ENG_LABEL[k]}: ${ls[k]}`)].join("\n"); })()}`).join("\n");
+    const lines = r.top3.map((o, i) => `${i + 1}) ${brl(o.price)}${o.source === "combo_one_way" ? " (ida e volta compradas separadas)" : ""} · ${flightTxt(o.airline_name, o.airline, o.flight_number_label)} · ${o.city || o.destination} ${fmt(o.depart_at)}${o.return_at ? `–${fmt(o.return_at)}` : ""} · ${stopsText(o.out_transfers, o.stops_out)}${o.out_depart ? ` · sai ${fmtDT(o.out_depart)}` : ""}${o.year_avg ? ` · média ano ${brl(o.year_avg)}` : ""}\n${(() => { const p = prefLink(o, eng); const ls = engLinks(o); return [`${p.label}: ${p.url}`, ...["google", "kayak", "decolar"].filter((k) => k !== p.key).map((k) => `${ENG_LABEL[k]}: ${ls[k]}`)].join("\n"); })()}`).join("\n");
     const air = r.by_airline.slice(0, 6).map((b) => `${b.name} (${b.code ?? "—"}) · ${b.flight_number_label}: ${brl(b.price)}`).join("\n");
     const bo = bestOf(r);
     const bp = bo ? prefLink(bo, eng) : { label: "Google Voos", url: r.best_link };

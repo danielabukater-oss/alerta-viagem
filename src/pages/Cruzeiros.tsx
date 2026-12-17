@@ -1,6 +1,8 @@
 // Página /cruzeiros — fácil de ver preços e criar alertas.
 // Abas: Buscar (destino flexível por regiões, período, noites, preço até) · Meus alertas (agrupados) · Ofertas · Temporada.
 // Preços sempre com fonte, moeda, base ("a partir de, por pessoa em cabine dupla") e data. Nada é inventado.
+import ConjuntoAlertas from "@/components/ConjuntoAlertas";
+import { agruparPorChave } from "@/lib/agruparAlertas";
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -23,7 +25,7 @@ import SalvarAlerta, { NOVA_VIAGEM as NOVA_VIAGEM_SA, SEM_VIAGEM as SEM_VIAGEM_S
 import AuthDialog from "@/components/AuthDialog";
 import ProfileDialog from "@/components/ProfileDialog";
 import { supabase } from "@/integrations/supabase/client";
-import { AbasSecao, ChaveAgrupar, gravarPreferencia, lerPreferencia, type ModoAgrupar } from "@/components/PriceVisuals";
+import { AbasSecao, ChaveAgrupar, gravarPreferencia, lerPreferencia, type ModoAgrupar, type Situacao } from "@/components/PriceVisuals";
 import { useAuth } from "@/hooks/useAuth";
 import { useLinksCruzeiros } from "@/lib/linksCruzeiros";
 import {
@@ -696,6 +698,35 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
     );
   };
 
+  /** Mesmo navio (alertas de uma saída) ou mesma busca salva = um cartão só; cada linha mostra só o período e o menor valor. */
+  const chaveCruzeiro = (a: Avaliado) => a.m.sailing_id && a.saida ? `navio|${a.saida.line}|${a.saida.ship}|${a.m.adults}|${a.m.cabins}` : `busca|${a.m.label}`;
+  const conjunto = (lista: Avaliado[], gk: string) => {
+    const a0 = lista[0];
+    const ord = [...lista].sort((x, y) => ordemReais(x.preco) - ordemReais(y.preco));
+    const pax = a0.m.adults + a0.m.children_ages.length;
+    const k = `${gk}-${chaveCruzeiro(a0)}`;
+    return (
+      <li key={k} className="list-none">
+        <ConjuntoAlertas
+          titulo={<span className="break-words">{a0.m.sailing_id && a0.saida ? `${a0.saida.ship} · ${a0.saida.line}` : a0.m.label}</span>}
+          comum={<>{a0.m.adults} adulto(s){a0.m.children_ages.length ? ` + ${a0.m.children_ages.length} criança(s)` : ""} · {a0.m.cabins} cabine(s) · alvo {a0.m.target_price ? `${fmtPreco(a0.m.target_price, a0.m.currency)} ${rotuloBaseAlvo(a0.m.target_basis)}` : "—"}</>}
+          linhas={ord.map((a) => ({
+            id: a.m.id,
+            periodo: a.saida ? `${a.saida.embark_port} → ${a.saida.disembark_port ?? "?"} · ${periodoSaida(a.saida)}` : "sem saída que combine",
+            preco: a.preco ? textoNaBase(a.preco, a.m.target_basis, pax, a.m.cabins, a.saida?.nights) : null,
+            situacao: (sitDe(a) === "nao_comparavel" ? "sem_alvo" : sitDe(a)) as Situacao,
+            marca: a.encerrado ? "encerrado" : a.m.status === "pausado" ? "pausado" : a.m.status === "atingido" ? "alvo atingido" : null,
+          }))}
+          detalhe={(id) => { const a = lista.find((x) => x.m.id === id); return a ? <ul className="list-none">{cartao(a)}</ul> : null; }}
+          acoes={<>
+            <Button size="sm" variant="outline" className="flex-1 sm:flex-none" disabled={!lista.some((a) => a.m.status === "ativo" && !a.encerrado)} onClick={() => atualizar(lista.filter((a) => a.m.status === "ativo" && !a.encerrado).map((a) => a.m.id), { status: "pausado" }, "Alertas pausados")}><Pause className="mr-1 h-4 w-4" aria-hidden />Pausar todos</Button>
+            <Button size="sm" variant="outline" className="flex-1 sm:flex-none" disabled={!lista.some((a) => a.m.status !== "ativo" || a.encerrado)} onClick={() => reativarTodos(lista)}><Play className="mr-1 h-4 w-4" aria-hidden />Reativar todos</Button>
+          </>}
+        />
+      </li>
+    );
+  };
+
   const renderGrupo = (g: Grupo) => {
     const fechado = !!fechados[g.chave];
     const comPreco = g.itens.filter((a) => a.preco).sort((x, y) => ordemReais(x.preco) - ordemReais(y.preco));
@@ -731,7 +762,7 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
             </>}
           </div>
         </div>
-        {!fechado && <ul className="grid gap-3 p-2 pt-0">{g.itens.map(cartao)}</ul>}
+        {!fechado && <ul className="grid gap-3 p-2 pt-0">{agruparPorChave(g.itens, chaveCruzeiro).map((c) => c.length === 1 ? cartao(c[0]) : conjunto(c, g.chave))}</ul>}
       </section>
     );
   };
