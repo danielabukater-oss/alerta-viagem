@@ -6,6 +6,10 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  # Primeira publicação sozinha: de hora em hora vê se o token já foi cadastrado e o site ainda não está no ar.
+  # Depois que o site existe, esta rotina não faz nada.
+  schedule:
+    - cron: "41 * * * *"
 
 permissions:
   contents: read
@@ -15,7 +19,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+  SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name || 'alerta-viagem' }}
 
 jobs:
   preparo:
@@ -27,6 +31,11 @@ jobs:
         env:
           TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: |
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
+            C=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$SITE_URL/servidor.json" || true)
+            # Só segue quando o endereço ainda não existe (404); qualquer outra resposta não é motivo para publicar.
+            [ "$C" = "404" ] || { echo "Site já publicado (ou sem resposta: $C). Nada a fazer."; exit 0; }
+          fi
           if [ -n "$TOKEN" ]; then echo "pronto=sim" >> "$GITHUB_OUTPUT"
           else echo "::notice::Falta cadastrar o secret SUPABASE_ACCESS_TOKEN (docs/MIGRACAO.md). Nada foi publicado."; fi
 
@@ -82,7 +91,7 @@ jobs:
       - name: Compilar o site
         run: npm run build:pages
         env:
-          VITE_BASE: /${{ github.event.repository.name }}/
+          VITE_BASE: /${{ github.event.repository.name || 'alerta-viagem' }}/
           VITE_SUPABASE_URL: ${{ needs.servidor.outputs.url }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ needs.servidor.outputs.chave }}
       - uses: actions/upload-pages-artifact@v3

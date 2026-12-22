@@ -13,10 +13,12 @@ Cada envio para a `main` testa e publica tudo. Sem o secret `SUPABASE_ACCESS_TOK
 
 1. **Supabase**: entrar em https://supabase.com/dashboard com o GitHub, plano Free. Se ele pedir para criar um projeto, pode pular:
    a publicação cria sozinha. Se criar à mão, o nome tem que ser `alerta-viagem`, região São Paulo.
-2. **Token**: https://supabase.com/dashboard/account/tokens → Generate new token.
+2. **Token**: https://supabase.com/dashboard/account/tokens → Generate new token: Organization → Daniel, Permissions → Full access,
+   90 dias. Copiar direto para o secret (nunca colar em conversa). Ao vencer, gerar outro e trocar o secret.
 3. **GitHub Pages**: https://github.com/danielabukater-oss/alerta-viagem/settings/pages → Source: **GitHub Actions**.
 4. **Secrets**: https://github.com/danielabukater-oss/alerta-viagem/settings/secrets/actions → New repository secret.
-5. **Publicar**: https://github.com/danielabukater-oss/alerta-viagem/actions/workflows/publicar.yml → Run workflow.
+5. **Publicar**: https://github.com/danielabukater-oss/alerta-viagem/actions/workflows/publicar.yml → Run workflow. Se ninguém clicar, a primeira publicação
+   começa sozinha em até cerca de 1 hora depois do token cadastrado.
 
 | Secret | Onde pegar | Sem ele |
 |---|---|---|
