@@ -115,25 +115,17 @@ E-mail provider (SendGrid, SES, Resend, etc.).
 
 📊 Exemplo de Estrutura de Dados
 
-This project was built with [Lovable](https://lovable.dev).
+## Onde o projeto roda
 
-**Live app**: https://alerta-viagem.lovable.app
+- **Site**: https://danielabukater-oss.github.io/alerta-viagem/ (GitHub Pages)
+- **Banco, login e funções**: Supabase
+- **Publicação**: automática a cada envio para a `main`. Detalhes em [docs/MIGRACAO.md](docs/MIGRACAO.md).
 
-## Build with Lovable
+## Rodar no computador
 
-Continue developing this project in the [Lovable editor](https://lovable.dev/projects/ec694bf1-2dc1-432f-b322-32584ca27182).
-
-- **Ship faster**: describe what you want to build and Lovable handles the code.
-- **Stay in sync**: every change made in Lovable is committed straight to this repository.
-- **Full ownership**: this code is yours. Push to `main` on GitHub and your changes sync back into Lovable, ready for your next prompt.
-
-## Development
-
-Prefer working locally? You need Node.js and npm — [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating).
+Crie um `.env.local` com `VITE_SUPABASE_URL` e `VITE_SUPABASE_PUBLISHABLE_KEY` do projeto e rode:
 
 ```sh
-git clone <this-repository-url>
-cd <repository-name>
-npm i
+npm ci
 npm run dev
 ```

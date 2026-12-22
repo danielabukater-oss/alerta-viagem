@@ -1,1 +1,15 @@
-project_id = "aekhfdaxzvznrjssottc"
+# Projeto do Supabase (o endereço real é descoberto na publicação: scripts/publicar-servidor.sh).
+project_id = "alerta-viagem"
+
+# As funções conferem o acesso por dentro (login da pessoa ou segredo da rotina, x-cron-secret),
+# porque as rotinas do banco chamam sem login.
+[functions.check-flight-prices]
+verify_jwt = false
+[functions.check-hotel-prices]
+verify_jwt = false
+[functions.check-cruise-alerts]
+verify_jwt = false
+[functions.atualizar-cruzeiros]
+verify_jwt = false
+[functions.verify-hotel-site]
+verify_jwt = false

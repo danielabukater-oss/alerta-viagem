@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState, ReactNode } from "react
 import type { Session, User } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import { registrarErro } from "@/lib/erros";
+import { caminho } from "@/lib/endereco";
 
 // Marca quando a própria pessoa clicou em "Sair", para diferenciar de login perdido sozinho.
 let saidaPedida = false;
@@ -24,8 +25,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       tinhaLogin = !!s;
       setSession(s);
       // Link de "esqueci minha senha": se o servidor devolver para outra página (ex.: a inicial), leva para a tela de nova senha.
-      if (e === "PASSWORD_RECOVERY" && window.location.pathname !== "/redefinir-senha") {
-        window.history.replaceState(null, "", "/redefinir-senha");
+      if (e === "PASSWORD_RECOVERY" && window.location.pathname.replace(/\/$/, "") !== caminho("redefinir-senha")) {
+        window.history.replaceState(null, "", caminho("redefinir-senha"));
         window.dispatchEvent(new PopStateEvent("popstate"));
       }
     });

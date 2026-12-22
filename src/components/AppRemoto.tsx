@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { atualizarAgora, BUILD_ATUAL, procurarAtualizacao, useVersaoApp } from "@/lib/versao";
 import { registrarErro } from "@/lib/erros";
+import { endereco } from "@/lib/endereco";
 
 export const AvisoAtualizacao = () => {
   const s = useVersaoApp();
@@ -124,7 +125,7 @@ export class ErroTela extends Component<{ children: ReactNode }, { erro: Error |
         <p className="text-sm text-muted-foreground">O erro já foi enviado para a equipe. Tente recarregar; se continuar, conte abaixo o que estava fazendo.</p>
         <div className="flex justify-center gap-2">
           <Button onClick={() => location.reload()}><RefreshCw className="mr-1 h-4 w-4" aria-hidden />Recarregar</Button>
-          <Button variant="outline" onClick={() => { location.href = "/"; }}>Ir para o início</Button>
+          <Button variant="outline" onClick={() => { location.href = endereco(); }}>Ir para o início</Button>
         </div>
         <RelatarProblema />
       </div>

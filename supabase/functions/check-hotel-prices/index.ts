@@ -4,12 +4,13 @@
 // Modos: {preview} = BUSCAR AGORA; {alert_id} = atualizar 1 alerta; sem body = cron
 // (só roda se app_settings.hoteis_liberado = true). Avisos por CallMeBot (WhatsApp) e Brevo (e-mail).
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
+import { CHAVE_PUBLICA, CHAVE_SERVIDOR, SITE } from "../_shared/ambiente.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
-const UA = "AlertaViagem/1.0 (+https://alerta-viagem.lovable.app)";
+const UA = `AlertaViagem/1.0 (+${SITE})`;
 const LIMITE_LEITURAS_DIA = 4;
 const NAO_INFORMADO = "não informado pela fonte";
 
@@ -288,7 +289,6 @@ export function combinacoes(de: string, ate: string, nMin: number, nMax: number,
 // ---------- busca completa ----------
 
 const FREQ_MS: Record<string, number> = { "6h": 6 * 3600e3, "12h": 12 * 3600e3, "24h": 24 * 3600e3 };
-const SITE = "https://alerta-viagem.lovable.app";
 
 interface Base { adults: number; children_ages: number[]; rooms: number }
 
@@ -442,7 +442,7 @@ const menorPreco = (res: Awaited<ReturnType<typeof buscar>>) =>
 // Registro de cada envio (tabela notification_log, só service role) para conferir o que a CallMeBot/Brevo respondeu.
 async function registrarEnvio(linha: { user_id: string; site: string; alert_id: string; channel: string; ok: boolean; reply: string }) {
   try {
-    const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+    const admin = createClient(Deno.env.get("SUPABASE_URL")!, CHAVE_SERVIDOR);
     await admin.from("notification_log").insert(linha);
   } catch (_e) { /* registro é opcional */ }
 }
@@ -642,22 +642,22 @@ async function rodarCron(admin: SupabaseClient) {
 
 // Rotina automática (pg_cron) protegida (17/12/2026): o modo "rodar todos" só aceita chamadas que tragam o
 // cabeçalho x-cron-secret igual ao guardado em public.segredos_internos (chave 'cron', só o banco lê).
-// Antes qualquer pessoa com a chave pública do site podia disparar a rodada inteira (gasta créditos do Cloud
-// e cotas das APIs). Enquanto o segredo não existir no banco, segue aceitando (para não parar o cron na troca).
+// Antes qualquer pessoa com a chave pública do site podia disparar a rodada inteira (gasta cotas das
+// APIs). Sem o segredo no banco, recusa.
 // deno-lint-ignore no-explicit-any
 async function cronAutorizado(req: Request, admin: any): Promise<boolean> {
   try {
     const { data, error } = await admin.from("segredos_internos").select("valor").eq("chave", "cron").maybeSingle();
-    if (error || !data?.valor) return true;
+    if (error || !data?.valor) return false;
     return (req.headers.get("x-cron-secret") ?? "") === data.valor;
-  } catch { return true; }
+  } catch { return false; }
 }
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
     const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
-    const admin = createClient(SUPABASE_URL, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+    const admin = createClient(SUPABASE_URL, CHAVE_SERVIDOR);
     const body = await req.json().catch(() => ({}));
 
     // Modo cron (sem preview/alert_id): só roda com app_settings.hoteis_liberado = true
@@ -666,7 +666,7 @@ Deno.serve(async (req) => {
       return json(await rodarCron(admin));
     }
 
-    const userClient = createClient(SUPABASE_URL, Deno.env.get("SUPABASE_ANON_KEY")!, {
+    const userClient = createClient(SUPABASE_URL, CHAVE_PUBLICA, {
       global: { headers: { Authorization: req.headers.get("Authorization") || "" } },
     });
     const { data: u } = await userClient.auth.getUser((req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, ""));

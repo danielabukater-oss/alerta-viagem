@@ -14,6 +14,7 @@ import ProfileDialog from "@/components/ProfileDialog";
 import HeroSecao from "@/components/HeroSecao";
 import { AbasSecao } from "@/components/PriceVisuals";
 import { supabase } from "@/integrations/supabase/client";
+import { endereco } from "@/lib/endereco";
 import { useAuth } from "@/hooks/useAuth";
 import { ACOES_ACESSO, isAdminEmail } from "@/lib/admin";
 import { normalizePhone } from "@/lib/phone";
@@ -63,7 +64,7 @@ interface Monitor {
   cruzeiros: {
     ultimo_preco: string | null; precos_7d: number; precos_total: number; saidas_futuras: number; saidas_atualizadas: string | null;
     navios: number; navios_atualizados: string | null; alertas_ativos: number; alertas_sem_preco: number; alertas_conferidos_7d: number;
-    ia?: { gemini: number; lovable: number; limite_gemini: number; limite_lovable: number; ultima: string | null; resumo: string | null } | null;
+    ia?: { gemini: number; limite_gemini: number; ultima: string | null; resumo: string | null } | null;
   };
   por_usuario: Record<string, { hotel_ativos: number; cruzeiro_total: number; cruzeiro_ativos: number; hoteis_salvos: number }>;
 }
@@ -81,7 +82,7 @@ const NOME_ROTINA: Record<string, { nome: string; site: string; quando: string }
   "check-hotel-prices-hourly": { nome: "Preços de hotéis (Xotelo + site oficial)", site: "Hotéis", quando: "a cada hora (minuto 15)" },
   "pausar-alertas-encerrados": { nome: "Pausar alertas com período encerrado", site: "Passagens", quando: "todo dia às 03:07" },
   "check-cruise-alerts-daily": { nome: "Comparar alvos e avisar", site: "Cruzeiros", quando: "todo dia às 08:41" },
-  "atualizar-cruzeiros-semanal": { nome: "Preços com IA (Gemini → Lovable → só o site)", site: "Cruzeiros", quando: "segunda às 06:47" },
+  "atualizar-cruzeiros-semanal": { nome: "Preços com IA (Gemini grátis)", site: "Cruzeiros", quando: "segunda às 06:47" },
   "callmebot": { nome: "Números do robô do WhatsApp", site: "Todos", quando: "a cada 5 minutos" },
 };
 
@@ -190,7 +191,7 @@ const Gerencia = () => {
     executar(
       `pwd-${u.id}`,
       async () => {
-        const { error } = await supabase.auth.resetPasswordForEmail(u.email, { redirectTo: `${window.location.origin}/redefinir-senha` });
+        const { error } = await supabase.auth.resetPasswordForEmail(u.email, { redirectTo: endereco("redefinir-senha") });
         if (error) throw error;
       },
       `Link de nova senha enviado para ${u.email}`,
@@ -333,8 +334,8 @@ const Gerencia = () => {
                   );
                 })}
                 <li className="rounded-lg border-2 border-slate-300 p-2 text-xs">
-                  <p className="font-semibold">IA dos cruzeiros <span className="font-normal opacity-80">· Gemini grátis → IA do Lovable → só o site</span></p>
-                  <p>Uso do mês: {m.cruzeiros.ia ? `Gemini ${m.cruzeiros.ia.gemini}/${m.cruzeiros.ia.limite_gemini} · Lovable ${m.cruzeiros.ia.lovable}/${m.cruzeiros.ia.limite_lovable}${m.cruzeiros.ia.ultima ? ` · última rodada ${dataHora(m.cruzeiros.ia.ultima)}: ${m.cruzeiros.ia.resumo ?? ""}` : ""}` : "ainda não rodou"}. O robô de hotéis da Booking foi desligado (06/12/2026): os hotéis usam o link que a pessoa cola.</p>
+                  <p className="font-semibold">IA dos cruzeiros <span className="font-normal opacity-80">· Gemini grátis; sem ele, o site segue com os preços que já tem</span></p>
+                  <p>Uso do mês: {m.cruzeiros.ia ? `Gemini ${m.cruzeiros.ia.gemini}/${m.cruzeiros.ia.limite_gemini}${m.cruzeiros.ia.ultima ? ` · última rodada ${dataHora(m.cruzeiros.ia.ultima)}: ${m.cruzeiros.ia.resumo ?? ""}` : ""}` : "ainda não rodou"}. O robô de hotéis da Booking foi desligado (06/12/2026): os hotéis usam o link que a pessoa cola.</p>
                   <Button size="sm" variant="outline" className="mt-1 h-7" disabled={rodandoIa} onClick={async () => {
                     setRodandoIa(true);
                     const { data, error } = await supabase.functions.invoke("atualizar-cruzeiros", { body: { forcar: true } });

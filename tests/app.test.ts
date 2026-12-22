@@ -19,10 +19,8 @@ test("app: iPhone fora do Safari não instala", () => {
 });
 
 test("app: service worker só no site publicado", () => {
-  assert.equal(deveRegistrar("alerta-viagem.lovable.app", false, true), true);
-  assert.equal(deveRegistrar("id-preview--ec694bf1.lovable.app", false, true), false);
-  assert.equal(deveRegistrar("abc.lovableproject.com", false, true), false);
-  assert.equal(deveRegistrar("alerta-viagem.lovable.app", true, true), false);
-  assert.equal(deveRegistrar("alerta-viagem.lovable.app", false, false), false);
+  assert.equal(deveRegistrar("danielabukater-oss.github.io", false, true), true);
+  assert.equal(deveRegistrar("danielabukater-oss.github.io", true, true), false);
+  assert.equal(deveRegistrar("danielabukater-oss.github.io", false, false), false);
   assert.equal(deveRegistrar("localhost", false, true), false);
 });

@@ -10,12 +10,12 @@
 // Regras: nunca inventa preço (usa o último cruise_prices da saída, com fonte e data); alvo por pessoa, por cabine
 // ou total (preço por pessoa × passageiros); outra moeda é convertida pela PTAX do Banco Central.
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
+import { CHAVE_SERVIDOR, SITE } from "../_shared/ambiente.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
-const SITE = "https://alerta-viagem.lovable.app";
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
 const hojeSP = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
 const fmt = (v: number, moeda: string) => { try { return v.toLocaleString("pt-BR", { style: "currency", currency: moeda, maximumFractionDigits: 0 }); } catch { return `${moeda} ${Math.round(v)}`; } };
@@ -186,22 +186,22 @@ ${linkFonte ? `<p style="font-size:12px;margin:0 0 12px"><a href="${esc(linkFont
 
 // Rotina automática (pg_cron) protegida (17/12/2026): o modo "rodar todos" só aceita chamadas que tragam o
 // cabeçalho x-cron-secret igual ao guardado em public.segredos_internos (chave 'cron', só o banco lê).
-// Antes qualquer pessoa com a chave pública do site podia disparar a rodada inteira (gasta créditos do Cloud
-// e cotas das APIs). Enquanto o segredo não existir no banco, segue aceitando (para não parar o cron na troca).
+// Antes qualquer pessoa com a chave pública do site podia disparar a rodada inteira (gasta cotas das
+// APIs). Sem o segredo no banco, recusa.
 // deno-lint-ignore no-explicit-any
 async function cronAutorizado(req: Request, admin: any): Promise<boolean> {
   try {
     const { data, error } = await admin.from("segredos_internos").select("valor").eq("chave", "cron").maybeSingle();
-    if (error || !data?.valor) return true;
+    if (error || !data?.valor) return false;
     return (req.headers.get("x-cron-secret") ?? "") === data.valor;
-  } catch { return true; }
+  } catch { return false; }
 }
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
     const url = Deno.env.get("SUPABASE_URL")!;
-    const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+    const admin = createClient(url, CHAVE_SERVIDOR);
     const body = await req.json().catch(() => ({}));
     if (body?.alert_id) {
       const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");

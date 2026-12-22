@@ -1,5 +1,5 @@
 -- Cruzeiros (Daniel, 10/12/2026): histórico de preços de cada ALERTA e verificador automático de links.
--- Idempotente: pode rodar de novo. Igual à migration supabase/migrations/20261210120000_cruzeiros_historico_links.sql.
+-- Idempotente: pode rodar de novo. Igual à migration supabase/migrations/20261222100600_cruzeiros_historico_links.sql.
 --
 -- 1) Histórico do alerta (gráfico + "Histórico de promoções"):
 --    toda vez que um alerta é verificado (cron diário check-cruise-alerts, "Buscar agora" no site), o próprio
@@ -42,9 +42,8 @@ begin
      and new.last_price is not distinct from old.last_price
      and new.best_sailing_id is not distinct from old.best_sailing_id then return new; end if;
   sid := coalesce(new.sailing_id, new.best_sailing_id);
-  if sid is not null then
-    select source, source_url, observed_at into p from public.cruise_prices where sailing_id = sid order by observed_at desc limit 1;
-  end if;
+  -- Sem "if": com sid nulo a consulta só não acha nada e p fica com campos nulos (com o "if" p ficava sem valor e dava erro).
+  select source, source_url, observed_at into p from public.cruise_prices where sailing_id = sid order by observed_at desc limit 1;
   quando := coalesce(new.last_checked_at, now());
   insert into public.cruise_alert_history (alert_id, user_id, dia, checked_at, sailing_id, price, currency, source, source_url, observed_at)
   values (new.id, new.user_id, (quando at time zone 'America/Sao_Paulo')::date, quando, sid, new.last_price,

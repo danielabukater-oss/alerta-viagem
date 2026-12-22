@@ -9,6 +9,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
 import { DICA_EMAIL, ehLimite, segundosEspera, useEspera } from "@/lib/esperaEmail";
+import { endereco } from "@/lib/endereco";
 
 const ResetPassword = () => {
   const [password, setPassword] = useState("");
@@ -29,7 +30,7 @@ const ResetPassword = () => {
     e.preventDefault(); setError(""); setAviso("");
     if (!/^\S+@\S+\.\S+$/.test(email.trim())) return setError("Digite o e-mail da sua conta.");
     setEnviando(true);
-    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: `${window.location.origin}/redefinir-senha` });
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: endereco("redefinir-senha") });
     setEnviando(false);
     if (error) {
       if (ehLimite(error.message)) { const s = segundosEspera(error.message) ?? 60; esperar(s); return setError(`O servidor só aceita um novo pedido daqui a ${s} segundos. O botão libera sozinho.`); }

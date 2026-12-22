@@ -1,11 +1,11 @@
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { CHAVE_PUBLICA, CHAVE_SERVIDOR, SITE } from "../_shared/ambiente.ts";
 import { compatibleOffers, mergeOfferLevels, priceSummary } from "./offerSelection.ts";
 import { createSerpReserve } from "./serpReserve.ts";
 
 const FREQ_MS: Record<string, number> = { "6h": 6 * 3600e3, "12h": 12 * 3600e3, "24h": 24 * 3600e3 };
 const DAY = 24 * 3600e3;
-const SITE = "https://alerta-viagem.lovable.app";
 const TP = "https://api.travelpayouts.com";
 
 const REGIONS: Record<string, string[]> = {
@@ -631,15 +631,15 @@ function validatePreview(p: any): string | null {
 
 // Rotina automática (pg_cron) protegida (17/12/2026): o modo "rodar todos" só aceita chamadas que tragam o
 // cabeçalho x-cron-secret igual ao guardado em public.segredos_internos (chave 'cron', só o banco lê).
-// Antes qualquer pessoa com a chave pública do site podia disparar a rodada inteira (gasta créditos do Cloud
-// e cotas das APIs). Enquanto o segredo não existir no banco, segue aceitando (para não parar o cron na troca).
+// Antes qualquer pessoa com a chave pública do site podia disparar a rodada inteira (gasta cotas das
+// APIs). Sem o segredo no banco, recusa.
 // deno-lint-ignore no-explicit-any
 async function cronAutorizado(req: Request, admin: any): Promise<boolean> {
   try {
     const { data, error } = await admin.from("segredos_internos").select("valor").eq("chave", "cron").maybeSingle();
-    if (error || !data?.valor) return true;
+    if (error || !data?.valor) return false;
     return (req.headers.get("x-cron-secret") ?? "") === data.valor;
-  } catch { return true; }
+  } catch { return false; }
 }
 
 const waTestHits = new Map<string, number[]>();
@@ -648,8 +648,8 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
   const url = Deno.env.get("SUPABASE_URL")!;
-  const anonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
-  const supabase = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+  const anonKey = CHAVE_PUBLICA;
+  const supabase = createClient(url, CHAVE_SERVIDOR);
   const tp = Deno.env.get("TRAVELPAYOUTS_TOKEN");
   const brevoKey = Deno.env.get("BREVO_API_KEY") ?? undefined;
   const sender = Deno.env.get("ALERT_SENDER_EMAIL") ?? undefined;
@@ -671,7 +671,7 @@ Deno.serve(async (req) => {
     const { data: prof } = await supabase.from("profiles").select("whatsapp_phone, callmebot_apikey").eq("user_id", uid).maybeSingle();
     const phone = prof?.whatsapp_phone, key = prof?.callmebot_apikey;
     if (!phone || !key) return json({ error: "Celular ou chave CallMeBot ausentes. Salve o perfil primeiro." }, 400);
-    const text = "✈️ Alerta de Viagem: teste OK! Você vai receber aqui os avisos quando o preço atingir o seu alvo. https://alerta-viagem.lovable.app";
+    const text = "✈️ Alerta de Viagem: teste OK! Você vai receber aqui os avisos quando o preço atingir o seu alvo. " + SITE;
     try {
       const r = await fetch(`https://api.callmebot.com/whatsapp.php?phone=${encodeURIComponent(String(phone).replace(/^\+/, ""))}&text=${encodeURIComponent(text)}&apikey=${encodeURIComponent(key)}`);
       const t = await r.text();

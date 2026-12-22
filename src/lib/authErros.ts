@@ -1,5 +1,5 @@
 // Erros de login: separa "servidor fora do ar / sem internet" de "senha errada".
-// Quando o banco do site (Lovable Cloud) fica pausado ou a internet cai, o Supabase devolve
+// Quando o banco do site (Supabase) fica pausado ou a internet cai, o Supabase devolve
 // "Failed to fetch", status 0/5xx ou mensagem vazia — antes a tela dizia só "Não foi possível concluir",
 // e a pessoa achava que a senha estava errada.
 

@@ -1,5 +1,6 @@
 // App instalável (PWA): registro do service worker e "Instalar app" no Android/iPhone.
 import { useEffect, useState } from "react";
+import { caminho } from "./endereco";
 
 type EventoInstalar = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: "accepted" | "dismissed" }> };
 
@@ -25,10 +26,10 @@ export function iphoneForaDoSafari(ua = typeof navigator !== "undefined" ? navig
   return tipoAparelho(ua) === "iphone" && /CriOS|FxiOS|EdgiOS|Instagram|FBAN|FBAV|WhatsApp|GSA\//i.test(ua);
 }
 
-/** Não registra no editor/preview do Lovable (iframe) nem em desenvolvimento, para não atrapalhar a edição. */
+/** Não registra dentro de outra página (iframe) nem em desenvolvimento, para não atrapalhar a edição. */
 export function deveRegistrar(host: string, emIframe: boolean, producao: boolean): boolean {
   if (!producao || emIframe) return false;
-  if (/^id-preview--|lovableproject\.com$|^localhost$|^127\./.test(host)) return false;
+  if (/^localhost$|^127\./.test(host)) return false;
   return true;
 }
 
@@ -62,7 +63,7 @@ export function iniciarApp() {
   let emIframe = true;
   try { emIframe = window.self !== window.top; } catch { emIframe = true; }
   if ("serviceWorker" in navigator && deveRegistrar(location.hostname, emIframe, import.meta.env.PROD)) {
-    window.addEventListener("load", () => { navigator.serviceWorker.register("/sw.js").catch(() => {}); });
+    window.addEventListener("load", () => { navigator.serviceWorker.register(caminho("sw.js")).catch(() => {}); });
   }
 }
 

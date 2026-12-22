@@ -12,21 +12,18 @@ const saidas: SaidaRef[] = [
 const pagina = "MSC Virtuosa itinerary\nJan 10, 2027 Santos 7 nights from $1,043\nJan 17, 2027 Santos 7 nights from R$ 4.590,00";
 
 test("contador zera quando o mês vira e mantém limites salvos", () => {
-  const c = configDoMes({ mes: "2026-11", gemini: 20, lovable: 4, limite_gemini: 10 }, "2026-12");
+  const c = configDoMes({ mes: "2026-11", gemini: 20, limite_gemini: 10 }, "2026-12");
   assert.equal(c.gemini, 0);
-  assert.equal(c.lovable, 0);
   assert.equal(c.limite_gemini, 10);
   assert.equal(configDoMes({ mes: "2026-12", gemini: 3 }, "2026-12").gemini, 3);
 });
 
-test("ordem: Gemini → Lovable → nenhuma IA", () => {
+test("IA: Gemini até o limite do mês; depois, nenhuma", () => {
   const c = { ...PADRAO_IA, mes: "2026-12" };
-  const ambas = { gemini: true, lovable: true };
-  assert.equal(escolherProvedor(c, ambas, new Set()), "gemini");
-  assert.equal(escolherProvedor({ ...c, gemini: c.limite_gemini }, ambas, new Set()), "lovable");
-  assert.equal(escolherProvedor(c, ambas, new Set(["gemini"])), "lovable");
-  assert.equal(escolherProvedor({ ...c, gemini: 99, lovable: 99 }, ambas, new Set()), null);
-  assert.equal(escolherProvedor(c, { gemini: false, lovable: false }, new Set()), null);
+  assert.equal(escolherProvedor(c, { gemini: true }, new Set()), "gemini");
+  assert.equal(escolherProvedor({ ...c, gemini: c.limite_gemini }, { gemini: true }, new Set()), null);
+  assert.equal(escolherProvedor(c, { gemini: true }, new Set(["gemini"])), null);
+  assert.equal(escolherProvedor(c, { gemini: false }, new Set()), null);
 });
 
 test("números do texto em vários formatos", () => {

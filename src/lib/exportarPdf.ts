@@ -3,6 +3,7 @@
 // e no fim o resumo de quanto vai gastar e quantos dias dura.
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
+import { enderecoCurto } from "@/lib/endereco";
 
 export type TipoPdf = "passagem" | "hotel" | "cruzeiro";
 export interface FichaPdf {
@@ -160,7 +161,7 @@ export function exportarPdf(fichasOrig: FichaPdf[], resumoOrig: ResumoPdf) {
     doc.setPage(i);
     doc.setFontSize(7.5);
     doc.setTextColor(150, 150, 150);
-    doc.text(`alerta-viagem.lovable.app · página ${i} de ${n}`, L / 2, A - 7, { align: "center" });
+    doc.text(`${enderecoCurto()} · página ${i} de ${n}`, L / 2, A - 7, { align: "center" });
   }
   const nome = `viagem-${resumo.titulo.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").toLowerCase() || "resumo"}.pdf`;
   doc.save(nome);

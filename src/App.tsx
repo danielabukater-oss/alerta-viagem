@@ -23,7 +23,7 @@ const App = () => (
         <Toaster />
         <Sonner />
         <AvisoAtualizacao />
-        <BrowserRouter>
+        <BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, "") || "/"}>
           <ErroTela>
           <Routes>
             <Route path="/" element={<Index />} />

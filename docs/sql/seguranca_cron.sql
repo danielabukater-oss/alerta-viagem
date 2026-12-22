@@ -1,3 +1,4 @@
+-- SUBSTITUÍDO em 22/12/2026 por supabase/migrations/20261222101000_rotinas_permissoes.sql (chamar_funcao). Só histórico.
 -- Segurança das rotinas automáticas (17/12/2026).
 -- Problema: o modo "rodar todos os alertas" das funções check-flight-prices, check-hotel-prices,
 -- check-cruise-alerts e atualizar-cruzeiros podia ser disparado por qualquer pessoa com a chave PÚBLICA do

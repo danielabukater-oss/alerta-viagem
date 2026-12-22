@@ -88,8 +88,7 @@ begin
       -- IA dos cruzeiros (função atualizar-cruzeiros): uso do mês e última rodada; contador zera quando o mês vira.
       'ia', (select jsonb_build_object(
           'gemini', case when value->>'mes' = to_char(now() at time zone 'America/Sao_Paulo', 'YYYY-MM') then coalesce((value->>'gemini')::int, 0) else 0 end,
-          'lovable', case when value->>'mes' = to_char(now() at time zone 'America/Sao_Paulo', 'YYYY-MM') then coalesce((value->>'lovable')::int, 0) else 0 end,
-          'limite_gemini', coalesce((value->>'limite_gemini')::int, 20), 'limite_lovable', coalesce((value->>'limite_lovable')::int, 4),
+          'limite_gemini', coalesce((value->>'limite_gemini')::int, 20),
           'ultima', value->>'ultima', 'resumo', value->>'resumo')
         from public.app_settings where key = 'ia_cruzeiros')),
 

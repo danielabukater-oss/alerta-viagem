@@ -1,6 +1,8 @@
 # Vigia externo (grátis no GitHub Actions): a cada 3 horas confere de FORA se o site e o banco respondem.
 # Cobre o caso que o vigia interno (docs/sql/vigia_saude.sql) não consegue ver: o banco inteiro parado
-# (ex.: Lovable Cloud pausado, que derruba login e alertas).
+# (ex.: projeto do Supabase pausado, que derruba login e alertas). As consultas também contam como uso do
+# banco, o que ajuda o Supabase grátis a não pausar por falta de atividade.
+# Até o secret SUPABASE_ACCESS_TOKEN ser cadastrado, continua vigiando o site antigo (Lovable).
 # Quando algo falha, abre uma "issue" no GitHub com o título "Vigia: problema no site" — o GitHub manda
 # e-mail para o dono do repositório. Quando volta ao normal, comenta e fecha a issue sozinho.
 name: Vigia do site
@@ -25,26 +27,38 @@ jobs:
           sparse-checkout-cone-mode: false
       - name: Conferir site, banco e rotinas
         id: conferir
+        env:
+          MIGRADO: ${{ secrets.SUPABASE_ACCESS_TOKEN != '' }}
+          PAGES: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name || 'alerta-viagem' }}
         run: |
           set +e
-          URL=$(grep '^VITE_SUPABASE_URL=' .env | cut -d= -f2- | tr -d '"')
-          KEY=$(grep '^VITE_SUPABASE_PUBLISHABLE_KEY=' .env | cut -d= -f2- | tr -d '"')
           PROBLEMAS=""
+          if [ "$MIGRADO" = "true" ]; then
+            SITE="$PAGES"
+            CFG=$(curl -s --max-time 20 "$SITE/servidor.json")
+            URL=$(echo "$CFG" | jq -r '.url // empty' 2>/dev/null); KEY=$(echo "$CFG" | jq -r '.chave // empty' 2>/dev/null)
+            REATIVAR="Supabase → projeto alerta-viagem → Resume/Restore."
+          else
+            SITE="https://alerta-viagem.lovable.app"
+            URL=$(grep '^VITE_SUPABASE_URL=' .env | cut -d= -f2- | tr -d '"')
+            KEY=$(grep '^VITE_SUPABASE_PUBLISHABLE_KEY=' .env | cut -d= -f2- | tr -d '"')
+            REATIVAR="Lovable → projeto → Cloud → Resume."
+          fi
 
           # 1. Site publicado
-          S=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "https://alerta-viagem.lovable.app/version.json")
-          [ "$S" = "200" ] || PROBLEMAS="$PROBLEMAS\n- Site fora do ar (alerta-viagem.lovable.app respondeu $S)"
+          S=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$SITE/version.json")
+          [ "$S" = "200" ] || PROBLEMAS="$PROBLEMAS\n- Site fora do ar ($SITE respondeu $S)"
 
           # 2. Login (servidor de autenticação)
           A=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 -H "apikey: $KEY" "$URL/auth/v1/health")
-          [ "$A" = "200" ] || PROBLEMAS="$PROBLEMAS\n- Servidor de LOGIN não responde (código $A). Se for Lovable Cloud pausado: Lovable → projeto → Cloud → Resume."
+          [ "$A" = "200" ] || PROBLEMAS="$PROBLEMAS\n- Servidor de LOGIN não responde (código $A). Se o banco estiver pausado: $REATIVAR"
 
           # 3. Banco de dados + vigia interno
           R=$(curl -s --max-time 20 -w '\n%{http_code}' -H "apikey: $KEY" -H "Authorization: Bearer $KEY" \
               "$URL/rest/v1/app_settings?key=eq.saude&select=value")
           C=$(echo "$R" | tail -1); B=$(echo "$R" | sed '$d')
           if [ "$C" != "200" ]; then
-            PROBLEMAS="$PROBLEMAS\n- BANCO DE DADOS não responde (código $C). Login e alertas param. Lovable → projeto → Cloud → Resume."
+            PROBLEMAS="$PROBLEMAS\n- BANCO DE DADOS não responde (código $C). Login e alertas param. $REATIVAR"
           elif [ "$B" != "[]" ]; then
             QUANDO=$(echo "$B" | jq -r '.[0].value.verificado_em // empty')
             OK=$(echo "$B" | jq -r '.[0].value.ok')

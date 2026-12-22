@@ -1,9 +1,10 @@
-// Atualização remota do app: cada publicação no Lovable gera um carimbo novo (__APP_BUILD__ + /version.json).
+// Atualização remota do app: cada publicação (GitHub Pages) gera um carimbo novo (__APP_BUILD__ + /version.json).
 // O app aberto no celular confere de tempos em tempos; se houver versão nova, mostra o aviso "Atualizar".
 // A /gerencia pode tornar a atualização OBRIGATÓRIA (app_settings 'app_controle'.build_minimo): quem estiver
 // com versão mais antiga que o mínimo vê uma tela que só sai atualizando.
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { caminho } from "@/lib/endereco";
 import { decidirAtualizacao, type ControleApp, type SituacaoVersao } from "@/lib/appPuro";
 
 export const BUILD_ATUAL: string = typeof __APP_BUILD__ !== "undefined" ? __APP_BUILD__ : "dev";
@@ -14,7 +15,7 @@ export type { ControleApp, SituacaoVersao };
 /** Lê a versão publicada agora (sem cache). Fora do site publicado (ou sem internet) devolve null. */
 export async function versaoPublicada(): Promise<string | null> {
   try {
-    const r = await fetch(`/version.json?t=${Date.now()}`, { cache: "no-store" });
+    const r = await fetch(`${caminho("version.json")}?t=${Date.now()}`, { cache: "no-store" });
     if (!r.ok) return null;
     const j = await r.json();
     return typeof j?.build === "string" ? j.build : null;

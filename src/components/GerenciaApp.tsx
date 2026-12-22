@@ -82,7 +82,7 @@ const GerenciaApp = ({ dados, carregando, erro }: { dados: Dados | undefined; ca
           <li>Atualização obrigatória: {exigida ? <b className="text-amber-700">ligada — mínimo {lerBuild(exigida)}</b> : <b>desligada</b>}{controle?.mensagem ? ` · “${controle.mensagem}”` : ""}</li>
         </ul>
         <p className="text-xs text-muted-foreground">
-          Toda publicação no Lovable vira uma versão nova: quem estiver com o app aberto vê “Nova versão do app disponível — Atualizar”.
+          Toda publicação (automática a cada envio ao GitHub) vira uma versão nova: quem estiver com o app aberto vê “Nova versão do app disponível — Atualizar”.
           Para corrigir um erro grave, publique e depois use o botão abaixo: quem estiver com versão anterior só continua depois de atualizar.
         </p>
         <Input aria-label="Mensagem do aviso" placeholder="Mensagem do aviso (opcional), ex.: Corrigimos o erro ao salvar alerta de hotel." value={msg} maxLength={300} onChange={(e) => setMsg(e.target.value)} />

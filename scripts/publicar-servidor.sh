@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# Publica a parte de servidor (banco, funções, login) no Supabase. Roda no GitHub Actions
+# (.github/workflows/publicar.yml) e pode rodar quantas vezes quiser: só aplica o que falta.
+# Precisa de SUPABASE_ACCESS_TOKEN; as outras chaves são opcionais (o que faltar vira aviso).
+set -euo pipefail
+
+NOME="alerta-viagem"
+REGIAO="sa-east-1" # São Paulo
+API="https://api.supabase.com/v1"
+SITE_URL="${SITE_URL:?}"
+SB="npx --yes supabase@3.7.0"
+
+api() { # api MÉTODO CAMINHO [arquivo com o corpo]; o token vai por arquivo, não pela linha de comando
+  curl -sS --fail-with-body --retry 3 --max-time 90 -X "$1" "$API$2" -H @"$CABECALHO" \
+    -H "Content-Type: application/json" ${3:+--data-binary @"$3"}
+}
+erro() { echo "::error::$1"; exit 1; }
+aviso() { echo "::warning::$1"; }
+
+TMP=$(mktemp -d); chmod 700 "$TMP"; trap 'rm -rf "$TMP"' EXIT
+CABECALHO="$TMP/cab"; printf 'Authorization: Bearer %s' "$SUPABASE_ACCESS_TOKEN" > "$CABECALHO"
+
+echo "== 1. Projeto"
+api GET /projects > "$TMP/projetos" || erro "O Supabase recusou o SUPABASE_ACCESS_TOKEN. Gere outro em supabase.com/dashboard/account/tokens."
+REF=$(jq -r --arg n "$NOME" '[.[] | select((.name | ascii_downcase) == $n)] | if length > 1 then "VARIOS" else (.[0].ref // .[0].id // "") end' "$TMP/projetos")
+[ "$REF" != "VARIOS" ] || erro "Há mais de um projeto chamado $NOME no Supabase. Renomeie ou apague o que não usa."
+if [ -z "$REF" ]; then
+  api GET /organizations > "$TMP/orgs"
+  [ "$(jq length "$TMP/orgs")" = "1" ] || erro "Crie à mão, no Supabase, um projeto chamado $NOME (região São Paulo) e rode de novo: não dá para escolher a organização sozinho."
+  ORG=$(jq -r '.[0].slug // .[0].id' "$TMP/orgs")
+  SENHA=$(openssl rand -hex 24); echo "::add-mask::$SENHA" # não fica guardada: dá para trocar no painel do Supabase
+  echo "Criando o projeto $NOME em São Paulo…"
+  $SB projects create "$NOME" --org-id "$ORG" --db-password "$SENHA" --region "$REGIAO" --yes > /dev/null
+  api GET /projects > "$TMP/projetos"
+  REF=$(jq -r --arg n "$NOME" '[.[] | select((.name | ascii_downcase) == $n)][0] | .ref // .id // ""' "$TMP/projetos")
+fi
+[[ "$REF" =~ ^[a-z]{20}$ ]] || erro "Não encontrei o código do projeto no Supabase."
+for i in $(seq 1 40); do
+  ST=$(api GET "/projects/$REF" | jq -r .status)
+  [ "$ST" = "ACTIVE_HEALTHY" ] && break
+  case "$ST" in INACTIVE|PAUSING|PAUSED) erro "O projeto está pausado. Abra supabase.com/dashboard/project/$REF e clique em Restore/Resume.";; esac
+  echo "Projeto: $ST (aguardando)"; sleep 15
+done
+[ "$ST" = "ACTIVE_HEALTHY" ] || erro "O projeto ainda não ficou pronto ($ST). Rode de novo em alguns minutos."
+URL="https://$REF.supabase.co"
+
+echo "== 2. Banco"
+$SB db push --remote="$REF" --include-all --yes
+$SB db query --remote="$REF" --yes "insert into public.segredos_internos (chave, valor) values ('url_funcoes', '$URL/functions/v1') on conflict (chave) do update set valor = excluded.valor" > /dev/null
+
+echo "== 3. Chaves das funções"
+printf 'SITE_URL="%s"\n' "$SITE_URL" > "$TMP/env"
+for V in TRAVELPAYOUTS_TOKEN TRAVELPAYOUTS_MARKER BREVO_API_KEY ALERT_SENDER_EMAIL GEMINI_API_KEY SERPAPI_KEY; do
+  if [ -n "${!V:-}" ]; then printf '%s="%s"\n' "$V" "${!V}" >> "$TMP/env"; else
+    case "$V" in
+      TRAVELPAYOUTS_TOKEN) aviso "Falta TRAVELPAYOUTS_TOKEN: a busca de passagens não funciona sem ele.";;
+      BREVO_API_KEY|ALERT_SENDER_EMAIL) aviso "Falta $V: os avisos por e-mail não saem sem ele.";;
+      GEMINI_API_KEY) aviso "Falta GEMINI_API_KEY: os preços de cruzeiros não se atualizam sozinhos.";;
+    esac
+  fi
+done
+$SB secrets set --remote="$REF" --env-file "$TMP/env" --yes > /dev/null
+
+echo "== 4. Funções"
+$SB functions deploy --remote="$REF" --use-api --yes
+
+echo "== 5. Login"
+# Confirmação de e-mail sempre ligada: é ela que garante que só o dono do e-mail entra na /gerencia.
+jq -n --arg s "$SITE_URL" '{site_url: ($s + "/"), uri_allow_list: ($s + "/**"), mailer_autoconfirm: false}' > "$TMP/auth"
+if [ -n "${BREVO_SMTP_LOGIN:-}" ] && [ -n "${BREVO_SMTP_KEY:-}" ] && [ -n "${ALERT_SENDER_EMAIL:-}" ]; then
+  modelo() { printf '<h2>Alerta de Viagem</h2><p>%s</p><p><a href="{{ .ConfirmationURL }}">%s</a></p><p>Se não foi você, ignore este e-mail.</p>' "$1" "$2"; }
+  # env.*: a chave não aparece na linha de comando
+  jq --arg c "$(modelo 'Confirme seu e-mail para criar a conta.' 'Confirmar meu e-mail')" \
+     --arg r "$(modelo 'Você pediu para criar uma senha nova.' 'Criar senha nova')" \
+     --arg m "$(modelo 'Use o link abaixo para entrar sem senha.' 'Entrar')" \
+     '. + {smtp_host: "smtp-relay.brevo.com", smtp_port: "587", smtp_user: env.BREVO_SMTP_LOGIN, smtp_pass: env.BREVO_SMTP_KEY,
+       smtp_admin_email: env.ALERT_SENDER_EMAIL, smtp_sender_name: "Alerta de Viagem", rate_limit_email_sent: 30,
+       mailer_subjects_confirmation: "Alerta de Viagem: confirme seu e-mail", mailer_templates_confirmation_content: $c,
+       mailer_subjects_recovery: "Alerta de Viagem: nova senha", mailer_templates_recovery_content: $r,
+       mailer_subjects_magic_link: "Alerta de Viagem: link para entrar", mailer_templates_magic_link_content: $m}' "$TMP/auth" > "$TMP/auth2"
+  mv "$TMP/auth2" "$TMP/auth"
+else
+  aviso "Faltam BREVO_SMTP_LOGIN, BREVO_SMTP_KEY ou ALERT_SENDER_EMAIL: o Supabase só manda e-mail de login para o dono do projeto, e outras pessoas não conseguem se cadastrar."
+fi
+api PATCH "/projects/$REF/config/auth" "$TMP/auth" > /dev/null || erro "O Supabase recusou a configuração do login."
+
+echo "== 6. Conferência"
+api GET "/projects/$REF/api-keys" > "$TMP/chaves"
+CHAVE=$(jq -r '([.[] | select(.type == "publishable")][0] // [.[] | select(.name == "anon")][0]).api_key // ""' "$TMP/chaves")
+# Só pode ir para o site a chave pública: nova (sb_publishable_) ou antiga com papel "anon".
+papel() { local p; p=$(cut -d. -f2 <<< "$1" | tr '_-' '/+'); while [ $(( ${#p} % 4 )) -ne 0 ]; do p="$p="; done; base64 -d <<< "$p" 2>/dev/null | jq -r .role 2>/dev/null || true; }
+if [[ "$CHAVE" != sb_publishable_* ]] && [ "$(papel "$CHAVE")" != "anon" ]; then erro "Não encontrei a chave pública do projeto."; fi
+C=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 --retry 3 -H "apikey: $CHAVE" "$URL/rest/v1/cruise_ships?select=id&limit=1")
+[ "$C" = "200" ] || erro "O banco respondeu $C na conferência."
+C=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 --retry 3 -H "apikey: $CHAVE" "$URL/rest/v1/flight_alerts?select=id&limit=1")
+[ "$C" != "200" ] || erro "Visitante sem login conseguiu ler a tabela de alertas: publicação interrompida."
+for F in check-flight-prices check-hotel-prices check-cruise-alerts atualizar-cruzeiros; do
+  C=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 -X POST -H "Content-Type: application/json" -d '{}' "$URL/functions/v1/$F")
+  # 403 = no ar e protegida. check-flight-prices responde 200 com aviso quando falta o TRAVELPAYOUTS_TOKEN.
+  if [ "$C" != "403" ] && ! { [ "$F" = check-flight-prices ] && [ -z "${TRAVELPAYOUTS_TOKEN:-}" ] && [ "$C" = 200 ]; }; then
+    erro "A função $F respondeu $C (esperado 403)."; fi
+done
+echo "url=$URL" >> "$GITHUB_OUTPUT"
+echo "chave=$CHAVE" >> "$GITHUB_OUTPUT"
+echo "Servidor pronto: $URL"

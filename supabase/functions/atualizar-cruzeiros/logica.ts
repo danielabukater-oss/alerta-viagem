@@ -2,37 +2,33 @@
 // Regra de ouro: a IA só LÊ a página da fonte; um preço só é gravado se o número aparece de verdade no texto
 // da página e o nome do navio também. Nada de preço inventado.
 
-export type Provedor = "gemini" | "lovable";
+export type Provedor = "gemini";
 
 export interface ConfigIa {
   mes: string;               // "AAAA-MM" do contador
   gemini: number;            // chamadas usadas no mês
-  lovable: number;
   limite_gemini: number;     // limite pequeno por mês (padrão 20)
-  limite_lovable: number;    // limite pequeno por mês (padrão 4)
   max_paginas: number;       // páginas (= chamadas de IA) por rodada
   modelo_gemini: string;
-  modelo_lovable: string;
   ultima: string | null;
   resumo: string | null;
 }
 
 export const PADRAO_IA: ConfigIa = {
-  mes: "", gemini: 0, lovable: 0, limite_gemini: 20, limite_lovable: 4, max_paginas: 3,
-  modelo_gemini: "gemini-flash-lite-latest", modelo_lovable: "google/gemini-2.5-flash", ultima: null, resumo: null,
+  mes: "", gemini: 0, limite_gemini: 20, max_paginas: 3,
+  modelo_gemini: "gemini-flash-lite-latest", ultima: null, resumo: null,
 };
 
 /** Junta o que está gravado com o padrão e zera o contador quando o mês vira. */
 export function configDoMes(salvo: Partial<ConfigIa> | null | undefined, mesAtual: string): ConfigIa {
   const c = { ...PADRAO_IA, ...(salvo ?? {}) } as ConfigIa;
-  if (c.mes !== mesAtual) return { ...c, mes: mesAtual, gemini: 0, lovable: 0 };
+  if (c.mes !== mesAtual) return { ...c, mes: mesAtual, gemini: 0 };
   return c;
 }
 
-/** Ordem: Gemini grátis (chave própria) → IA do Lovable → nenhuma (o site segue só com o que já tem). */
-export function escolherProvedor(c: ConfigIa, chaves: { gemini: boolean; lovable: boolean }, bloqueados: Set<Provedor>): Provedor | null {
+/** Ordem: Gemini grátis (chave própria) → nenhuma (o site segue só com o que já tem). */
+export function escolherProvedor(c: ConfigIa, chaves: { gemini: boolean }, bloqueados: Set<Provedor>): Provedor | null {
   if (chaves.gemini && !bloqueados.has("gemini") && c.gemini < c.limite_gemini) return "gemini";
-  if (chaves.lovable && !bloqueados.has("lovable") && c.lovable < c.limite_lovable) return "lovable";
   return null;
 }
 

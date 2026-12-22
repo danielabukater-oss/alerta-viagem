@@ -22,4 +22,4 @@ export function useEspera() {
   return { resta, esperar: (s: number) => { setAgora(Date.now()); setAte(Date.now() + s * 1000); } };
 }
 
-export const DICA_EMAIL = "O e-mail vem de no-reply@auth.lovable-app.email com o assunto \"Password Recovery\". Se não aparecer na Caixa de entrada, procure em Spam, Promoções e Lixeira. Use sempre o link do e-mail MAIS RECENTE: cada novo pedido invalida o anterior.";
+export const DICA_EMAIL = "O e-mail vem de \"Alerta de Viagem\" com o assunto \"Alerta de Viagem: nova senha\". Se não aparecer na Caixa de entrada, procure em Spam, Promoções e Lixeira. Use sempre o link do e-mail MAIS RECENTE: cada novo pedido invalida o anterior.";

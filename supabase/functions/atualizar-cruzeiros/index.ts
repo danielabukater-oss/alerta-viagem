@@ -1,6 +1,6 @@
 // Atualização semanal dos PREÇOS de cruzeiros pelo próprio site, com IA de uso pequeno e limitado
-// (pedido do Daniel, 06/12/2026): 1º Gemini grátis (chave própria GEMINI_API_KEY), 2º IA do Lovable
-// (LOVABLE_API_KEY) se o Gemini falhar ou passar do limite, 3º nenhuma IA: o site segue só com os dados que já tem.
+// (pedido do Daniel, 06/12/2026): Gemini grátis (chave própria GEMINI_API_KEY); se falhar ou passar do limite,
+// nenhuma IA: o site segue só com os dados que já tem.
 //
 // Como funciona: junta as saídas futuras por página de preço (a fonte do último preço ou a fonte da saída),
 // escolhe poucas páginas (primeiro as que têm alerta), baixa a página (respeitando robots.txt), pede à IA os
@@ -10,6 +10,7 @@
 // Chamadas: POST {} pelo pg_cron semanal (pula se já rodou há menos de 6 dias); POST {"forcar": true} com o
 // token de um admin (página /gerencia) roda na hora. Depois, o cron diário check-cruise-alerts compara com os alvos.
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
+import { CHAVE_PUBLICA, CHAVE_SERVIDOR, SITE } from "../_shared/ambiente.ts";
 import {
   configDoMes, escolherPaginas, escolherProvedor, lerResposta, montarPergunta, robotsPermite, textoDeHtml,
   type ConfigIa, type PaginaCandidata, type Provedor, type SaidaRef,
@@ -20,7 +21,7 @@ const cors = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
-const UA = "AlertaViagemBot/1.0 (+https://alerta-viagem.lovable.app)";
+const UA = `AlertaViagemBot/1.0 (+${SITE})`;
 const CHAVE = "ia_cruzeiros";
 const hojeSP = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
 
@@ -51,30 +52,18 @@ async function baixarPagina(url: string): Promise<string> {
 
 class Bloqueio extends Error {}
 
-async function perguntar(p: Provedor, c: ConfigIa, pergunta: string): Promise<string> {
-  if (p === "gemini") {
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(c.modelo_gemini)}:generateContent`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": Deno.env.get("GEMINI_API_KEY")! },
-      body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: pergunta }] }], generationConfig: { temperature: 0, responseMimeType: "application/json" } }),
-      signal: AbortSignal.timeout(45000),
-    });
-    const t = await r.text();
-    if (r.status === 429 || r.status === 403 || r.status === 401 || r.status === 404) throw new Bloqueio(`Gemini ${r.status}: ${t.slice(0, 160)}`);
-    if (!r.ok) throw new Error(`Gemini ${r.status}`);
-    const j = JSON.parse(t);
-    return (j?.candidates?.[0]?.content?.parts ?? []).map((x: { text?: string }) => x.text ?? "").join("");
-  }
-  const r = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+async function perguntar(c: ConfigIa, pergunta: string): Promise<string> {
+  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(c.modelo_gemini)}:generateContent`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${Deno.env.get("LOVABLE_API_KEY")}` },
-    body: JSON.stringify({ model: c.modelo_lovable, messages: [{ role: "user", content: pergunta }], temperature: 0 }),
+    headers: { "Content-Type": "application/json", "x-goog-api-key": Deno.env.get("GEMINI_API_KEY")! },
+    body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: pergunta }] }], generationConfig: { temperature: 0, responseMimeType: "application/json" } }),
     signal: AbortSignal.timeout(45000),
   });
   const t = await r.text();
-  if (r.status === 402 || r.status === 429 || r.status === 401 || r.status === 403) throw new Bloqueio(`Lovable ${r.status}: ${t.slice(0, 160)}`);
-  if (!r.ok) throw new Error(`Lovable ${r.status}`);
-  return JSON.parse(t)?.choices?.[0]?.message?.content ?? "";
+  if (r.status === 429 || r.status === 403 || r.status === 401 || r.status === 404) throw new Bloqueio(`Gemini ${r.status}: ${t.slice(0, 160)}`);
+  if (!r.ok) throw new Error(`Gemini ${r.status}`);
+  const j = JSON.parse(t);
+  return (j?.candidates?.[0]?.content?.parts ?? []).map((x: { text?: string }) => x.text ?? "").join("");
 }
 
 function rotuloFonte(url: string): string {
@@ -89,7 +78,7 @@ async function rodar(db: SupabaseClient, forcar: boolean) {
   const inicio = Date.now();
   let c = await lerConfig(db);
   if (!forcar && c.ultima && Date.now() - Date.parse(c.ultima) < 6 * 864e5) return { pulado: "já rodou nesta semana", ultima: c.ultima };
-  const chaves = { gemini: !!Deno.env.get("GEMINI_API_KEY"), lovable: !!Deno.env.get("LOVABLE_API_KEY") };
+  const chaves = { gemini: !!Deno.env.get("GEMINI_API_KEY") };
 
   const hoje = hojeSP();
   const ate = new Date(Date.now() + 400 * 864e5).toISOString().slice(0, 10);
@@ -120,7 +109,7 @@ async function rodar(db: SupabaseClient, forcar: boolean) {
 
   const escolhidas = escolherPaginas([...porPagina.values()], c.max_paginas);
   const bloqueados = new Set<Provedor>();
-  const r = { paginas: 0, chamadas: { gemini: 0, lovable: 0 }, precos_novos: 0, iguais: 0, descartados: 0, erros: [] as string[], sem_ia: false };
+  const r = { paginas: 0, chamadas: { gemini: 0 }, precos_novos: 0, iguais: 0, descartados: 0, erros: [] as string[], sem_ia: false };
   const novos: Record<string, unknown>[] = [];
 
   for (const pg of escolhidas) {
@@ -136,7 +125,7 @@ async function rodar(db: SupabaseClient, forcar: boolean) {
       c = { ...c, [p]: c[p] + 1 };          // conta a chamada antes de fazer (limite nunca estoura)
       r.chamadas[p]++;
       await gravarConfig(db, c);
-      try { resposta = await perguntar(p, c, pergunta); }
+      try { resposta = await perguntar(c, pergunta); }
       catch (e) {
         r.erros.push((e as Error).message);
         if (e instanceof Bloqueio) bloqueados.add(p); else break;
@@ -160,39 +149,39 @@ async function rodar(db: SupabaseClient, forcar: boolean) {
     if (e2) r.erros.push(`gravar preços: ${e2.message}`); else r.precos_novos = novos.length;
   }
   if (!escolhidas.length) r.erros.push("nenhuma página de preço para conferir");
-  if (!chaves.gemini && !chaves.lovable) r.sem_ia = true;
+  if (!chaves.gemini) r.sem_ia = true;
   const resumo = r.sem_ia && r.paginas === 0
     ? "sem IA disponível (sem chave ou limite do mês atingido): o site segue com os preços que já tem"
     : `${r.paginas} página(s) lida(s), ${r.precos_novos} preço(s) novo(s), ${r.iguais} igual(is), ${r.descartados} descartado(s) por não conferir com a página`;
   c = { ...c, ultima: new Date().toISOString(), resumo: `${resumo}${r.erros.length ? ` · ${r.erros.length} aviso(s)` : ""}` };
   await gravarConfig(db, c);
   console.log("IA cruzeiros:", JSON.stringify(r));
-  return { ...r, resumo, uso: { gemini: `${c.gemini}/${c.limite_gemini}`, lovable: `${c.lovable}/${c.limite_lovable}` } };
+  return { ...r, resumo, uso: { gemini: `${c.gemini}/${c.limite_gemini}` } };
 }
 
 // Rotina automática (pg_cron) protegida (17/12/2026): o modo "rodar todos" só aceita chamadas que tragam o
 // cabeçalho x-cron-secret igual ao guardado em public.segredos_internos (chave 'cron', só o banco lê).
-// Antes qualquer pessoa com a chave pública do site podia disparar a rodada inteira (gasta créditos do Cloud
-// e cotas das APIs). Enquanto o segredo não existir no banco, segue aceitando (para não parar o cron na troca).
+// Antes qualquer pessoa com a chave pública do site podia disparar a rodada inteira (gasta cotas das
+// APIs). Sem o segredo no banco, recusa.
 // deno-lint-ignore no-explicit-any
 async function cronAutorizado(req: Request, admin: any): Promise<boolean> {
   try {
     const { data, error } = await admin.from("segredos_internos").select("valor").eq("chave", "cron").maybeSingle();
-    if (error || !data?.valor) return true;
+    if (error || !data?.valor) return false;
     return (req.headers.get("x-cron-secret") ?? "") === data.valor;
-  } catch { return true; }
+  } catch { return false; }
 }
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
     const url = Deno.env.get("SUPABASE_URL")!;
-    const db = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+    const db = createClient(url, CHAVE_SERVIDOR);
     const body = await req.json().catch(() => ({}));
     let forcar = false;
     if (body?.forcar) {
       const auth = req.headers.get("Authorization") ?? "";
-      const comoPessoa = createClient(url, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: auth } } });
+      const comoPessoa = createClient(url, CHAVE_PUBLICA, { global: { headers: { Authorization: auth } } });
       const { data: admin } = await comoPessoa.rpc("admin_is_admin");
       if (admin !== true) return json({ error: "Só o administrador pode forçar a atualização." }, 403);
       forcar = true;

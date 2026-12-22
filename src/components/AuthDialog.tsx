@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { DICA_EMAIL, ehLimite, segundosEspera, useEspera } from "@/lib/esperaEmail";
+import { endereco } from "@/lib/endereco";
 import { ehFalhaServidor } from "@/lib/authErros";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -61,7 +62,7 @@ const AuthDialog = ({ open, onOpenChange }: { open: boolean; onOpenChange: (o: b
     if (!validate(true)) return;
     setLoading(true);
     const { data, error } = await supabase.auth.signUp({
-      email: email.trim(), password, options: { emailRedirectTo: window.location.origin },
+      email: email.trim(), password, options: { emailRedirectTo: endereco() },
     });
     setLoading(false);
     if (error) return setError(friendly(error.message, (error as { status?: number }).status));
@@ -75,7 +76,7 @@ const AuthDialog = ({ open, onOpenChange }: { open: boolean; onOpenChange: (o: b
     e.preventDefault(); setError("");
     if (!validate(false)) return;
     setLoading(true);
-    const { error } = await supabase.auth.signInWithOtp({ email: email.trim(), options: { emailRedirectTo: window.location.origin } });
+    const { error } = await supabase.auth.signInWithOtp({ email: email.trim(), options: { emailRedirectTo: endereco() } });
     setLoading(false);
     if (error) return setError(friendly(error.message, (error as { status?: number }).status));
     setInfo(`Enviamos um link de acesso para ${email.trim()}.`);
@@ -85,7 +86,7 @@ const AuthDialog = ({ open, onOpenChange }: { open: boolean; onOpenChange: (o: b
     e.preventDefault(); setError("");
     if (!validate(false)) return;
     setLoading(true);
-    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: `${window.location.origin}/redefinir-senha` });
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: endereco("redefinir-senha") });
     setLoading(false);
     if (error) {
       // Limite do servidor: mostra quanto falta e libera o botão sozinho (não trava a tela).

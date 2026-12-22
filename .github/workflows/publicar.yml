@@ -1,0 +1,92 @@
+# Publica tudo a cada envio para a main (grátis): banco, funções e login no Supabase; site no GitHub Pages.
+# Sem o secret SUPABASE_ACCESS_TOKEN não faz nada. Passo a passo: docs/MIGRACAO.md
+name: Publicar
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publicar
+  cancel-in-progress: false
+
+env:
+  SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+
+jobs:
+  preparo:
+    runs-on: ubuntu-latest
+    outputs:
+      pronto: ${{ steps.ver.outputs.pronto }}
+    steps:
+      - id: ver
+        env:
+          TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          if [ -n "$TOKEN" ]; then echo "pronto=sim" >> "$GITHUB_OUTPUT"
+          else echo "::notice::Falta cadastrar o secret SUPABASE_ACCESS_TOKEN (docs/MIGRACAO.md). Nada foi publicado."; fi
+
+  servidor:
+    needs: preparo
+    if: needs.preparo.outputs.pronto == 'sim'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      url: ${{ steps.pub.outputs.url }}
+      chave: ${{ steps.pub.outputs.chave }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Testes (se algo falhar, nada é publicado)
+        run: npm run typecheck && npm test
+      - id: pub
+        name: Publicar banco, funções e login
+        run: ./scripts/publicar-servidor.sh
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          TRAVELPAYOUTS_TOKEN: ${{ secrets.TRAVELPAYOUTS_TOKEN }}
+          TRAVELPAYOUTS_MARKER: ${{ secrets.TRAVELPAYOUTS_MARKER }}
+          BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
+          BREVO_SMTP_LOGIN: ${{ secrets.BREVO_SMTP_LOGIN }}
+          BREVO_SMTP_KEY: ${{ secrets.BREVO_SMTP_KEY }}
+          ALERT_SENDER_EMAIL: ${{ secrets.ALERT_SENDER_EMAIL }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          SERPAPI_KEY: ${{ secrets.SERPAPI_KEY }}
+
+  site:
+    needs: servidor
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Compilar o site
+        run: npm run build:pages
+        env:
+          VITE_BASE: /${{ github.event.repository.name }}/
+          VITE_SUPABASE_URL: ${{ needs.servidor.outputs.url }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ needs.servidor.outputs.chave }}
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+      - id: pages
+        uses: actions/deploy-pages@v4

@@ -1,4 +1,4 @@
--- Pending: apply with the migration tool after its database connection is available.
+-- Cota do SerpApi (reserva atômica).
 CREATE TABLE public.api_usage (
   provider text NOT NULL,
   day date NOT NULL,

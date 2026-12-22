@@ -1,6 +1,6 @@
 -- Vigia do site (Daniel, 17/12/2026): confere sozinho, a cada hora, se as rotinas automáticas estão
 -- funcionando e avisa o Daniel no WhatsApp (CallMeBot do próprio perfil dele) quando algo para.
--- Custo zero: roda dentro do banco (pg_cron + pg_net), sem função de servidor nova e sem créditos do Lovable.
+-- Custo zero: roda dentro do banco (pg_cron + pg_net).
 --
 -- O que confere:
 --   1. Passagens / Hotéis / Cruzeiros: há alertas ativos e nenhum foi verificado há muito tempo?
@@ -10,7 +10,7 @@
 --
 -- Resultado fica em app_settings 'saude' (sem dados pessoais: só textos dos problemas), lido pela
 -- /gerencia e pelo vigia externo do GitHub (.github/workflows/vigia.yml), que também avisa quando o
--- BANCO INTEIRO para (ex.: Lovable Cloud pausado) — caso em que este vigia interno não consegue rodar.
+-- BANCO INTEIRO para (ex.: projeto do Supabase pausado) — caso em que este vigia interno não consegue rodar.
 --
 -- Regras de aviso (para não encher o WhatsApp):
 --   - só avisa quando o MESMO problema aparece em 2 conferências seguidas (evita alarme por 1 atraso);

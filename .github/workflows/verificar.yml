@@ -1,6 +1,6 @@
 # Verificação automática a cada envio para o GitHub (grátis no GitHub Actions).
 # Se algo quebrar (tipos, testes, compilação), o GitHub marca o envio com X vermelho e manda e-mail.
-# Não publica nada: a publicação continua sendo pelo Lovable (Publish → Update).
+# Não publica nada: quem publica é o publicar.yml.
 name: Verificar site
 
 on:
@@ -28,7 +28,8 @@ jobs:
       - name: Testes
         run: npm test
       - name: Compilar o site
-        run: npm run build
+        run: npm run build:pages
         env:
+          VITE_BASE: /alerta-viagem/
           VITE_SUPABASE_URL: https://exemplo.supabase.co
           VITE_SUPABASE_PUBLISHABLE_KEY: chave-de-teste

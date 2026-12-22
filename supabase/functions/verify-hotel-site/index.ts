@@ -2,12 +2,13 @@
 // Custo zero: Nominatim (/lookup e /search), fetch simples do site, RDAP do Registro.br.
 // Não usa Overpass no servidor (o Overpass bloqueia o IP do Supabase).
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
+import { CHAVE_PUBLICA, CHAVE_SERVIDOR, SITE } from "../_shared/ambiente.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
-const UA = "AlertaViagem/1.0 (+https://alerta-viagem.lovable.app)";
+const UA = `AlertaViagem/1.0 (+${SITE})`;
 const LIMITE_LEITURAS_DIA = 4;
 
 const DOMINIOS_BLOQUEADOS = [
@@ -257,7 +258,7 @@ async function lerPagina(admin: SupabaseClient, hotelId: string, url: string, er
 
 async function nominatim(path: string): Promise<any[]> {
   const r = await fetch(`https://nominatim.openstreetmap.org${path}`, {
-    headers: { "User-Agent": UA, Referer: "https://alerta-viagem.lovable.app/", "Accept-Language": "pt-BR" },
+    headers: { "User-Agent": UA, Referer: `${SITE}/`, "Accept-Language": "pt-BR" },
     signal: AbortSignal.timeout(10000),
   });
   if (!r.ok) throw new Error(`Nominatim ${r.status}`);
@@ -392,10 +393,10 @@ Deno.serve(async (req) => {
   try {
     const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
     const authHeader = req.headers.get("Authorization") || "";
-    const userClient = createClient(SUPABASE_URL, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: authHeader } } });
+    const userClient = createClient(SUPABASE_URL, CHAVE_PUBLICA, { global: { headers: { Authorization: authHeader } } });
     const { data: u } = await userClient.auth.getUser((req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, ""));
     if (!u?.user) return json({ error: "Faça login." }, 401);
-    const admin = createClient(SUPABASE_URL, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+    const admin = createClient(SUPABASE_URL, CHAVE_SERVIDOR);
 
     const body = await req.json().catch(() => ({}));
     const hotelId = String(body.hotel_id || "");
