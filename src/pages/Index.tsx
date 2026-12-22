@@ -4,7 +4,7 @@ import HeroSecao from "@/components/HeroSecao";
 import AlertForm from "@/components/AlertForm";
 import AlertsPanel, { useFlightAlerts } from "@/components/AlertsPanel";
 import FlightBestOffers, { contarOfertas } from "@/components/FlightBestOffers";
-import { AbasSecao, situacaoPreco } from "@/components/PriceVisuals";
+import { AbasSecao, paradoPorOutroMotivo, situacaoPreco } from "@/components/PriceVisuals";
 import AuthDialog from "@/components/AuthDialog";
 import ProfileDialog from "@/components/ProfileDialog";
 import WhatsAppGuide from "@/components/WhatsAppGuide";
@@ -32,10 +32,10 @@ const Index = () => {
   };
   const { data } = useFlightAlerts();
   const alertas = data?.alerts ?? [];
-  const atingidos = alertas.filter((a) => situacaoPreco(valorParaAlvoVoo(a, a.last_price), Number(a.target_price), a.status !== "active") === "atingido").length;
+  const atingidos = alertas.filter((a) => situacaoPreco(valorParaAlvoVoo(a, a.last_price), Number(a.target_price), paradoPorOutroMotivo(a)) === "atingido").length;
   const ofertas = contarOfertas(alertas);
   const alertasAtivos = alertas.filter((a) => a.status === "active");
-  const precosAtivos = alertasAtivos.map((a) => (a.last_price == null ? null : Number(a.last_price))).filter((v): v is number => v != null);
+  const precosAtivos = alertas.filter((a) => !paradoPorOutroMotivo(a)).map((a) => (a.last_price == null ? null : Number(a.last_price))).filter((v): v is number => v != null);
   const menorPreco = precosAtivos.length ? Math.min(...precosAtivos) : null;
 
   return (

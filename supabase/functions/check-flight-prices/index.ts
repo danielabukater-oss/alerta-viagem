@@ -1,6 +1,6 @@
-import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { CHAVE_PUBLICA, CHAVE_SERVIDOR, SITE } from "../_shared/ambiente.ts";
+const corsHeaders = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-cron-secret", "Access-Control-Allow-Methods": "POST, OPTIONS" };
 import { compatibleOffers, mergeOfferLevels, priceSummary } from "./offerSelection.ts";
 import { createSerpReserve } from "./serpReserve.ts";
 
@@ -59,6 +59,8 @@ const fmtDT = (d: string | null) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)} ${d
 const esc = (s: string) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
 const dayDiff = (a: string, b: string) => Math.round((new Date(b.slice(0, 10)).getTime() - new Date(a.slice(0, 10)).getTime()) / DAY);
 const ymd = (d: Date) => d.toISOString().slice(0, 10);
+/** Hoje em São Paulo: em UTC o dia vira às 21h e alertas de hoje eram pausados antes da hora. */
+const hojeSP = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
 const addMin = (naive: string | null, min: number | null) => {
   if (!naive || min == null) return null;
   return new Date(new Date(naive + ":00Z").getTime() + min * 60e3).toISOString().slice(0, 16);
@@ -197,7 +199,7 @@ async function enrich(o: Offer, marker?: string) {
 
 // ---------- Média do último ano ----------
 async function upsertStats(supabase: any, origin: string, raw: Raw[]) {
-  const today = ymd(new Date());
+  const today = hojeSP();
   const g = new Map<string, number[]>();
   for (const r of raw) if (r.price > 0 && r.month) { const k = `${r.dest}|${r.month}`; (g.get(k) ?? g.set(k, []).get(k)!).push(r.price); }
   const rows = [...g.entries()].map(([k, ps]) => {
@@ -303,7 +305,7 @@ async function search(supabase: any, a: any, tp: string, marker?: string, maxDes
   const stopsOk = (o: any) => maxStops == null || (Number(o.transfers ?? 0) <= maxStops && Number(o.return_transfers ?? 0) <= maxStops);
   const raw: Raw[] = [];
   let all: Offer[] = [];
-  const today = ymd(new Date());
+  const today = hojeSP();
   const origC = await cityOf(a.origin);
   const origins = [...new Set([a.origin, origC])];
 
@@ -614,7 +616,7 @@ function validatePreview(p: any): string | null {
   if (!code.test(p.origin ?? "")) return "Origem inválida";
   if (p.destination_type === "region") { if (!REGIONS[p.destination]) return "Região desconhecida"; }
   else if (!code.test(p.destination ?? "")) return "Destino inválido";
-  const today = ymd(new Date());
+  const today = hojeSP();
   const date = /^\d{4}-\d{2}-\d{2}$/;
   if (p.search_mode === "flexible") {
     if (!date.test(p.depart_from ?? "") || !date.test(p.depart_to ?? "")) return "Período inválido";
@@ -734,14 +736,17 @@ Deno.serve(async (req) => {
 
   // Cron diário: todos os ativos (grava route_price_stats em cada busca)
   if (!(await cronAutorizado(req, supabase))) return json({ error: "Rotina automática: acesso negado." }, 403);
-  const summary = { checked: 0, skipped: 0, errors: 0 };
-  const { data: alerts, error } = await supabase.from("flight_alerts").select("*").eq("status", "active").order("last_price", { ascending: true, nullsFirst: true }).order("last_checked_at", { ascending: true, nullsFirst: true });
+  const summary = { checked: 0, skipped: 0, errors: 0, adiados: 0 };
+  const inicio = Date.now();
+  const { data: alerts, error } = await supabase.from("flight_alerts").select("*").eq("status", "active").order("last_checked_at", { ascending: true, nullsFirst: true });
   if (error) return json({ error: error.message }, 500);
   const now = Date.now();
-  const today = ymd(new Date());
+  const today = hojeSP();
   for (const a of alerts ?? []) {
     const freq = FREQ_MS[a.frequency] ?? FREQ_MS["6h"];
     if (a.last_checked_at && now - new Date(a.last_checked_at).getTime() < freq) { summary.skipped++; continue; }
+    // O Supabase grátis encerra a função aos 150 s: para antes e deixa o resto para a próxima hora (os mais antigos vão primeiro).
+    if (Date.now() - inicio > 100_000) { summary.adiados++; continue; }
     const lastDay = a.search_mode === "flexible" ? a.depart_to : a.departure_date;
     if (lastDay && lastDay < today) {
       await supabase.from("flight_alerts").update({ status: "paused" }).eq("id", a.id);

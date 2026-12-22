@@ -11,6 +11,7 @@
 // ou total (preço por pessoa × passageiros); outra moeda é convertida pela PTAX do Banco Central.
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { CHAVE_SERVIDOR, SITE } from "../_shared/ambiente.ts";
+import { FILTRO_PADRAO, filtrarSaidas } from "../_shared/buscaCruzeiro.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -94,20 +95,68 @@ async function gravar(admin: SupabaseClient, id: string, campos: Record<string, 
 
 type Resultado = { status: "atingido" | "acima" | "sem_preco" | "sem_alvo" | "encerrado" | "nao_comparavel"; avisado?: boolean; preco?: number; moeda?: string };
 
-async function avaliar(admin: SupabaseClient, a: any, sailingId: string | null): Promise<Resultado> {
+/** Lê a tabela inteira em páginas (o Supabase devolve no máximo 1000 linhas por consulta). */
+// deno-lint-ignore no-explicit-any
+async function lerTudo(pagina: (de: number, ate: number) => any): Promise<any[]> {
+  // deno-lint-ignore no-explicit-any
+  const out: any[] = [];
+  for (let de = 0; de < 20000; de += 1000) {
+    const { data, error } = await pagina(de, de + 999);
+    if (error) throw new Error(error.message);
+    out.push(...(data ?? []));
+    if ((data ?? []).length < 1000) break;
+  }
+  return out;
+}
+
+// deno-lint-ignore no-explicit-any
+type Calendario = { saidas: any[]; precos: Map<string, any> };
+/** Saídas futuras e o último preço de cada uma; lido uma vez por rodada. */
+async function lerCalendario(admin: SupabaseClient, hoje: string): Promise<Calendario> {
+  const saidas = await lerTudo((de, ate) => admin.from("cruise_sailings").select("*").gte("embark_date", hoje).neq("kind", "escala").order("id").range(de, ate));
+  // deno-lint-ignore no-explicit-any
+  const precos = new Map<string, any>();
+  const linhas = await lerTudo((de, ate) => admin.from("cruise_prices").select("*").not("sailing_id", "is", null).order("observed_at", { ascending: false }).order("id").range(de, ate));
+  for (const p of linhas) if (!precos.has(p.sailing_id)) precos.set(p.sailing_id, p);
+  return { saidas, precos };
+}
+
+/** Alerta de busca: a saída mais barata (na moeda do alerta) entre TODAS as que combinam com os filtros salvos. */
+// deno-lint-ignore no-explicit-any
+async function melhorSaida(a: any, c: Calendario, hoje: string): Promise<string | null> {
+  const busca = a.search ?? {};
+  if (!Object.keys(busca).length) return null; // alerta de saída fixa cuja saída sumiu do calendário
+  let melhor: { id: string; v: number } | null = null;
+  for (const s of filtrarSaidas(c.saidas, { ...FILTRO_PADRAO, ...busca }, hoje)) {
+    const p = c.precos.get(s.id);
+    const v = p ? await converter(Number(p.price), p.currency, a.currency) : null;
+    if (v == null) continue;
+    const valor = a.target_basis === "dia_pessoa" && Number(s.nights) > 0 ? v / Number(s.nights) : v;
+    if (!melhor || valor < melhor.v) melhor = { id: s.id, v: valor };
+  }
+  return melhor?.id ?? null;
+}
+
+// Nada para comparar: registra que conferiu (senão o vigia acusa "alerta sem verificação").
+const semPreco = async (admin: SupabaseClient, id: string, flexivel: boolean): Promise<Resultado> => {
+  await gravar(admin, id, { last_checked_at: new Date().toISOString(), last_price: null, last_price_currency: null, ...(flexivel ? { best_sailing_id: null } : {}) });
+  return { status: "sem_preco" };
+};
+
+async function avaliar(admin: SupabaseClient, a: any, calendario: () => Promise<Calendario>): Promise<Resultado> {
   const hoje = hojeSP();
-  const sid = a.sailing_id ?? sailingId ?? a.best_sailing_id ?? null;
-  if (!sid) return { status: "sem_preco" };
+  const flexivel = !a.sailing_id;
+  const sid = a.sailing_id ?? await melhorSaida(a, await calendario(), hoje);
+  if (!sid) return semPreco(admin, a.id, flexivel);
   const { data: s } = await admin.from("cruise_sailings").select("*").eq("id", sid).maybeSingle();
-  if (!s) return { status: "sem_preco" };
+  if (!s) return semPreco(admin, a.id, flexivel);
   // Saída de alerta fixo que já partiu: pausa (igual Passagens com data passada).
   if (a.sailing_id && s.embark_date < hoje) {
     await gravar(admin, a.id, { status: "pausado" });
     return { status: "encerrado" };
   }
-  if (s.embark_date < hoje) return { status: "sem_preco" };
   const { data: p } = await admin.from("cruise_prices").select("*").eq("sailing_id", sid).order("observed_at", { ascending: false }).limit(1).maybeSingle();
-  if (!p) return { status: "sem_preco" };
+  if (!p) return semPreco(admin, a.id, flexivel);
   const upd: Record<string, unknown> = { last_price: p.price, last_price_currency: p.currency, last_checked_at: new Date().toISOString(), best_sailing_id: a.sailing_id ? null : sid };
   if (!a.target_price) { await gravar(admin, a.id, upd); return { status: "sem_alvo" }; }
   const porPessoa = await converter(Number(p.price), p.currency, a.currency);
@@ -203,6 +252,8 @@ Deno.serve(async (req) => {
     const url = Deno.env.get("SUPABASE_URL")!;
     const admin = createClient(url, CHAVE_SERVIDOR);
     const body = await req.json().catch(() => ({}));
+    let cal: Promise<Calendario> | null = null;
+    const calendario = () => (cal ??= lerCalendario(admin, hojeSP()));
     if (body?.alert_id) {
       const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
       const { data: u } = await admin.auth.getUser(token);
@@ -210,8 +261,7 @@ Deno.serve(async (req) => {
       const { data: a } = await admin.from("cruise_alerts").select("*").eq("id", body.alert_id).eq("user_id", u.user.id).maybeSingle();
       if (!a) return json({ error: "Alerta não encontrado." }, 404);
       if (a.status !== "ativo") return json({ status: a.status });
-      const sid = typeof body.sailing_id === "string" && /^[0-9a-f-]{36}$/i.test(body.sailing_id) ? body.sailing_id : null;
-      return json(await avaliar(admin, a, sid));
+      return json(await avaliar(admin, a, calendario));
     }
     // Cron: todos os ativos
     if (!(await cronAutorizado(req, admin))) return json({ error: "Rotina automática: acesso negado." }, 403);
@@ -219,7 +269,7 @@ Deno.serve(async (req) => {
     if (error) return json({ error: error.message }, 500);
     const resumo: Record<string, number> = {};
     for (const a of alertas ?? []) {
-      try { const r = await avaliar(admin, a, null); resumo[r.status] = (resumo[r.status] ?? 0) + 1; if (r.avisado) resumo.avisos = (resumo.avisos ?? 0) + 1; }
+      try { const r = await avaliar(admin, a, calendario); resumo[r.status] = (resumo[r.status] ?? 0) + 1; if (r.avisado) resumo.avisos = (resumo.avisos ?? 0) + 1; }
       catch (e) { console.error(`Cruzeiro ${a.id}:`, e instanceof Error ? e.message : e); resumo.erros = (resumo.erros ?? 0) + 1; }
     }
     console.log("Resumo cruzeiros:", JSON.stringify(resumo));

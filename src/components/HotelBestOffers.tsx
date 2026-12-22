@@ -20,8 +20,8 @@ export interface OfertaHotel { alerta: HotelAlert; fonte: string; total: number;
 export function ofertasDeHotel(alertas: HotelAlert[], hist: HotelHist[], agora = Date.now()): OfertaHotel[] {
   const mapa = new Map<string, OfertaHotel>();
   const por = (o: OfertaHotel) => `${o.alerta.id}|${o.fonte}|${o.check_in}|${o.check_out}`;
-  // Só alertas ativos e ofertas para as datas atuais do alerta (nada de datas passadas ou de antes de uma edição).
-  const ativos = alertas.filter((a) => a.status === "active" && !encerrado(a.monitor_until));
+  // Alertas ativos ou que atingiram o alvo, e ofertas para as datas atuais do alerta (nada de datas passadas ou de antes de uma edição).
+  const ativos = alertas.filter((a) => (a.status === "active" || a.status === "triggered") && !encerrado(a.monitor_until));
   for (const a of ativos) {
     for (const o of a.last_result?.ofertas ?? []) {
       if (o.price_total == null || !obsDoAlerta(a, o.check_in, o.check_out)) continue;

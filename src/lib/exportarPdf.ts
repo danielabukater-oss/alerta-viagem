@@ -109,7 +109,12 @@ export function exportarPdf(fichasOrig: FichaPdf[], resumoOrig: ResumoPdf) {
       for (const l of f.links) {
         cabe(5);
         doc.setTextColor(37, 99, 235);
-        const texto = doc.splitTextToSize(`${l.nome}: ${l.url}`, L - 2 * M - 4)[0];
+        // Endereço comprido: corta no fim com "…" (o link clicável é o completo). Quebrar por palavra sumia com a URL.
+        let texto = `${l.nome}: ${l.url}`;
+        if (doc.getTextWidth(texto) > L - 2 * M - 4) {
+          while (texto.length > 10 && doc.getTextWidth(`${texto}...`) > L - 2 * M - 4) texto = texto.slice(0, -1);
+          texto += "...";
+        }
         doc.textWithLink(texto, M + 2, y + 3, { url: l.url });
         y += 4.5;
       }

@@ -1078,9 +1078,9 @@ export default function Hoteis() {
   const { data: dadosAlertas } = useHotelAlerts();
   const alertasHotel = dadosAlertas?.alerts ?? [];
   const contOfertas = contarOfertasHotel(alertasHotel, dadosAlertas?.hist ?? []);
-  const diarias = ofertasDeHotel(alertasHotel.filter((a) => a.status === "active"), dadosAlertas?.hist ?? []).map((o) => o.diaria).filter((v) => Number.isFinite(v));
+  const diarias = ofertasDeHotel(alertasHotel, dadosAlertas?.hist ?? []).map((o) => o.diaria).filter((v) => Number.isFinite(v));
   const menorDiaria = diarias.length ? Math.min(...diarias) : null;
-  const atingidosHotel = new Set(ofertasDeHotel(alertasHotel.filter((a) => a.status === "active" && !encerrado(a.monitor_until)), dadosAlertas?.hist ?? [])
+  const atingidosHotel = new Set(ofertasDeHotel(alertasHotel, dadosAlertas?.hist ?? [])
     .filter((o) => o.alerta.target_price != null && situacaoPreco(o.alerta.target_type === "total" ? o.total : o.diaria, Number(o.alerta.target_price)) === "atingido")
     .map((o) => o.alerta.id)).size;
 

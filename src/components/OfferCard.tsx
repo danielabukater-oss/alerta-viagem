@@ -130,7 +130,8 @@ export function OfferRow({ offer: o, origin }: { offer: FlightOffer; origin: str
         <span className="min-w-0 flex-1 text-sm"><span className="font-medium break-words">{o.airline_name || o.airline || "Companhia não informada"}{o.airline_name && o.airline ? ` (${o.airline})` : ""}</span>
           <span className="block text-xs text-muted-foreground">{flightNumberText(o.flight_number_label)} · {shortDate(o.depart_at)}{o.return_at ? ` – ${shortDate(o.return_at)}` : ""} · {stops ? `${stops} parada${stops === 1 ? "" : "s"}` : "Direto"}</span></span>
         {o.source === "google_live" && <GoogleLiveBadge />}{o.source === "combo_one_way" && <ComboBadge />}{o.one_way_fallback && <OneWayBadge />}{o.near_date && <NearBadge />}
-        <span className="flex items-center gap-2 ml-auto">
+        {/* No celular os botões vão para a linha de baixo: ao lado, o nome da companhia quebrava no meio. */}
+        <span className="flex w-full items-center justify-between gap-2 sm:ml-auto sm:w-auto">
           <span className="text-xs text-primary flex items-center">Detalhes<ChevronDown className="h-3 w-3 ml-0.5 transition-transform group-open:rotate-180" aria-hidden /></span>
           <Button size="sm" asChild className="h-8"><a href={p.url} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} aria-label={`Abrir no ${p.label}`}>Abrir<ExternalLink className="w-3 h-3 ml-1" aria-hidden /></a></Button>
         </span>

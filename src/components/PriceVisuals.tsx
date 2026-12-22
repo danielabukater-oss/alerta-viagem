@@ -13,6 +13,12 @@ export function situacaoPreco(preco: number | null | undefined, alvo: number | n
   return (preco - alvo) / alvo <= 0.1 ? "perto" : "acima";
 }
 
+/** Parado sem ser por ter atingido o alvo: "triggered" (aviso enviado) continua mostrando a situação do preço. */
+export const paradoPorOutroMotivo = (a: { status: string; monitor_until?: string | null }) =>
+  (a.status !== "active" && a.status !== "triggered") || encerrado(a.monitor_until);
+/** Complemento do rótulo quando o aviso já foi enviado e o alerta espera a pessoa reativar. */
+export const TXT_AVISADO = " · aviso enviado (parado até reativar)";
+
 export const COR_SITUACAO: Record<Situacao, { cartao: string; texto: string; pill: string; rotulo: string }> = {
   atingido: { cartao: "border-2 border-green-500 bg-green-50/60", texto: "text-green-800", pill: "bg-green-600", rotulo: "Alvo atingido" },
   perto: { cartao: "border-2 border-amber-400 bg-amber-50/60", texto: "text-amber-800", pill: "bg-amber-500", rotulo: "Perto do alvo" },

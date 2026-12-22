@@ -52,7 +52,9 @@ interface Item {
   duracao: string | null; // "10 dias", "4 noites"
   data: string | null; // para ordenar
   pagina: { rota: string; chave: string };
-  pausado: boolean; // pausado pela pessoa (dá para reativar)
+  pausado: boolean; // parado por qualquer motivo (dá para reativar)
+  situacao: string; // por que está parado
+  vencido: boolean; // "monitorar até" já passou
   ficha: [string, string][]; // todos os detalhes, para o PDF
   links: { nome: string; url: string }[];
 }
@@ -147,7 +149,7 @@ export default function MeusAlertas() {
           ["Ida", `${horaVoo(o.out_depart ?? o.depart_at)}${o.out_arrive ? ` → chega ${horaVoo(o.out_arrive)}` : ""}${duracaoMin(o.out_duration_min) ? ` · ${duracaoMin(o.out_duration_min)}` : ""}${paradasTxt(o.out_transfers ?? o.transfers, o.stops_out) ? ` · ${paradasTxt(o.out_transfers ?? o.transfers, o.stops_out)}` : ""}`],
           ...(o.return_at ? [["Volta", `${horaVoo(o.back_depart ?? o.return_at)}${o.back_arrive ? ` → chega ${horaVoo(o.back_arrive)}` : ""}${duracaoMin(o.back_duration_min) ? ` · ${duracaoMin(o.back_duration_min)}` : ""}${paradasTxt(o.back_transfers, o.stops_back) ? ` · ${paradasTxt(o.back_transfers, o.stops_back)}` : ""}`]] : []),
           ["Preço por pessoa", dinheiro(o.price)],
-          ["Fonte do preço", o.source === "google_live" ? "Google Voos (ao vivo)" : o.source || "Travelpayouts"],
+          ["Fonte do preço", o.source === "google_live" ? "Google Voos (ao vivo)" : o.source === "combo_one_way" ? "Travelpayouts (ida e volta separadas)" : "Travelpayouts"],
         ] as [string, string][]) : [["Oferta", "ainda sem oferta encontrada"] as [string, string]]),
         ["Bagagem / escalas pedidas", (() => {
           const ex = a as unknown as { checked_baggage?: string | null; max_stops?: string | null };
@@ -166,7 +168,7 @@ export default function MeusAlertas() {
         ficha: fichaVoo, links: linksVoo,
         id: `passagem:${a.id}`, tipo: "passagem", titulo: `${a.origin} → ${destLabel(a)}`,
         detalhe: a.search_mode === "flexible" ? `Ida entre ${fmtData(a.depart_from)} e ${fmtData(a.depart_to)}${a.trip_days ? ` · ${a.trip_days} dias` : ""}` : `${fmtData(a.departure_date)}${a.return_date ? ` → ${fmtData(a.return_date)}` : " · só ida"}`,
-        viagem: a.trip_name ?? null, ativo: a.status === "active" && !encerrado(a.monitor_until), pausado: a.status !== "active",
+        viagem: a.trip_name ?? null, ativo: a.status === "active" && !encerrado(a.monitor_until), pausado: a.status !== "active" || encerrado(a.monitor_until), situacao: a.status === "triggered" ? "alvo atingido · avisado" : a.status === "expired" ? "data passou" : a.status !== "active" ? "pausado" : "encerrado", vencido: encerrado(a.monitor_until),
         preco: a.last_price == null ? null : Number(a.last_price), moeda: "BRL", base: "por pessoa", porPessoa: true, pessoas: passageirosDe(a),
         alvo: a.target_price == null ? null : Number(a.target_price), data: ida ?? null, pagina: { rota: "/", chave: "passagens-aba" },
         noAlvo: atingiuAlvoVoo(a, a.last_price),
@@ -234,7 +236,7 @@ export default function MeusAlertas() {
           : { inicio: a.check_in ?? null, fim: a.check_out ?? null, flex: false, duracao: noites ? `${noites} noite${noites > 1 ? "s" : ""}` : null }),
         id: `hotel:${a.id}`, tipo: "hotel", titulo: a.hotels?.name ?? "Hotel",
         detalhe: `${a.search_mode === "flexible" ? `Check-in entre ${fmtData(a.depart_from)} e ${fmtData(a.depart_to)} · ${a.nights_min}–${a.nights_max} noites` : `${fmtData(a.check_in)} → ${fmtData(a.check_out)}`} · ${pax} pessoa(s) · ${a.rooms} quarto(s)`,
-        viagem: a.trip_name ?? null, ativo: a.status === "active" && !encerrado(a.monitor_until), pausado: a.status !== "active",
+        viagem: a.trip_name ?? null, ativo: a.status === "active" && !encerrado(a.monitor_until), pausado: a.status !== "active" || encerrado(a.monitor_until), situacao: a.status === "triggered" ? "alvo atingido · avisado" : a.status === "expired" ? "data passou" : a.status !== "active" ? "pausado" : "encerrado", vencido: encerrado(a.monitor_until),
         preco: totais.length ? Math.min(...totais) : null, moeda: "BRL", base: "total da estadia", porPessoa: false, pessoas: pax,
         alvo: a.target_price == null ? null : Number(a.target_price), data: a.check_in ?? a.depart_from ?? null, pagina: { rota: "/hoteis", chave: "hoteis-aba" },
       });
@@ -275,7 +277,7 @@ export default function MeusAlertas() {
         ficha: fichaCruzeiro, links: linksCruzeiro,
         id: `cruzeiro:${m.id}`, tipo: "cruzeiro", titulo: m.label,
         detalhe: `${saida ? `${saida.ship} · ${saida.embark_port ?? "—"} ${periodoSaida(saida)} · ` : ""}${m.adults} adulto(s)${m.children_ages?.length ? ` + ${m.children_ages.length} criança(s)` : ""} · ${m.cabins} cabine(s)`,
-        viagem: m.trip_name ?? null, ativo: m.status !== "pausado" && !encerrado(m.monitor_until), pausado: m.status === "pausado",
+        viagem: m.trip_name ?? null, ativo: m.status === "ativo" && !encerrado(m.monitor_until), pausado: m.status !== "ativo" || encerrado(m.monitor_until), situacao: m.status === "atingido" ? "alvo atingido · avisado" : m.status === "pausado" ? "pausado" : "encerrado", vencido: encerrado(m.monitor_until),
         preco: m.last_price == null ? null : Number(m.last_price) * pax, moeda: m.last_price_currency ?? m.currency ?? "BRL",
         base: `estimado: preço por pessoa × ${pax}`, porPessoa: false, pessoas: pax,
         alvo: null, data: saida?.embark_date ?? null, pagina: { rota: "/cruzeiros", chave: "cruzeiros-aba" }, noAlvo: m.status === "atingido",
@@ -427,7 +429,8 @@ export default function MeusAlertas() {
     const t = TABELA[i.tipo];
     const reativar = i.pausado;
     setOcupado(i.id);
-    const extra = reativar && i.tipo === "hotel" ? { fail_count: 0, next_check_at: new Date().toISOString() } : {};
+    // Reativar apaga "monitorar até" vencido, senão a pausa automática da madrugada para o alerta de novo.
+    const extra = { ...(reativar && i.tipo === "hotel" ? { fail_count: 0, next_check_at: new Date().toISOString() } : {}), ...(reativar && i.vencido ? { monitor_until: null } : {}) };
     const { error } = await db.from(t.tabela).update({ status: reativar ? t.ativo : t.pausado, ...extra }).eq("id", idReal(i));
     setOcupado(null);
     if (error) return void toast.error(error.message.includes("Limite") ? "Você chegou ao limite de alertas ativos desse site. Pause outro antes." : "Não foi possível alterar. Tente de novo.");
@@ -480,7 +483,7 @@ export default function MeusAlertas() {
                         <div className="min-w-0 flex-1 space-y-1">
                           <div className="flex flex-wrap items-center gap-1.5">
                             {!embutido && <span className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-semibold ${t.cls}`}>{t.nome}</span>}
-                            {!i.ativo && <span className="rounded bg-slate-200 px-1.5 text-[11px] font-semibold text-slate-700">{i.pausado ? "pausado" : "encerrado"}</span>}
+                            {!i.ativo && <span className="rounded bg-slate-200 px-1.5 text-[11px] font-semibold text-slate-700">{i.situacao}</span>}
                             {i.noAlvo && <span className="rounded bg-green-600 px-1.5 text-[11px] font-semibold text-white">No alvo</span>}
                             {maisBaratos.has(i.id) && <span className="inline-flex items-center gap-1 rounded bg-emerald-100 px-1.5 text-[11px] font-semibold text-emerald-900"><Tag className="h-3 w-3" aria-hidden />Mais barato{modo === "viagem" && i.viagem ? " da viagem" : ""}</span>}
                           </div>

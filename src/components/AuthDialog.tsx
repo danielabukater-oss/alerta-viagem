@@ -14,6 +14,8 @@ const emailOk = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e.trim());
 
 const friendly = (msg: string, status?: number) => {
   const m = (msg || "").toLowerCase();
+  // Antes do teste de servidor fora do ar: e-mail bloqueado na Gerência chega como erro 500.
+  if (m.includes("database error saving new user") || m.includes("cadastro bloqueado")) return "Cadastro não permitido para este e-mail.";
   if (ehFalhaServidor(msg, status)) return "O servidor do site não respondeu agora (não é sua senha). Seus dados e alertas continuam salvos — tente de novo em alguns minutos.";
   if (m.includes("invalid login")) return "E-mail ou senha incorretos.";
   if (m.includes("not confirmed")) return "Seu e-mail ainda não foi confirmado. Abra o link que enviamos.";
@@ -23,7 +25,6 @@ const friendly = (msg: string, status?: number) => {
   if (m.includes("different from the old")) return "A nova senha precisa ser diferente da anterior.";
   if (m.includes("rate")) return "Muitas tentativas. Aguarde um pouco e tente de novo.";
   if (m.includes("banned")) return "Este acesso está bloqueado.";
-  if (m.includes("database error saving new user") || m.includes("cadastro bloqueado")) return "Cadastro não permitido para este e-mail.";
   return "Não foi possível concluir. Tente novamente em instantes.";
 };
 

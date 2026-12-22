@@ -15,7 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ToastAction } from "@/components/ui/toast";
-import { ChaveAgrupar, COR_SITUACAO, LegendaSituacao, MODOS_AGRUPAR, ORDEM_SITUACAO, PrecoDestaque, Segmentado, encerrado, gravarPreferencia, lerPreferencia, pctAlvo, situacaoPreco, type ModoAgrupar } from "@/components/PriceVisuals";
+import { ChaveAgrupar, COR_SITUACAO, LegendaSituacao, MODOS_AGRUPAR, ORDEM_SITUACAO, PrecoDestaque, Segmentado, encerrado, paradoPorOutroMotivo, TXT_AVISADO, gravarPreferencia, lerPreferencia, pctAlvo, situacaoPreco, type ModoAgrupar } from "@/components/PriceVisuals";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
@@ -24,6 +24,7 @@ import { GraficoPreco, LinksCompra } from "@/components/AlertaVisual";
 import CanalAviso from "@/components/CanalAviso";
 import { NOVA_VIAGEM, SEM_VIAGEM, viagemEscolhida } from "@/components/SalvarAlerta";
 import { linksComparacao } from "@/lib/hotelBuscaLocal";
+import PeriodoDialog from "@/components/PeriodoDialog";
 
 // As tabelas de hotéis podem ainda não estar em types.ts.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -56,7 +57,7 @@ const freqLabel: Record<string, string> = { "6h": "a cada 6h", "12h": "a cada 12
 const statusInfo: Record<string, { label: string; cls: string }> = {
   active: { label: "Ativo", cls: "" },
   paused: { label: "Pausado", cls: "bg-muted text-muted-foreground" },
-  triggered: { label: "Disparado", cls: "bg-gradient-success text-accent-foreground" },
+  triggered: { label: "Alvo atingido", cls: "bg-gradient-success text-accent-foreground" },
   error: { label: "Com erro", cls: "bg-destructive text-destructive-foreground" },
   expired: { label: "Expirado", cls: "bg-muted text-muted-foreground" },
 };
@@ -145,6 +146,7 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
   const [openOffers, setOpenOffers] = useState<Record<string, boolean>>({});
   // Cada alerta começa resumido (como na aba Ofertas); a seta abre gráfico, ofertas e ações.
   const [abertos, setAbertos] = useState<Record<string, boolean>>({});
+  const [periodo, setPeriodo] = useState<HotelAlert | null>(null);
   const [closed, setClosed] = useState<Record<string, boolean>>({});
   const [filter, setFilter] = useState<string>("all");
   const [dialog, setDialog] = useState<DialogState>(null);
@@ -184,7 +186,7 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
   };
   const precoComparavel = (a: HotelAlert): number | null =>
     a.target_type === "total" ? (a.last_price == null ? null : Number(a.last_price)) : menorDiaria(a);
-  const sitOf = (a: HotelAlert) => situacaoPreco(precoComparavel(a), a.target_price == null ? null : Number(a.target_price), a.status !== "active" || encerrado(a.monitor_until));
+  const sitOf = (a: HotelAlert) => situacaoPreco(precoComparavel(a), a.target_price == null ? null : Number(a.target_price), paradoPorOutroMotivo(a));
   const ordenar = (lista: HotelAlert[]) => ordem === "preco"
     ? [...lista].sort((x, y) => (menorDiaria(x) == null ? 1 : 0) - (menorDiaria(y) == null ? 1 : 0) || (menorDiaria(x) ?? 0) - (menorDiaria(y) ?? 0))
     : lista;
@@ -199,13 +201,10 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
   const todosNaTela: Group = { key: "__buscar_todos", name: null, label: "Todos", nextDate: "",
     alerts: [...new Map((shown.length ? shown : viewGroups).flatMap((g) => g.alerts).map((a) => [a.id, a])).values()] };
   const refresh = () => qc.invalidateQueries({ queryKey: ["hotel-alerts"] });
-  const editPeriod = async (a: HotelAlert) => {
-    const v = prompt("Monitorar até (AAAA-MM-DD). Depois dessa data o alerta é pausado automaticamente. Vazio = até o check-in.", a.monitor_until ?? "");
-    if (v === null) return;
-    const d = v.trim();
-    if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) { toast({ title: "Use o formato AAAA-MM-DD, ex.: 2027-02-28", variant: "destructive" }); return; }
-    const { error } = await db.from("hotel_alerts").update({ monitor_until: d || null }).eq("id", a.id);
+  const salvarPeriodo = async (a: HotelAlert, d: string | null) => {
+    const { error } = await db.from("hotel_alerts").update({ monitor_until: d }).eq("id", a.id);
     toast(error ? { title: "Não foi possível salvar o período", variant: "destructive" } : { title: d ? `Monitorando até ${fmtDate(d)}` : "Período removido" });
+    if (!error) setPeriodo(null);
     refresh();
   };
   const validName = (s: string) => { const t = s.trim(); return t.length >= 1 && t.length <= 60 ? t : null; };
@@ -251,7 +250,7 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
 
   const toggle = async (a: HotelAlert) => {
     const next = a.status === "active" ? "paused" : "active";
-    const { error } = await db.from("hotel_alerts").update({ status: next, ...(next === "active" ? { fail_count: 0, next_check_at: new Date().toISOString() } : {}) }).eq("id", a.id);
+    const { error } = await db.from("hotel_alerts").update({ status: next, ...(next === "active" ? { fail_count: 0, next_check_at: new Date().toISOString(), ...(encerrado(a.monitor_until) ? { monitor_until: null } : {}) } : {}) }).eq("id", a.id);
     if (error) toast({ title: "Não foi possível alterar", description: error.message.includes("Limite") ? limiteMsg : "Tente novamente.", variant: "destructive" });
     refresh();
   };
@@ -437,7 +436,7 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
             : <PrecoDestaque valor={menorDiaria(a) != null ? brl(menorDiaria(a)) : null} situacao={sit} rotulo="melhor · diária" detalhe={a.last_price != null ? `total ${brl(Number(a.last_price))}` : null} />}
         </div>
         <p className={`text-xs font-medium ${COR_SITUACAO[sit].texto}`}>
-          {a.status === "paused" ? "Pausado" : encerrado(a.monitor_until) ? "Período de monitoramento encerrado" : COR_SITUACAO[sit].rotulo}
+          {a.status === "paused" ? "Pausado" : encerrado(a.monitor_until) ? "Período de monitoramento encerrado" : `${COR_SITUACAO[sit].rotulo}${a.status === "triggered" ? TXT_AVISADO : ""}`}
           {pct != null && sit !== "pausado" && a.target_price != null ? ` · ${pct > 0 ? "+" : ""}${pct}% do alvo de ${brl(a.target_price)}${a.target_type === "total" ? " total" : "/diária"}` : ""}{a.trip_name ? ` · ${a.trip_name}` : ""}
         </p>
         <div className="flex items-center justify-between gap-2">
@@ -498,7 +497,7 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
     const corpo = (
       <>
           <p className={`text-sm font-semibold ${COR_SITUACAO[sit].texto}`}>
-            {encerrado(a.monitor_until) ? "Período de monitoramento encerrado" : COR_SITUACAO[sit].rotulo}
+            {encerrado(a.monitor_until) ? "Período de monitoramento encerrado" : `${COR_SITUACAO[sit].rotulo}${a.status === "triggered" ? TXT_AVISADO : ""}`}
             {pct != null && sit !== "pausado" ? ` · ${pct > 0 ? "+" : ""}${pct}% do alvo` : ""}
             <span className="font-normal text-muted-foreground"> · monitora até {a.monitor_until ? fmtDate(a.monitor_until) : "o check-in"}</span>
           </p>
@@ -552,7 +551,7 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
           <div className="flex flex-wrap gap-2 pt-2 border-t">
             <Button size="sm" variant="outline" className="flex-1" onClick={() => openMove(a)}><FolderInput className="w-4 h-4 mr-1 shrink-0" aria-hidden />Mover</Button>
             <Button size="sm" variant="outline" className="flex-1" onClick={() => openEdit(a)}><Pencil className="w-4 h-4 mr-1" aria-hidden />Editar</Button>
-            <Button size="sm" variant="outline" className="flex-1" onClick={() => editPeriod(a)}>Período</Button>
+            <Button size="sm" variant="outline" className="flex-1" onClick={() => setPeriodo(a)}>Período</Button>
             {a.status !== "expired" && (
               <Button size="sm" variant="outline" className="flex-1" onClick={() => toggle(a)}>
                 {a.status === "active" ? <><Pause className="w-4 h-4 mr-1" aria-hidden />Pausar</> : <><Play className="w-4 h-4 mr-1" aria-hidden />Reativar</>}
@@ -595,7 +594,7 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
     const low = g.alerts.filter((a) => menorDiaria(a) != null).sort((x, y) => menorDiaria(x)! - menorDiaria(y)!)[0];
     const lowSrc = low ? ((low.last_result?.ofertas ?? []) as Oferta[]).filter((o) => o.price_total != null).sort((x, y) => x.price_total! - y.price_total!)[0]?.source : undefined;
     const cnt = (s: string) => g.alerts.filter((a) => a.status === s).length;
-    const statusTxt = [cnt("active") && `${cnt("active")} ativo(s)`, cnt("paused") && `${cnt("paused")} pausado(s)`, cnt("triggered") && `${cnt("triggered")} disparado(s)`, cnt("error") && `${cnt("error")} com erro`, cnt("expired") && `${cnt("expired")} expirado(s)`].filter(Boolean).join(" · ");
+    const statusTxt = [cnt("active") && `${cnt("active")} ativo(s)`, cnt("paused") && `${cnt("paused")} pausado(s)`, cnt("triggered") && `${cnt("triggered")} no alvo (avisado)`, cnt("error") && `${cnt("error")} com erro`, cnt("expired") && `${cnt("expired")} expirado(s)`].filter(Boolean).join(" · ");
     const running = busyGroup !== null;
     const headingId = `hgrupo-${g.key.replace(/[^a-z0-9]/gi, "-")}`;
     return (
@@ -830,6 +829,7 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      {periodo && <PeriodoDialog key={periodo.id} atual={periodo.monitor_until ?? null} dica="Sem data, vale até a data da viagem." onSalvar={(x) => salvarPeriodo(periodo, x)} onFechar={() => setPeriodo(null)} />}
     </section>
   );
 };

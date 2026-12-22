@@ -548,7 +548,7 @@ export function decidirAviso(a: any, res: { ofertas: Oferta[]; promo: string | n
     if (!novaQueda) return null;
   }
   const links: { label: string; url: string }[] = [];
-  if (oferta?.url) links.push({ label: `Ver ${oferta.source}`, url: oferta.url });
+  if (oferta?.url) links.push({ label: /tripadvisor\./.test(oferta.url) ? `Ver ${oferta.source} pelo TripAdvisor` : `Ver ${oferta.source}`, url: oferta.url });
   // Site oficial e buscas externas só com as MESMAS datas da oferta.
   const h = a.hotels;
   const pedido = oferta ? { check_in: oferta.check_in, check_out: oferta.check_out, adults: a.adults, children_ages: a.children_ages || [], rooms: a.rooms } : null;

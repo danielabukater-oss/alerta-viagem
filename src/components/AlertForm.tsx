@@ -191,7 +191,7 @@ const AlertForm = ({ onRequireLogin, onOpenProfile, editar, onFechar }: { onRequ
         last_notified_at: null, ...(editar.status === "triggered" ? { status: "active" } : {}),
       } as never).eq("id", editar.id);
       setSaving(false);
-      if (e2) return toast({ title: "Erro ao salvar", description: "Tente novamente em instantes.", variant: "destructive" });
+      if (e2) return toast({ title: e2.message.includes("Limite") ? "Limite atingido" : "Erro ao salvar", description: e2.message.includes("Limite") ? "Você já tem 10 alertas ativos. Pause ou exclua algum para reativar este." : "Tente novamente em instantes.", variant: "destructive" });
       toast({ title: "Alerta atualizado" });
       qc.invalidateQueries({ queryKey: ["alerts"] });
       void supabase.functions.invoke("check-flight-prices", { body: { alert_id: editar.id } }).then(() => qc.invalidateQueries({ queryKey: ["alerts"] }));

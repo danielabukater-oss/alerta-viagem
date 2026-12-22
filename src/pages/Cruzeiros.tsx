@@ -298,10 +298,10 @@ function avaliarAlertas(itens: Monitorado[], saidas: Saida[], precos: Preco[], h
     // "Preço até" antigo salvo na busca é ignorado: quem decide é o alvo do alerta (senão as saídas acima somem e fica "sem preço").
     const f = { ...FILTROS_PADRAO, ...m.search, precoMax: null } as FiltrosBusca;
     const casa = filtrarSaidas(saidas, f, hoje).filter((s) => s.kind !== "escala");
-    // Melhor preço na moeda do alerta (para comparar com o alvo); se não houver, o melhor geral.
-    const naMoeda = casa.filter((s) => ultimoPreco(precos, s.id)?.currency === m.currency);
+    // O mais barato entre TODAS as moedas (convertidas pela PTAX); antes só olhava as saídas na moeda do alerta e
+    // deixava passar uma em dólar mais barata.
     const porDia = m.target_basis === "dia_pessoa";
-    const melhor = melhorPreco(naMoeda.length ? naMoeda : casa, precos, porDia);
+    const melhor = melhorPreco(casa, precos, porDia);
     return { m, saida: melhor?.saida ?? null, preco: melhor?.preco ?? null, qtd: casa.length, encerrado, casa: ordenarPorPreco(casa, precos, porDia) };
   });
 }
@@ -713,7 +713,7 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
           <Button size="sm" variant="outline" className="flex-1" onClick={() => abrirMover([m.id], m.label, m.trip_name)}><FolderInput className="mr-1 h-4 w-4 shrink-0" aria-hidden />Mover</Button>
           <Button size="sm" variant="outline" className="flex-1" onClick={() => setEditando(m)}><Pencil className="mr-1 h-4 w-4" aria-hidden />Editar</Button>
           <Button size="sm" variant="outline" className="flex-1" onClick={() => setEditando(m)}>Período</Button>
-          <Button size="sm" variant="outline" className="flex-1" onClick={() => atualizar([m.id], { status: m.status !== "ativo" ? "ativo" : "pausado" }, m.status !== "ativo" ? "Reativado" : "Pausado")}>
+          <Button size="sm" variant="outline" className="flex-1" onClick={() => atualizar([m.id], { status: m.status !== "ativo" ? "ativo" : "pausado", ...(m.status !== "ativo" && encerrado ? { monitor_until: null } : {}) }, m.status !== "ativo" ? "Reativado" : "Pausado")}>
             {m.status !== "ativo" ? <><Play className="mr-1 h-4 w-4" aria-hidden />Reativar</> : <><Pause className="mr-1 h-4 w-4" aria-hidden />Pausar</>}
           </Button>
           <Button size="sm" variant="outline" className="text-destructive hover:text-destructive" aria-label="Excluir alerta" onClick={() => excluir([m])}><Trash2 className="h-4 w-4" aria-hidden /></Button>
@@ -741,6 +741,7 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
     const menor = comPreco[0];
     const nAtivos = g.itens.filter((a) => a.m.status === "ativo" && !a.encerrado).length;
     const nPausados = g.itens.length - nAtivos;
+    const nAtingidos = g.itens.filter((a) => a.m.status === "atingido").length;
     const ms = g.itens.map((a) => a.m);
     return (
       <section key={g.chave} className="min-w-0 rounded-xl border border-border/60 bg-card/40">
@@ -752,7 +753,7 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
                 <Badge variant="secondary">{g.itens.length} alerta(s)</Badge>
               </h3>
               <p className="text-sm text-muted-foreground">{menor ? <>Menor preço: <strong className="text-foreground">{textoNaBase(menor.preco!, menor.m.target_basis, menor.m.adults + menor.m.children_ages.length, menor.m.cabins, menor.saida?.nights)}</strong> · {menor.m.label}</> : "Ainda sem preço"}</p>
-              <p className="text-xs text-muted-foreground">{[nAtivos && `${nAtivos} ativo(s)`, nPausados && `${nPausados} pausado(s)`].filter(Boolean).join(" · ")}</p>
+              <p className="text-xs text-muted-foreground">{[nAtivos && `${nAtivos} ativo(s)`, nAtingidos && `${nAtingidos} no alvo (avisado)`, nPausados - nAtingidos > 0 && `${nPausados - nAtingidos} pausado(s)`].filter(Boolean).join(" · ")}</p>
             </div>
             <ChevronDown className={`mt-1 h-5 w-5 shrink-0 transition-transform ${fechado ? "" : "rotate-180"}`} aria-hidden />
           </button>
@@ -780,7 +781,7 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 id="meus-alertas-cruzeiro" className="flex items-center gap-2 text-xl font-bold"><Ship className="h-6 w-6 text-primary" aria-hidden />Meus alertas de cruzeiro</h2>
-          <p className="text-sm text-muted-foreground">O robô atualiza os preços todo domingo; o "Buscar agora" de cada grupo pega os mais recentes na hora.</p>
+          <p className="text-sm text-muted-foreground">Os preços são atualizados toda segunda-feira e comparados com os alvos todo dia; o "Buscar agora" de cada grupo pega os mais recentes na hora.</p>
         </div>
         <div className="flex items-center gap-2">
           <Button size="sm" onClick={() => { setNomeTxt(""); setNovaSel(new Set()); setDlg({ modo: "nova" }); }}><FolderPlus className="mr-1 h-4 w-4" aria-hidden />Nova viagem</Button>
@@ -1036,7 +1037,7 @@ function MelhoresOfertas({ logado, itens, saidas, precos, onBuscar, onEntrar, on
       <section className="space-y-3" aria-labelledby="ofertas-alertas-cruzeiro">
         <div className="space-y-2 rounded-xl border bg-card/60 p-3">
           <h2 id="ofertas-alertas-cruzeiro" className="text-xl font-bold">Melhores ofertas dos seus alertas</h2>
-          <p className="text-xs text-muted-foreground">Até 5 saídas mais baratas de cada alerta ativo, do menor preço para o maior (reais primeiro). Preço "a partir de, por pessoa em cabine dupla", com fonte e data; o robô atualiza todo domingo.</p>
+          <p className="text-xs text-muted-foreground">Até 5 saídas mais baratas de cada alerta ativo, do menor preço para o maior. Preço "a partir de, por pessoa em cabine dupla", com fonte e data; atualizados toda segunda-feira.</p>
           {logado && !!itens.length && <>
             <ChaveAgrupar modo={modo} onChange={setModo} rotuloDestino="Porto de saída" />
             <FiltrosOfertas linhas={linhasF} {...filtros} />
@@ -1495,9 +1496,9 @@ export default function Cruzeiros() {
           <summary className="cursor-pointer font-semibold">Como funciona e limites</summary>
           <ul className="mt-2 list-disc space-y-1 pl-5">
             <li>Calendário e preços vêm de fontes públicas, sempre com link e data. Nada é inventado.</li>
-            <li>Um robô gratuito revisa calendário e preços "a partir de" todo domingo e marca alvos atingidos.</li>
+            <li>Toda segunda-feira o site relê os preços "a partir de" nas fontes; todo dia compara com os seus alvos e avisa.</li>
             <li>Destino flexível: marque várias regiões (ex.: América do Sul + Mediterrâneo) e crie um alerta para a busca inteira.</li>
-            <li>Preços em dólar vêm de sites internacionais e não são comparados com alvos em reais.</li>
+            <li>Preços em dólar vêm de sites internacionais; para comparar com o alvo em reais usamos o câmbio oficial do Banco Central.</li>
             <li>Ofertas com desconto: Vacations To Go (90-Day Ticker) nos links dos resultados.</li>
           </ul>
         </details>

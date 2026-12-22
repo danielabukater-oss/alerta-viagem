@@ -21,8 +21,8 @@ export interface ItemOferta { alerta: FlightAlert; oferta: FlightOffer }
 export function melhoresOfertas(alertas: FlightAlert[]): ItemOferta[] {
   const out: ItemOferta[] = [];
   const hoje = hojeSP();
-  // Só alertas ativos e voos que ainda não partiram.
-  for (const a of alertas.filter((x) => x.status === "active" && !encerrado(x.monitor_until))) {
+  // Alertas ativos ou que atingiram o alvo (é a melhor oferta: não pode sumir na hora do aviso) e voos que ainda não partiram.
+  for (const a of alertas.filter((x) => (x.status === "active" || x.status === "triggered") && !encerrado(x.monitor_until))) {
     const precisaVolta = !!(a.search_mode === "flexible" ? a.trip_days : a.return_date);
     const vistos = new Set<string>();
     const validas = [...(a.last_offers ?? [])]

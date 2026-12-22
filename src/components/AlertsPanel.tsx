@@ -22,11 +22,12 @@ import { alvoPorPessoaVoo, atingiuAlvoVoo, rotuloAlvoVoo, valorParaAlvoVoo } fro
 import { salesMayNotBeOpen } from "@/lib/alertAvailability";
 import { ToastAction } from "@/components/ui/toast";
 import { Checkbox } from "@/components/ui/checkbox";
-import { ChaveAgrupar, COR_SITUACAO, LegendaSituacao, MODOS_AGRUPAR, ORDEM_SITUACAO, PrecoDestaque, Segmentado, encerrado, gravarPreferencia, lerPreferencia, pctAlvo, situacaoPreco, type ModoAgrupar } from "@/components/PriceVisuals";
+import { ChaveAgrupar, COR_SITUACAO, LegendaSituacao, MODOS_AGRUPAR, ORDEM_SITUACAO, PrecoDestaque, Segmentado, encerrado, paradoPorOutroMotivo, TXT_AVISADO, gravarPreferencia, lerPreferencia, pctAlvo, situacaoPreco, type ModoAgrupar } from "@/components/PriceVisuals";
 import { periodoVoo, precoAlternativoVoo } from "@/lib/agruparAlertas";
 import { passageirosDe } from "@/lib/alvo";
 import { ExternalLink, ChevronUp } from "lucide-react";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import PeriodoDialog from "@/components/PeriodoDialog";
 
 type Offer = FlightOffer;
 type MonthStat = { month: string; avg: number; min: number; samples: number };
@@ -48,7 +49,7 @@ const freqLabel: Record<string, string> = { "6h": "a cada 6h", "12h": "a cada 12
 const statusInfo: Record<string, { label: string; cls: string }> = {
   active: { label: "Ativo", cls: "" },
   paused: { label: "Pausado", cls: "bg-muted text-muted-foreground" },
-  triggered: { label: "Disparado", cls: "bg-gradient-success text-accent-foreground" },
+  triggered: { label: "Alvo atingido", cls: "bg-gradient-success text-accent-foreground" },
 };
 const departOf = (a: Alert) => a.search_mode === "flexible" ? (a.depart_from ?? a.departure_date) : a.departure_date;
 const cheapestOffer = (a: Alert) => [...(a.last_offers ?? [])].filter((o) => !o.one_way_fallback && (!(a.search_mode === "flexible" ? a.trip_days : a.return_date) || !!o.return_at && o.source !== "month_stats")).sort((x, y) => x.price - y.price)[0];
@@ -113,6 +114,7 @@ const AlertsPanel = ({ onOpenProfile }: { onOpenProfile?: () => void } = {}) => 
   const [openOffers, setOpenOffers] = useState<Record<string, boolean>>({});
   // Cada alerta começa resumido (como na aba Ofertas); a seta abre gráfico, melhores opções e ações.
   const [abertos, setAbertos] = useState<Record<string, boolean>>({});
+  const [periodo, setPeriodo] = useState<Alert | null>(null);
   const [closed, setClosed] = useState<Record<string, boolean>>({});
   const [filter, setFilter] = useState<string>("all");
   const [dialog, setDialog] = useState<DialogState>(null);
@@ -135,7 +137,7 @@ const AlertsPanel = ({ onOpenProfile }: { onOpenProfile?: () => void } = {}) => 
   const groups = groupAlerts(alerts);
   const tripNames = groups.filter((g) => g.name).map((g) => g.name as string).sort((a, b) => a.localeCompare(b, "pt-BR"));
   // Alvo por pessoa ou total (preço por pessoa × passageiros), como em Hotéis.
-  const sitOf = (a: Alert) => situacaoPreco(valorParaAlvoVoo(a, a.last_price), Number(a.target_price), a.status !== "active" || encerrado(a.monitor_until));
+  const sitOf = (a: Alert) => situacaoPreco(valorParaAlvoVoo(a, a.last_price), Number(a.target_price), paradoPorOutroMotivo(a));
   const ordenar = (lista: Alert[]) => ordem === "preco"
     ? [...lista].sort((x, y) => (x.last_price == null ? 1 : 0) - (y.last_price == null ? 1 : 0) || Number(x.last_price ?? 0) - Number(y.last_price ?? 0))
     : lista;
@@ -149,13 +151,10 @@ const AlertsPanel = ({ onOpenProfile }: { onOpenProfile?: () => void } = {}) => 
   const todosNaTela: Group = { key: "__buscar_todos", name: null, label: "Todos", nextDate: "",
     alerts: [...new Map((shown.length ? shown : viewGroups).flatMap((g) => g.alerts).map((a) => [a.id, a])).values()] };
   const refresh = () => qc.invalidateQueries({ queryKey: ["alerts"] });
-  const editPeriod = async (a: Alert) => {
-    const v = prompt("Monitorar até (AAAA-MM-DD). Depois dessa data o alerta é pausado automaticamente. Vazio = até a data da viagem.", a.monitor_until ?? "");
-    if (v === null) return;
-    const d = v.trim();
-    if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) { toast({ title: "Use o formato AAAA-MM-DD, ex.: 2027-02-28", variant: "destructive" }); return; }
-    const { error } = await supabase.from("flight_alerts").update({ monitor_until: d || null } as never).eq("id", a.id);
+  const salvarPeriodo = async (a: Alert, d: string | null) => {
+    const { error } = await supabase.from("flight_alerts").update({ monitor_until: d } as never).eq("id", a.id);
     toast(error ? { title: "Não foi possível salvar o período", variant: "destructive" } : { title: d ? `Monitorando até ${fmtDate(d)}` : "Período removido" });
+    if (!error) setPeriodo(null);
     refresh();
   };
   const validName = (s: string) => { const t = s.trim(); return t.length >= 1 && t.length <= 60 ? t : null; };
@@ -189,7 +188,7 @@ const AlertsPanel = ({ onOpenProfile }: { onOpenProfile?: () => void } = {}) => 
 
   const toggle = async (a: Alert) => {
     const next = a.status === "active" ? "paused" : "active";
-    const { error } = await supabase.from("flight_alerts").update({ status: next }).eq("id", a.id);
+    const { error } = await supabase.from("flight_alerts").update({ status: next, ...(next === "active" && encerrado(a.monitor_until) ? { monitor_until: null } : {}) } as never).eq("id", a.id);
     if (error) toast({ title: "Não foi possível alterar", description: error.message.includes("Limite") ? "Você já tem 10 alertas ativos." : "Tente novamente.", variant: "destructive" });
     refresh();
   };
@@ -324,7 +323,7 @@ const AlertsPanel = ({ onOpenProfile }: { onOpenProfile?: () => void } = {}) => 
             semPreco={precoAlternativoVoo(a, brl)} />
         </div>
         <p className={`text-xs font-medium ${COR_SITUACAO[sit].texto}`}>
-          {a.status === "paused" ? "Pausado" : encerrado(a.monitor_until) ? "Período de monitoramento encerrado" : COR_SITUACAO[sit].rotulo}
+          {a.status === "paused" ? "Pausado" : encerrado(a.monitor_until) ? "Período de monitoramento encerrado" : `${COR_SITUACAO[sit].rotulo}${a.status === "triggered" ? TXT_AVISADO : ""}`}
           {pct != null && sit !== "pausado" ? ` · ${pct > 0 ? "+" : ""}${pct}% do alvo de ${rotuloAlvoVoo(a, brl)}` : ""}{a.trip_name ? ` · ${a.trip_name}` : ""}
         </p>
         <div className="flex items-center justify-between gap-2">
@@ -351,7 +350,7 @@ const AlertsPanel = ({ onOpenProfile }: { onOpenProfile?: () => void } = {}) => 
     const corpo = (
       <>
           <p className={`text-sm font-semibold ${COR_SITUACAO[sit].texto}`}>
-            {encerrado(a.monitor_until) ? "Período de monitoramento encerrado" : COR_SITUACAO[sit].rotulo}
+            {encerrado(a.monitor_until) ? "Período de monitoramento encerrado" : `${COR_SITUACAO[sit].rotulo}${a.status === "triggered" ? TXT_AVISADO : ""}`}
             {pct != null && sit !== "pausado" ? ` · ${pct > 0 ? "+" : ""}${pct}% do alvo` : ""}
             <span className="font-normal text-muted-foreground"> · monitora até {a.monitor_until ? fmtDate(a.monitor_until) : "a data da viagem"}</span>
           </p>
@@ -426,7 +425,7 @@ const AlertsPanel = ({ onOpenProfile }: { onOpenProfile?: () => void } = {}) => 
               <FolderInput className="w-4 h-4 mr-1 shrink-0" aria-hidden />Mover
             </Button>
             <Button size="sm" variant="outline" className="flex-1" onClick={() => setEditando(a)}><Pencil className="w-4 h-4 mr-1" aria-hidden />Editar</Button>
-            <Button size="sm" variant="outline" className="flex-1" onClick={() => editPeriod(a)}>Período</Button>
+            <Button size="sm" variant="outline" className="flex-1" onClick={() => setPeriodo(a)}>Período</Button>
             <Button size="sm" variant="outline" className="flex-1" onClick={() => toggle(a)}>
               {a.status === "active" ? <><Pause className="w-4 h-4 mr-1" aria-hidden />Pausar</> : <><Play className="w-4 h-4 mr-1" aria-hidden />Reativar</>}
             </Button>
@@ -480,7 +479,7 @@ const AlertsPanel = ({ onOpenProfile }: { onOpenProfile?: () => void } = {}) => 
     const active = g.alerts.filter((a) => a.status === "active").length;
     const paused = g.alerts.filter((a) => a.status === "paused").length;
     const triggered = g.alerts.filter((a) => a.status === "triggered").length;
-    const statusTxt = [active && `${active} ativo(s)`, paused && `${paused} pausado(s)`, triggered && `${triggered} disparado(s)`].filter(Boolean).join(" · ");
+    const statusTxt = [active && `${active} ativo(s)`, paused && `${paused} pausado(s)`, triggered && `${triggered} no alvo (avisado)`].filter(Boolean).join(" · ");
     const running = busyGroup !== null;
     const title = g.label ?? g.name ?? "Sem viagem";
     const headingId = `grupo-${g.key.replace(/[^a-z0-9]/gi, "-")}`;
@@ -664,6 +663,7 @@ const AlertsPanel = ({ onOpenProfile }: { onOpenProfile?: () => void } = {}) => 
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      {periodo && <PeriodoDialog key={periodo.id} atual={periodo.monitor_until ?? null} dica="Sem data, vale até a data da viagem." onSalvar={(x) => salvarPeriodo(periodo, x)} onFechar={() => setPeriodo(null)} />}
     </section>
   );
 };
