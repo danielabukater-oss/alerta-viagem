@@ -15,8 +15,6 @@ import {
   interpretarLink,
   localizarHotelDoLink,
   problemaLink,
-  cidadeDoEndereco,
-  hoteisDoServidor,
   nomeDoTexto,
   notaNoLugar,
   quaseIgual,
@@ -198,11 +196,6 @@ test("explica o que há de errado com o link colado", () => {
   assert.match(problemaLink("https://www.expedia.com/x")!, /Só funciona/);
   assert.equal(problemaLink("Hotel Teste"), null);
   assert.equal(interpretarLink("https://www.booking.com/searchresults.pt-br.html?aid=1&city=-662921&highlighted_hotels=7115242&checkin=2027-02-02")?.curto, "https://www.booking.com/searchresults.html?highlighted_hotels=7115242&city=-662921");
-  assert.equal(cidadeDoEndereco("Av. X, 10 - Centro, Poços de Caldas - MG, 37701-000, Brasil"), "Poços de Caldas");
-  assert.equal(cidadeDoEndereco("Rua A, 5, Campos do Jordão"), "Campos do Jordão");
-  assert.equal(cidadeDoEndereco("Rua das Flores"), null);
-  assert.equal(cidadeDoEndereco(null), null);
-  assert.equal(hoteisDoServidor([{ nome: "X", endereco: "Poços de Caldas, State of Minas Gerais", ta: "g1-d2" }])[0].cidade, "Poços de Caldas");
 });
 
 test("localiza o hotel do link só na cidade informada; nome que não bate vira lista da cidade", async () => {

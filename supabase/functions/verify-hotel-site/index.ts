@@ -2,6 +2,7 @@
 // Custo zero: Nominatim (/lookup e /search), fetch simples do site, RDAP do Registro.br.
 // Não usa Overpass no servidor (o Overpass bloqueia o IP do Supabase).
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
+import { acharHotel, type RespostaHotel } from "../_shared/buscaHotel.ts";
 import { CHAVE_PUBLICA, CHAVE_SERVIDOR, SITE } from "../_shared/ambiente.ts";
 
 const cors = {
@@ -388,38 +389,18 @@ async function validar(admin: SupabaseClient, hotel: any, url: string, dominioOs
 
 // ---------- handler ----------
 
-/** Hotéis pelo nome digitado (SerpApi): TripAdvisor primeiro, porque já traz o código que liga os preços (Xotelo);
- *  Google Hotéis só quando nada lá parece com o nome. Só com login e dentro da cota própria (serpapi_hotel_reserve). */
-interface HotelAchado { nome: string; endereco: string | null; ta: string | null }
-const cacheNomes = new Map<string, HotelAchado[]>();
-async function hoteisPeloNome(admin: SupabaseClient, termo: string): Promise<{ hoteis: HotelAchado[]; motivo?: string }> {
-  const chave = Deno.env.get("SERPAPI_KEY"), q = termo.replace(/\s+/g, " ").trim().slice(0, 120), ck = normalizar(q);
-  if (!chave || ck.length < 3) return { hoteis: [], motivo: "indisponivel" };
-  const guardado = cacheNomes.get(ck);
-  if (guardado) return { hoteis: guardado };
-  let motivo: string | undefined;
-  const consultar = async (params: Record<string, string>): Promise<any> => {
-    const { data: vaga, error } = await admin.rpc("serpapi_hotel_reserve");
-    if (error || !vaga?.allowed) { motivo = vaga?.reason ?? "indisponivel"; return null; }
-    try {
-      const r = await fetch(`https://serpapi.com/search.json?${new URLSearchParams({ ...params, q, api_key: chave })}`, { signal: AbortSignal.timeout(12000) });
-      const j = await r.json();
-      // O texto do erro da SerpApi nunca vai para a tela nem para o registro (poderia trazer a chave).
-      if (!r.ok) { motivo = `resposta ${r.status}`; return null; }
-      return j;
-    } catch { motivo = "sem resposta"; return null; }
-  };
-  const t = await consultar({ engine: "tripadvisor", ssrc: "h", tripadvisor_domain: "www.tripadvisor.com.br" });
-  const hoteis: HotelAchado[] = (t?.places ?? []).map((p: any) => ({ p, k: String(p?.link ?? "").match(/Hotel_Review-(g\d+-d\d+)/i)?.[1]?.toLowerCase() ?? null }))
-    .filter(({ p, k }: any) => p?.title && k).slice(0, 8)
-    .map(({ p, k }: any) => ({ nome: String(p.title).slice(0, 150), endereco: p.location ? String(p.location).slice(0, 200) : null, ta: k }));
-  if (!hoteis.some((h) => contemNome(`${h.nome} ${h.endereco ?? ""}`, q))) {
-    const g = await consultar({ engine: "google_hotels_autocomplete", gl: "br", hl: "pt-br" });
-    for (const s of g?.suggestions ?? []) if (s?.type === "accommodation" && s.value && hoteis.length < 12) hoteis.push({ nome: String(s.value).slice(0, 150), endereco: s.location ? String(s.location).slice(0, 200) : null, ta: null });
-  }
-  if (motivo) console.log("buscar_hotel:", motivo);
-  if (hoteis.length) { if (cacheNomes.size > 200) cacheNomes.clear(); cacheNomes.set(ck, hoteis); }
-  return { hoteis, motivo };
+/** Hotel pelo nome digitado (ver _shared/buscaHotel.ts). Só com login e dentro da cota própria (serpapi_hotel_reserve). */
+const cacheNomes = new Map<string, RespostaHotel>();
+async function hoteisPeloNome(admin: SupabaseClient, termo: string): Promise<RespostaHotel> {
+  const ck = normalizar(termo), guardado = cacheNomes.get(ck);
+  if (guardado) return guardado;
+  const r = await acharHotel(termo, {
+    serp: Deno.env.get("SERPAPI_KEY"), gemini: Deno.env.get("GEMINI_API_KEY"), anotar: (t) => console.log("buscar_hotel:", t),
+    vaga: async () => { const { data, error } = await admin.rpc("serpapi_hotel_reserve"); return error || !data?.allowed ? data?.reason ?? "indisponivel" : null; },
+  });
+  if (r.motivo) console.log("buscar_hotel:", r.motivo);
+  if (r.hoteis.length && !r.motivo) { if (cacheNomes.size > 200) cacheNomes.clear(); cacheNomes.set(ck, r); }
+  return r;
 }
 
 Deno.serve(async (req) => {

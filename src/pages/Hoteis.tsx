@@ -41,7 +41,6 @@ import {
   semelhanca,
   type FiltrosHotel,
   type HotelDoLink,
-  type HotelPeloNome,
   type OsmHotel,
   type ResultadoBusca,
 } from "@/lib/hotelSearch";
@@ -319,7 +318,7 @@ function CardHotel({ hotel, ativo, onAtivar, onAtualizar, onRemover, onBuscar }:
 /** Falta o TripAdvisor: é dele que vem o preço automático de várias lojas. Um toque procura; outro escolhe o hotel. Colar o link é o plano B. */
 function LigarPrecos({ hotel, onAtualizar }: { hotel: HotelRow; onAtualizar: () => Promise<unknown> }) {
   const [texto, setTexto] = useState("");
-  const [achados, setAchados] = useState<HotelPeloNome[] | null>(null);
+  const [achados, setAchados] = useState<Awaited<ReturnType<typeof buscarHotelPeloNome>>["hoteis"] | null>(null);
   const [procurando, setProcurando] = useState(false);
   const ligar = async (key: string) => {
     const { error } = await db.from("hotels").update({ tripadvisor_key: key, links_auto: { ...(hotel.links_auto ?? {}), status: "usuario", conferido_em: new Date().toISOString() } }).eq("id", hotel.id);
@@ -335,7 +334,7 @@ function LigarPrecos({ hotel, onAtualizar }: { hotel: HotelRow; onAtualizar: () 
   const procurar = async () => {
     setProcurando(true);
     const q = hotel.city && !semAcento(hotel.name).includes(semAcento(hotel.city)) ? `${hotel.name} ${hotel.city}` : hotel.name;
-    setAchados((await buscarHotelPeloNome(q).catch(() => [])).filter((h) => h.ta).slice(0, 4));
+    setAchados((await buscarHotelPeloNome(q).catch(() => ({ hoteis: [] }))).hoteis.filter((h) => h.ta).slice(0, 4));
     setProcurando(false);
   };
   const errado = texto.trim().length > 12 && !(/tripadvisor\./i.test(texto) && extrairTripadvisorKey(texto));

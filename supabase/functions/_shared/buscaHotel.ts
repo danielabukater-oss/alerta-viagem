@@ -46,8 +46,11 @@ export function lerEntendido(t: string): Entendido | null {
   } catch { return null; }
 }
 
-/** Município dentro do endereço: a cidade procurada, se aparecer; senão o primeiro pedaço ("Cidade, Estado", TripAdvisor). */
-const naCidade = (endereco: string | null, cidade: string) => ` ${simples(endereco ?? "")} `.includes(` ${simples(cidade)} `);
+/** A cidade é um pedaço inteiro do endereço ("São Sebastião, Estado de São Paulo"); "São Sebastião do Rio Verde" não vale. */
+export function naCidade(endereco: string | null, cidade: string): boolean {
+  return (endereco ?? "").split(/,| - /).some((x) => simples(x.replace(/\d{5}-?\d{3}/, "")) === simples(cidade));
+}
+const citaCidade = (texto: string, cidade: string) => ` ${simples(texto)} `.includes(` ${simples(cidade)} `);
 
 export async function acharHotel(texto: string, d: Dependencias): Promise<RespostaHotel> {
   const q = texto.replace(/\s+/g, " ").trim().slice(0, 120), buscar = d.buscar ?? fetch, anotar = d.anotar ?? (() => {});
@@ -68,7 +71,7 @@ export async function acharHotel(texto: string, d: Dependencias): Promise<Respos
     } catch { anotar(`${modelo} sem resposta`); }
   }
   const nome = entendido?.nome ?? q, cidade = entendido?.cidade ?? null;
-  const consulta = cidade && !naCidade(nome, cidade) ? `${nome} ${cidade}` : nome;
+  const consulta = cidade && !citaCidade(nome, cidade) ? `${nome} ${cidade}` : nome;
 
   // deno-lint-ignore no-explicit-any
   const serp = async (params: Record<string, string>): Promise<any> => {
@@ -87,9 +90,9 @@ export async function acharHotel(texto: string, d: Dependencias): Promise<Respos
   const juntar = (n: unknown, e: unknown, ta: string | null) => {
     if (typeof n !== "string" || !n.trim()) return;
     const endereco = typeof e === "string" && e.trim() ? e.trim().slice(0, 200) : null;
-    if (cidade && !naCidade(endereco, cidade) && !naCidade(n, cidade)) return;
+    if (cidade && !naCidade(endereco, cidade) && (ta || !citaCidade(n, cidade))) return;
     const nota = notaHotel(nome, n, cidade);
-    const item = { nome: n.trim().slice(0, 150), endereco, cidade: cidade ?? (ta ? endereco?.split(",")[0].trim() || null : null), ta, certo: nota >= 0.6, nota };
+    const item = { nome: n.trim().slice(0, 150), endereco, cidade: cidade ?? (ta ? endereco?.split(",")[0].trim() || null : null), ta, certo: nota >= 0.75, nota };
     if (!mapa.has(simples(n))) mapa.set(simples(n), item);
   };
   const temCerto = () => [...mapa.values()].some((x) => x.certo);
@@ -102,6 +105,7 @@ export async function acharHotel(texto: string, d: Dependencias): Promise<Respos
     const j = await serp({ engine: "google_hotels_autocomplete", gl: "br", hl: "pt-br", q: consulta });
     for (const s of j?.suggestions ?? []) if (s?.type === "accommodation") juntar(s.value, s.location, null);
   }
-  const hoteis = [...mapa.values()].sort((a, b) => b.nota - a.nota).slice(0, 6).map(({ nota: _n, ...x }) => x);
+  // Achou o hotel: mostra só ele (e os de nome igual). Não achou: os mais parecidos da cidade, para a pessoa conferir.
+  const hoteis = [...mapa.values()].filter((x) => x.certo || !temCerto()).sort((a, b) => b.nota - a.nota).slice(0, 5).map(({ nota: _n, ...x }) => x);
   return { hoteis, entendido, motivo };
 }

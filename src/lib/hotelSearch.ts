@@ -468,20 +468,6 @@ export function nomeDoTexto(texto: string): string {
   return palavrasChave(n).length && n.length >= 4 && n.length <= 110 ? n : "";
 }
 
-export interface HotelPeloNome { nome: string; endereco: string | null; cidade: string | null; ta: string | null }
-/** Resposta do servidor (TripAdvisor/Google) → lista da tela. No TripAdvisor o lugar é "Cidade, Estado, País"; no Google, um endereço. */
-export function hoteisDoServidor(l: { nome: string; endereco: string | null; ta?: string | null }[]): HotelPeloNome[] {
-  return l.map((h) => ({ nome: h.nome, endereco: h.endereco, ta: h.ta ?? null, cidade: h.ta ? h.endereco?.split(",")[0].trim() || null : cidadeDoEndereco(h.endereco) }));
-}
-
-/** Cidade no fim de um endereço ("Av. X, 10 - Centro, Poços de Caldas - MG, 37701-000, Brasil" → "Poços de Caldas"). */
-export function cidadeDoEndereco(endereco: string | null): string | null {
-  const p = (endereco ?? "").split(",").map((x) => x.trim()).filter((x) => x && !/^(?:brasil|brazil)$/i.test(x) && !/^[\d.\s-]+$/.test(x) && !/^[A-Z]{2}$/.test(x));
-  if (!p.length) return null;
-  const c = p[p.length - 1].replace(/\s*-\s*[A-Z]{2}$/, "").replace(/\s+\d{5}-?\d{3}$/, "").trim();
-  return c && !/\d/.test(c) && !/^(?:r\.|rua|av\.?|avenida|al\.|alameda|estr\.?|estrada|rod\.?|rodovia|pra[çc]a)\s/i.test(c) ? c : null;
-}
-
 /** Por que um texto colado não serve como link de hotel (null = vazio ou link bom). */
 export function problemaLink(texto: string): string | null {
   if (!texto.trim() || interpretarLink(texto)) return null;

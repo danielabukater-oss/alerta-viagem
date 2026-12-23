@@ -2,7 +2,7 @@
 // no servidor) e do mapa gratuito, e a pessoa toca em Cadastrar no hotel certo.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Check, ClipboardPaste, ExternalLink, LocateFixed, Search } from "lucide-react";
+import { ClipboardPaste, ExternalLink, LocateFixed, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -10,8 +10,8 @@ import HotelMap from "@/components/HotelMap";
 import { supabase } from "@/integrations/supabase/client";
 import { semelhancaNome } from "@/lib/linksAuto";
 import {
-  ESTADOS_BR, PAISES, RAIOS, buscarComFiltros, buscarHoteisNoRaio, cidadeDoEndereco, coordenadasDoLugar, formatarDistancia, hoteisDoServidor, interpretarLink, linksBuscaExterna, localizarHotelDoLink,
-  nomeDoTexto, notaNoLugar, problemaLink, semAcento, semelhanca, type FiltrosHotel, type HotelDoLink, type HotelPeloNome, type OsmHotel, type ResultadoBusca,
+  ESTADOS_BR, PAISES, RAIOS, buscarComFiltros, buscarHoteisNoRaio, coordenadasDoLugar, formatarDistancia, interpretarLink, linksBuscaExterna, localizarHotelDoLink,
+  nomeDoTexto, notaNoLugar, problemaLink, semAcento, semelhanca, type FiltrosHotel, type HotelDoLink, type OsmHotel, type ResultadoBusca,
 } from "@/lib/hotelSearch";
 
 const ROTULO_TIPO_HOSPEDAGEM: Record<string, string> = {
@@ -47,10 +47,12 @@ export function CampoLink({ id, rotulo, valor, onChange, placeholder, modo = "ur
 }
 
 interface Achado { nome: string; endereco: string | null; cidade: string | null; pais: string | null; osm: OsmHotel | null; ta: string | null }
-/** Hotéis com esse nome, pelo servidor (TripAdvisor, com o código dos preços; Google se lá não houver). Lista vazia se falhar. */
-export const buscarHotelPeloNome = async (q: string): Promise<HotelPeloNome[]> => {
+interface HotelPeloNome { nome: string; endereco: string | null; cidade: string | null; ta: string | null; certo: boolean }
+interface RespostaNome { hoteis: HotelPeloNome[]; entendido: { nome: string; cidade: string | null } | null }
+/** Servidor: a IA corrige a escrita e separa a cidade; TripAdvisor/Google acham o hotel. Falha = lista vazia. */
+export const buscarHotelPeloNome = async (q: string): Promise<RespostaNome> => {
   const { data } = await supabase.functions.invoke("verify-hotel-site", { body: { buscar_hotel: q } });
-  return hoteisDoServidor(data?.hoteis ?? []);
+  return { hoteis: data?.hoteis ?? [], entendido: data?.entendido ?? null };
 };
 const espera = <T,>(p: Promise<T>, ms: number, padrao: T) => Promise.race([p.catch(() => padrao), new Promise<T>((r) => setTimeout(() => r(padrao), ms))]);
 
@@ -62,7 +64,7 @@ function CampoUnico({ texto, setTexto, hoteis, onSalvarLink }: { texto: string; 
   const chaveLink = link ? link.curto ?? link.booking_url ?? link.tripadvisor_key ?? link.nome : "";
   const faltaNome = !!link && !nomeDoLink;
   const [nome, setNome] = useState("");
-  const [busca, setBusca] = useState<{ termo: string; itens: Achado[]; cidade: string | null } | null>(null);
+  const [busca, setBusca] = useState<{ termo: string; itens: Achado[]; cidade: string | null; certo: boolean } | null>(null);
   const [buscando, setBuscando] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const pedido = useRef(0);
@@ -71,20 +73,20 @@ function CampoUnico({ texto, setTexto, hoteis, onSalvarLink }: { texto: string; 
     if (termo.trim().length < 3) return void toast.error("Escreva o nome do hotel.");
     const meu = ++pedido.current;
     setBuscando(true); setBusca(null);
-    // Servidor (TripAdvisor/Google) e mapa gratuito ao mesmo tempo; se o servidor já achou o hotel, não espera o mapa.
     const consulta = l?.cidade && !semAcento(termo).includes(semAcento(l.cidade)) ? `${termo} ${l.cidade}` : termo;
-    const mapa = espera(localizarHotelDoLink(termo, l?.cidade ?? null, l?.pais ?? null), 12000, { parecidos: [], daCidade: [], cidade: null });
-    const g = await espera(buscarHotelPeloNome(consulta), 26000, []);
-    let itens: Achado[] = g.map((h) => ({ ...h, pais: null, osm: null }));
-    const nota = (x: Achado) => notaNoLugar(termo, x.nome, x.cidade);
-    let cidade = l?.cidade ?? null;
-    if (!itens.some((x) => nota(x) >= 0.7)) {
-      const m = await mapa;
+    const g = await espera(buscarHotelPeloNome(consulta), 45000, { hoteis: [], entendido: null });
+    const nome = g.entendido?.nome ?? termo.trim();
+    let cidade = g.entendido?.cidade ?? l?.cidade ?? null, certo = g.hoteis.some((h) => h.certo);
+    let itens: Achado[] = g.hoteis.map((h) => ({ ...h, pais: null, osm: null }));
+    if (!certo) {
+      // Último recurso: o mapa gratuito, só na mesma cidade.
+      const m = await espera(localizarHotelDoLink(nome, cidade, l?.pais ?? null), 12000, { parecidos: [], daCidade: [], cidade: null });
       cidade = cidade ?? m.cidade;
-      itens = [...itens, ...m.parecidos.filter((h) => !itens.some((x) => semAcento(x.nome) === semAcento(h.name))).map((h) => ({ nome: h.name, endereco: h.address, cidade: h.city, pais: h.country, osm: h, ta: null }))];
+      const bons = m.parecidos.filter((h) => notaNoLugar(nome, h.name, h.city) >= 0.75).map((h) => ({ nome: h.name, endereco: h.address, cidade: h.city, pais: h.country, osm: h, ta: null }));
+      if (bons.length) { itens = bons; certo = true; }
     }
     if (meu !== pedido.current) return;
-    setBusca({ termo: termo.trim(), cidade, itens: itens.sort((a, b) => nota(b) - nota(a)).slice(0, 6) });
+    setBusca({ termo: nome, cidade, itens, certo });
     setBuscando(false);
   }, []);
 
@@ -113,25 +115,25 @@ function CampoUnico({ texto, setTexto, hoteis, onSalvarLink }: { texto: string; 
   return (
     <div className="space-y-3">
       <div onKeyDown={link ? undefined : enter(pelaCaixa)}>
-        <CampoLink id="h-link" modo="text" rotulo="Nome do hotel ou link da Booking" valor={texto} onChange={mudarTexto} placeholder="Ex.: Cassino Poços de Caldas" />
+        <CampoLink id="h-link" modo="text" rotulo="Nome do hotel e cidade (ou link)" valor={texto} onChange={mudarTexto} placeholder="Ex.: Cassino Poços de Caldas" />
       </div>
       {problema && <p className="rounded-[10px] bg-amber-100 p-2.5 text-sm text-amber-950" role="alert">{problema}</p>}
       {!link && !problema && <Button type="button" className="w-full" disabled={buscando || texto.trim().length < 3} onClick={pelaCaixa}><Search className="mr-2 h-4 w-4" aria-hidden />Buscar hotel</Button>}
 
       {faltaNome && (
         <div className="space-y-2 rounded-[10px] bg-suave p-3" onKeyDown={enter(peloNome)}>
-          <p className="flex items-center gap-1.5 text-sm font-bold text-green-800"><Check className="h-4 w-4" aria-hidden />Link guardado. Falta só o nome.</p>
-          <Label htmlFor="hl-nome">Qual é o hotel? (nome e cidade)</Label>
-          <Input id="hl-nome" placeholder="Ex.: Cassino Poços de Caldas" value={nome} onChange={(e) => setNome(e.target.value)} />
+          <p className="text-sm">Esse link curto da Booking <b>não mostra qual é o hotel</b>. Ele já ficou guardado; agora diga o hotel:</p>
+          <Label htmlFor="hl-nome">Nome do hotel e cidade</Label>
+          <Input id="hl-nome" autoFocus placeholder="Ex.: Cassino Poços de Caldas" value={nome} onChange={(e) => setNome(e.target.value)} />
           <Button type="button" className="w-full" disabled={buscando || nome.trim().length < 3} onClick={peloNome}><Search className="mr-2 h-4 w-4" aria-hidden />Buscar hotel</Button>
           {link?.curto && <a className="inline-flex min-h-9 items-center text-sm font-semibold text-primary underline" href={link.curto} target="_blank" rel="noreferrer">Não lembro o nome: ver na Booking</a>}
         </div>
       )}
 
       <div aria-live="polite" className="space-y-2">
-        {buscando && <p className="text-sm text-muted-foreground">Procurando o hotel…</p>}
+        {buscando && <p className="text-sm text-muted-foreground">Conferindo o nome e procurando o hotel…</p>}
         {jaTenho && busca && <Button type="button" className="h-auto min-h-11 w-full whitespace-normal py-2.5" disabled={salvando} onClick={() => void salvar({ nome: jaTenho.name, cidade: jaTenho.city }, jaTenho.id)}>Ligar este link a “{jaTenho.name}”, já cadastrado</Button>}
-        {busca && !!busca.itens.length && <p className="text-sm font-semibold">Toque em Cadastrar no hotel certo:</p>}
+        {busca && !!busca.itens.length && <p className="text-sm">{busca.certo ? <b>{busca.itens.length === 1 ? "É este?" : "Qual destes?"}</b> : <>Não achei <b>{busca.termo}</b>{busca.cidade ? ` em ${busca.cidade}` : ""}. É algum destes?</>}</p>}
         {busca && !!busca.itens.length && (
           <ul className="space-y-1.5">
             {busca.itens.map((x) => (
@@ -142,8 +144,8 @@ function CampoUnico({ texto, setTexto, hoteis, onSalvarLink }: { texto: string; 
             ))}
           </ul>
         )}
-        {busca && !busca.itens.length && <p className="text-sm text-muted-foreground">Não achei esse hotel na busca, mas dá para cadastrar com o nome que você escreveu.</p>}
-        {busca && <Button type="button" variant={busca.itens.length ? "outline" : "default"} className="h-auto min-h-11 w-full whitespace-normal py-2.5" disabled={salvando} onClick={() => void salvar({ nome: busca.termo, cidade: busca.cidade })}>{busca.itens.length ? "Nenhum destes: cadastrar" : "Cadastrar"} “{busca.termo}”</Button>}
+        {busca && !busca.itens.length && <p className="text-sm text-muted-foreground">Não achei <b>{busca.termo}</b>{busca.cidade ? ` em ${busca.cidade}` : ""}. Confira o nome e a cidade, ou cadastre assim mesmo.</p>}
+        {busca && <Button type="button" variant={busca.itens.length ? "outline" : "default"} className="h-auto min-h-11 w-full whitespace-normal py-2.5" disabled={salvando} onClick={() => void salvar({ nome: busca.termo, cidade: busca.cidade })}>{busca.itens.length ? "Nenhum destes: cadastrar" : "Cadastrar"} “{busca.termo}{busca.cidade ? `, ${busca.cidade}` : ""}”</Button>}
       </div>
     </div>
   );
