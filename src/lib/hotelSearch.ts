@@ -474,7 +474,7 @@ export function problemaLink(texto: string): string | null {
 export function interpretarLink(texto: string): HotelDoLink | null {
   const t = acharUrlHotel(texto);
   if (!t) return null;
-  const share = t.match(/^https?:\/\/(?:www\.|m\.)?booking\.com\/Share-[A-Za-z0-9]+/i);
+  const share = t.match(/^https?:\/\/(?:www\.|m\.)?booking\.com\/(?:Share-[\w-]+|(?:s|share|app_link|dl)\/[\w/-]+)/i);
   if (share) return { fonte: "Booking.com", nome: "", cidade: null, pais: null, booking_url: null, tripadvisor_key: null, curto: share[0] };
   const bk = t.match(/^https?:\/\/(?:www\.|m\.)?booking\.com\/hotel\/([a-z]{2})\/([^/?#.]+)(?:\.[a-z-]+)?\.html/i);
   if (bk) {

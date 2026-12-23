@@ -388,27 +388,36 @@ async function validar(admin: SupabaseClient, hotel: any, url: string, dominioOs
 
 // ---------- handler ----------
 
-/** Link do botão "Compartilhar" da Booking (booking.com/Share-…): segue só os redirecionamentos, dentro da Booking,
- *  até o endereço do hotel. Não lê a página. null = não deu (a pessoa cola o endereço completo). */
-async function abrirLinkCurto(link: string): Promise<string | null> {
-  let url = link.match(/^https?:\/\/(?:www\.|m\.)?booking\.com\/Share-[A-Za-z0-9]+/i)?.[0] ?? null;
-  for (let i = 0; url && i < 5; i++) {
+/** Link do botão "Compartilhar" da Booking (booking.com/Share-…, do app ou do site): segue só os redirecionamentos,
+ *  dentro da Booking, até o endereço do hotel. Não lê a página. url null = não deu; `motivo` diz em que ponto parou. */
+const LINK_CURTO = /^https?:\/\/(?:www\.|m\.)?booking\.com\/(?:Share-[\w-]+|(?:s|share|app_link|dl)\/[\w/-]+)/i;
+async function abrirLinkCurto(link: string): Promise<{ url: string | null; motivo?: string }> {
+  let url = link.match(LINK_CURTO)?.[0]?.replace(/^http:/i, "https:") ?? null;
+  if (!url) return { url: null, motivo: "formato" };
+  for (let i = 0; i < 6; i++) {
     const hotel = url.match(/^https:\/\/(?:[a-z]+\.)?booking\.com\/hotel\/([a-z]{2})\/([^/?#.]+)/i);
-    if (hotel) return `https://www.booking.com/hotel/${hotel[1].toLowerCase()}/${hotel[2]}.html`;
+    if (hotel) return { url: `https://www.booking.com/hotel/${hotel[1].toLowerCase()}/${hotel[2]}.html` };
+    let r: Response;
     try {
-      const r: Response = await fetch(url, { redirect: "manual", headers: { "User-Agent": UA }, signal: AbortSignal.timeout(8000) });
+      r = await fetch(url, { redirect: "manual", headers: { "User-Agent": UA, "Accept-Language": "pt-BR" }, signal: AbortSignal.timeout(8000) });
       await r.body?.cancel();
-      const destino = r.headers.get("location");
-      const prox: URL | null = destino ? new URL(destino, url) : null;
-      url = prox && prox.protocol === "https:" && /^(?:[a-z]+\.)?booking\.com$/i.test(prox.hostname) ? prox.href : null;
-    } catch { return null; }
+    } catch { return { url: null, motivo: "sem resposta" }; }
+    const destino = r.headers.get("location");
+    if (!destino) return { url: null, motivo: `resposta ${r.status}` };
+    const prox: URL = new URL(destino, url);
+    if (!/^(?:[a-z]+\.)?booking\.com$/i.test(prox.hostname)) return { url: null, motivo: "saiu da Booking" };
+    prox.protocol = "https:";
+    url = prox.href;
   }
-  return null;
+  return { url: null, motivo: "voltas demais" };
 }
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
+    const body = await req.json().catch(() => ({}));
+    // Sem login de propósito: só aceita link curto da Booking e só devolve o endereço público do hotel.
+    if (body.link_curto) return json(await abrirLinkCurto(String(body.link_curto).slice(0, 300)));
     const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
     const authHeader = req.headers.get("Authorization") || "";
     const userClient = createClient(SUPABASE_URL, CHAVE_PUBLICA, { global: { headers: { Authorization: authHeader } } });
@@ -416,8 +425,6 @@ Deno.serve(async (req) => {
     if (!u?.user) return json({ error: "Faça login." }, 401);
     const admin = createClient(SUPABASE_URL, CHAVE_SERVIDOR);
 
-    const body = await req.json().catch(() => ({}));
-    if (body.link_curto) return json({ url: await abrirLinkCurto(String(body.link_curto)) });
     const hotelId = String(body.hotel_id || "");
     if (!hotelId) return json({ error: "hotel_id obrigatório" }, 400);
     const { data: hotel } = await admin.from("hotels").select("*").eq("id", hotelId).eq("user_id", u.user.id).maybeSingle();
