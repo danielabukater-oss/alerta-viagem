@@ -1,0 +1,23 @@
+# Teste ao vivo da busca de hotel pelo nome, com as chaves de verdade. Só roda à mão e só mostra nomes públicos de hotéis.
+name: Testar busca de hotéis
+on:
+  workflow_dispatch:
+    inputs:
+      hoteis:
+        description: "Hotéis separados por ponto e vírgula (gasta 1 a 2 buscas da SerpApi cada)"
+        required: true
+permissions:
+  contents: read
+jobs:
+  testar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npx --yes tsx@4 scripts/testar-hoteis.ts
+        env:
+          HOTEIS: ${{ inputs.hoteis }}
+          SERPAPI_KEY: ${{ secrets.SERPAPI_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
