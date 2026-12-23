@@ -28,6 +28,15 @@ test("busca de hotel: corrige, fica só na cidade e só com o certo", async () =
   assert.equal(n, 1);
 });
 
+test("busca de hotel: nome comprido da Booking vai curto, e frase do Google sem endereço não é hotel", async () => {
+  const urls: string[] = [];
+  const base = falso('{"nome":"Cassino All Inclusive Resort Poços de Caldas By Nacional Inn","cidade":"Poços de Caldas","uf":"MG"}', [], [{ type: "accommodation", value: "cassino all inclusive resort poços de caldas" }]);
+  const r = await acharHotel("x cassino", { serp: "s", gemini: "g", vaga: async () => null, buscar: ((u: string) => { urls.push(u); return base(u); }) as unknown as typeof fetch });
+  assert.deepEqual(r.hoteis, []);
+  assert.equal(new URL(urls[1]).searchParams.get("q"), "Cassino Resort Poços de Caldas");
+  assert.ok(notaHotel("Copacabana Palace", "Copacabana Palace, A Belmond Hotel", null) > notaHotel("Copacabana Palace", "Windsor Palace Copacabana", null));
+});
+
 test("busca de hotel: sem IA e sem TripAdvisor ainda usa o Google; cota cheia não consulta", async () => {
   const buscar = falso(null, [], [{ type: "accommodation", value: "Pousada Lua", location: "Rua A, Ubatuba - SP" }, { type: "location", value: "Lua" }]);
   assert.deepEqual((await acharHotel("pousada lua", { serp: "s", gemini: "g", vaga: async () => null, buscar })).hoteis.map((h) => h.nome), ["Pousada Lua"]);

@@ -22,12 +22,14 @@ export function parecidas(a: string, b: string): boolean {
   return l[b.length] <= max;
 }
 
-/** 0 a 1: quanto o nome achado corresponde ao procurado (a cidade não conta como nome). */
+/** 0 a 1,1: quanto o nome achado corresponde ao procurado (a cidade não conta como nome). */
 export function notaHotel(procurado: string, achado: string, cidade: string | null): number {
   const a = palavras(procurado, cidade ?? ""), b = palavras(achado, cidade ?? "");
   if (!a.length || !b.length) return 0;
   const cobre = (x: string[], y: string[]) => x.filter((p) => y.some((q) => parecidas(p, q))).length / x.length;
-  return cobre(a, b) * 0.8 + cobre(b, a) * 0.2;
+  // Nome inteiro e na mesma ordem passa na frente de quem só tem as mesmas palavras ("Copacabana Palace" × "Palace Copacabana").
+  const emOrdem = ` ${b.join(" ")} `.includes(` ${a.join(" ")} `) ? 0.1 : 0;
+  return cobre(a, b) * 0.8 + cobre(b, a) * 0.2 + emOrdem;
 }
 
 export function pergunta(texto: string): string {
@@ -45,6 +47,9 @@ export function lerEntendido(t: string): Entendido | null {
     return nome ? { nome, cidade: s(x.cidade, 60), uf: s(x.uf, 2) } : null;
   } catch { return null; }
 }
+
+/** Tira a rede do fim: "Cassino Resort By Nacional Inn" → "Cassino Resort". */
+export const semRede = (n: string) => n.replace(/\s+by\s+.+$/i, "").trim() || n;
 
 /** A cidade é um pedaço inteiro do endereço ("São Sebastião, Estado de São Paulo"); "São Sebastião do Rio Verde" não vale. */
 export function naCidade(endereco: string | null, cidade: string): boolean {
@@ -70,8 +75,10 @@ export async function acharHotel(texto: string, d: Dependencias): Promise<Respos
       if (entendido) break;
     } catch { anotar(`${modelo} sem resposta`); }
   }
-  const nome = entendido?.nome ?? q, cidade = entendido?.cidade ?? null;
-  const consulta = cidade && !citaCidade(nome, cidade) ? `${nome} ${cidade}` : nome;
+  const nome = semRede(entendido?.nome ?? q), cidade = entendido?.cidade ?? null;
+  // O TripAdvisor não acha com o nome comprido da Booking ("… All Inclusive Resort … By Nacional Inn"): vai o nome curto + a cidade.
+  const curto = nome.replace(/\ball[ -]inclusive\b/gi, " ").replace(/\s+/g, " ").trim() || nome;
+  const consulta = cidade && !citaCidade(curto, cidade) ? `${curto} ${cidade}` : curto;
 
   // deno-lint-ignore no-explicit-any
   const serp = async (params: Record<string, string>): Promise<any> => {
@@ -103,7 +110,8 @@ export async function acharHotel(texto: string, d: Dependencias): Promise<Respos
   await tripadvisor(consulta);
   if (!temCerto()) {
     const j = await serp({ engine: "google_hotels_autocomplete", gl: "br", hl: "pt-br", q: consulta });
-    for (const s of j?.suggestions ?? []) if (s?.type === "accommodation") juntar(s.value, s.location, null);
+    // Sem endereço é só uma frase de pesquisa, não um hotel.
+    for (const s of j?.suggestions ?? []) if (s?.type === "accommodation" && s.location) juntar(s.value, s.location, null);
   }
   // Achou o hotel: mostra só ele (e os de nome igual). Não achou: os mais parecidos da cidade, para a pessoa conferir.
   const hoteis = [...mapa.values()].filter((x) => x.certo || !temCerto()).sort((a, b) => b.nota - a.nota).slice(0, 5).map(({ nota: _n, ...x }) => x);
