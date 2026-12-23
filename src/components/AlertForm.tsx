@@ -2,9 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Calendar, MapPin, DollarSign, Mail, Clock, Plane, Lock, MessageCircle, AlertTriangle, Search, Loader2 } from "lucide-react";
+import { Search, Loader2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
 import { useProfile } from "@/hooks/useProfile";
@@ -12,15 +11,16 @@ import { supabase } from "@/integrations/supabase/client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import PlaceInput from "@/components/PlaceInput";
 import { REGIONS } from "@/lib/regions";
-import { dataValida, hojeSP, lerReais, limparReais } from "@/lib/datas";
+import { dataValida, hojeSP, lerReais } from "@/lib/datas";
 import { OfferRow, AirlineTable, EngineLinks, EngineSelect, NOTES, NearBadge, airlineText, offerLinkInput, resultLinkInput, type AirlinePrice, type FlightOffer } from "@/components/OfferCard";
 import { brl, getPreferredLink } from "@/lib/flightLinks";
 import { usePreferredEngine } from "@/hooks/usePreferredEngine";
 import { ToastAction } from "@/components/ui/toast";
-import { FolderPlus, ChevronDown } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import AirlineMultiSelect from "@/components/AirlineMultiSelect";
 import CampoNumero from "@/components/CampoNumero";
+import { Segmentado } from "@/components/PriceVisuals";
 import SalvarAlerta, { NOVA_VIAGEM, SEM_VIAGEM } from "@/components/SalvarAlerta";
 
 type Preview = { offers?: FlightOffer[]; top3?: FlightOffer[]; by_airline?: AirlinePrice[]; month_stats?: Array<{month: string; avg: number; min: number; samples: number}>; period_avg?: number | null; period_min?: number | null; samples?: number; best_price?: number | null; best_airline?: string | null; best_link?: string | null; best_flight_number?: string | null; best_google_flights_url?: string | null; best_skyscanner_url?: string | null; best_momondo_url?: string | null; serpapi_active?: boolean; error?: string };
@@ -243,25 +243,18 @@ const AlertForm = ({ onRequireLogin, onOpenProfile, editar, onFechar }: { onRequ
   };
 
   return (
-    <Card className="shadow-soft border-border/50 backdrop-blur-sm min-w-0 max-w-full">
-      <CardHeader className="p-4 sm:p-6">
-        <CardTitle className="text-xl sm:text-2xl flex items-center gap-2">
-          <Plane className="w-6 h-6 text-primary" aria-hidden />
-          {editar ? "Editar alerta" : "Criar Alerta de Preço"}
-        </CardTitle>
-        <CardDescription>Defina sua rota e preço desejado. Avisaremos quando encontrarmos ofertas!</CardDescription>
-      </CardHeader>
-      <CardContent className="min-w-0 p-4 pt-0 sm:p-6 sm:pt-0">
-        <form onSubmit={handleSubmit} className="space-y-6" noValidate>
+    <div className={editar ? "min-w-0 p-4 sm:p-6" : "min-w-0"}>
+        {editar && <h2 className="mb-4 text-lg font-bold">Editar alerta</h2>}
+        <form onSubmit={handleSubmit} className="space-y-4" noValidate>
           <div className="grid sm:grid-cols-2 gap-4">
             <div className="space-y-2 min-w-0">
-              <Label htmlFor="origin" className="flex items-center gap-2"><MapPin className="w-4 h-4 text-primary" aria-hidden />Origem (cidade ou aeroporto)</Label>
+              <Label htmlFor="origin">De (cidade ou aeroporto)</Label>
               <PlaceInput id="origin" placeholder="Ex: São Paulo ou GRU" text={f.originText}
                 onText={(t) => set("originText", t)}
                 onPick={(p, label) => setF((prev) => ({ ...prev, origin: p?.code ?? "", originText: label }))} />
             </div>
             <div className="space-y-2 min-w-0">
-              <Label htmlFor="destination" className="flex items-center gap-2"><MapPin className="w-4 h-4 text-secondary" aria-hidden />Destino (cidade, aeroporto ou região)</Label>
+              <Label htmlFor="destination">Para (cidade, aeroporto ou região)</Label>
               <PlaceInput id="destination" withRegions placeholder="Ex: Lisboa, Orlando ou Europa" text={f.destInput}
                 onText={(t) => set("destInput", t)}
                 onPick={(p, label) => setF((prev) => ({ ...prev, destInput: label,
@@ -270,7 +263,7 @@ const AlertForm = ({ onRequireLogin, onOpenProfile, editar, onFechar }: { onRequ
                 {Object.entries(REGIONS).map(([code, r]) => (
                   <button key={code} type="button" aria-pressed={f.destRegion === code}
                     onClick={() => setF((prev) => ({ ...prev, destInput: r.label, destRegion: code, destCode: "" }))}
-                    className={`rounded-full border px-2.5 py-0.5 text-xs ${f.destRegion === code ? "border-transparent bg-secondary text-secondary-foreground" : "bg-background"}`}>
+                    className={`min-h-8 rounded-full border px-3 text-[13px] ${f.destRegion === code ? "border-primary bg-suave font-semibold text-primary" : "border-input bg-card text-slate-700"}`}>
                     {r.label}
                   </button>
                 ))}
@@ -280,34 +273,28 @@ const AlertForm = ({ onRequireLogin, onOpenProfile, editar, onFechar }: { onRequ
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="searchMode">Tipo de busca</Label>
-            <Select value={f.searchMode} onValueChange={(v) => set("searchMode", v)}>
-              <SelectTrigger id="searchMode"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="exact">Datas exatas</SelectItem>
-                <SelectItem value="flexible">Período flexível</SelectItem>
-              </SelectContent>
-            </Select>
+            <Label>Datas</Label>
+            <Segmentado rotulo="Tipo de busca" valor={f.searchMode} onChange={(v) => set("searchMode", v)} opcoes={[{ id: "exact", nome: "Datas exatas" }, { id: "flexible", nome: "Flexível ou mês inteiro" }]} />
           </div>
 
           {f.searchMode === "exact" ? (
-            <div className="grid sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-2 gap-2">
               <div className="space-y-2">
-                <Label htmlFor="departureDate" className="flex items-center gap-2"><Calendar className="w-4 h-4 text-primary" aria-hidden />Data de Ida</Label>
+                <Label htmlFor="departureDate">Ida</Label>
                 <Input id="departureDate" type="date" min={todayStr()} value={f.departureDate} onChange={(e) => set("departureDate", e.target.value)} />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="returnDate" className="flex items-center gap-2"><Calendar className="w-4 h-4 text-secondary" aria-hidden />Data de Volta (opcional)</Label>
+                <Label htmlFor="returnDate">Volta (opcional)</Label>
                 <Input id="returnDate" type="date" min={f.departureDate || todayStr()} value={f.returnDate} onChange={(e) => set("returnDate", e.target.value)} />
               </div>
             </div>
           ) : (
-            <div className="space-y-4 rounded-lg border border-border/50 p-3 sm:p-4">
+            <div className="space-y-3">
               <div className="space-y-2">
                 <Label htmlFor="month">Atalho: mês inteiro</Label>
                 <Input id="month" type="month" min={todayStr().slice(0, 7)} value={f.month} onChange={(e) => pickMonth(e.target.value)} />
               </div>
-              <div className="grid sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-2 gap-2">
                 <div className="space-y-2">
                   <Label htmlFor="departFrom">Ida entre</Label>
                   <Input id="departFrom" type="date" min={todayStr()} value={f.departFrom} onChange={(e) => setF((p) => ({ ...p, departFrom: e.target.value, month: "" }))} />
@@ -317,7 +304,7 @@ const AlertForm = ({ onRequireLogin, onOpenProfile, editar, onFechar }: { onRequ
                   <Input id="departTo" type="date" min={f.departFrom || todayStr()} value={f.departTo} onChange={(e) => setF((p) => ({ ...p, departTo: e.target.value, month: "" }))} />
                 </div>
               </div>
-              <div className="grid sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-2 gap-2">
                 <div className="space-y-2">
                   <Label htmlFor="tripDays">Duração da viagem (dias)</Label>
                   <Input id="tripDays" type="number" min={1} max={60} placeholder="Vazio = só ida" value={f.tripDays} onChange={(e) => set("tripDays", e.target.value)} />
@@ -336,40 +323,12 @@ const AlertForm = ({ onRequireLogin, onOpenProfile, editar, onFechar }: { onRequ
           )}
 
           <div className="space-y-3">
-            <Button type="button" className="w-full sm:w-auto" disabled={!canPreview || previewLoading} onClick={() => void searchPrices()}>
-              {previewLoading ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Search className="w-4 h-4 mr-2" />}Buscar preços agora
-            </Button>
-            {previewError && <p role="alert" className="text-sm text-destructive">{previewError}</p>}
             <div className="space-y-2">
               <Label htmlFor="airlines">Companhias preferidas</Label>
               <AirlineMultiSelect id="airlines" options={AIRLINES} value={airlines} onChange={setAirlines} />
             </div>
           </div>
 
-          {(previewLoading || preview) && <section className="space-y-4 border-t pt-5 min-w-0 max-w-full" aria-label="Resultado da busca" aria-live="polite">
-            <h3 className="text-lg font-bold">Resultado da busca</h3>
-            {previewLoading ? <p className="text-muted-foreground flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />Consultando preços…</p> : preview && (() => {
-              const options = (preview.top3?.length ? preview.top3 : preview.offers || []).filter((o) => !airlines.length || !!o.airline && airlines.includes(o.airline)).slice(0, 3);
-              const rows = (preview.by_airline || []).filter((r) => !airlines.length || !!r.code && airlines.includes(r.code));
-              const wantsReturn = f.searchMode === "flexible" ? !!Number(f.tripDays) : !!f.returnDate;
-              const cheapest = [...options].filter((o) => !o.one_way_fallback && (!wantsReturn || !!o.return_at && o.source !== "month_stats")).sort((a, b) => a.price - b.price)[0] ?? null;
-              const bestOffer = airlines.length ? cheapest : (preview.offers || []).find((o) => o.price === preview.best_price) ?? cheapest;
-              const bestPrice = airlines.length ? cheapest?.price : preview.best_price;
-              const flexivel = f.searchMode === "flexible";
-              const voltaFlex = flexivel && f.departFrom && Number(f.tripDays) ? new Date(Date.parse(`${f.departFrom}T12:00:00Z`) + Number(f.tripDays) * 864e5).toISOString().slice(0, 10) : null;
-              const fallback: FlightOffer = { destination: f.destCode || (preview.offers?.[0]?.destination ?? f.destRegion), depart_at: flexivel ? f.departFrom : f.departureDate, return_at: flexivel ? voltaFlex : f.returnDate || null, price: 0 };
-              const linkInput = offerLinkInput(bestOffer ?? fallback, f.origin);
-              return <div className="space-y-4">
-                <EngineSelect id="engine-preview" />
-                {bestPrice != null && <div className="space-y-2 rounded-lg border border-accent/30 bg-accent/5 p-3"><p className="text-xl font-bold text-accent">Melhor preço: {brl(bestPrice)}</p><p className="text-sm font-medium">{bestOffer ? airlineText(bestOffer.airline_name, bestOffer.airline, bestOffer.flight_number_label) : `Companhia: ${preview.best_airline || "Não informada"}`}</p>{bestOffer?.near_date && <NearBadge />}<EngineLinks input={linkInput} size="default" mainLabel="Ver melhor preço" /></div>}
-                {preview.period_avg != null && <div className="space-y-2 text-sm"><p>Preço médio no período: <strong>{brl(preview.period_avg)}</strong> · Menor: {brl(preview.period_min ?? preview.period_avg)} ({preview.samples ?? 0} preços)</p><div className="flex flex-wrap gap-2"><Button type="button" size="sm" variant="outline" onClick={() => set("targetPrice", String(Math.round(preview.period_avg ?? 0)))}>Usar média ({brl(preview.period_avg)})</Button><Button type="button" size="sm" variant="outline" onClick={() => set("targetPrice", String(Math.round((preview.period_avg ?? 0) * .9)))}>Usar 10% abaixo da média</Button></div></div>}
-                {(preview.month_stats?.length ?? 0) > 1 && <div className="text-xs text-muted-foreground">{preview.month_stats?.map((m) => <p key={m.month}>{m.month}: média {brl(m.avg)} · menor {brl(m.min)} ({m.samples} preços)</p>)}</div>}
-                {options.length ? <><h4 className="font-semibold">3 melhores opções</h4><ul className="space-y-2">{options.map((o, i) => <OfferRow key={`${o.airline}-${o.depart_at}-${i}`} offer={o} origin={f.origin} />)}</ul></> : <div className="space-y-2 text-sm"><p>Nenhuma passagem com esses filtros agora — use a média como referência.</p>{preview.month_stats?.map((m) => <p key={m.month}>Média em {m.month}: {brl(m.avg)} (mín {brl(m.min)})</p>)}<EngineLinks input={linkInput} /></div>}
-                <Collapsible className="min-w-0"><CollapsibleTrigger className="group flex items-center gap-1 text-sm font-medium text-primary rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Ver mais opções<ChevronDown className="h-4 w-4 transition-transform group-data-[state=open]:rotate-180" aria-hidden /></CollapsibleTrigger>
-                  <CollapsibleContent className="space-y-3 pt-3"><AirlineTable rows={rows} origin={f.origin} />{NOTES}</CollapsibleContent></Collapsible>
-              </div>;
-            })()}
-          </section>}
 
           <Collapsible className="border-t pt-4">
             <CollapsibleTrigger className="group flex w-full items-start justify-between gap-2 text-left rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
@@ -419,13 +378,39 @@ const AlertForm = ({ onRequireLogin, onOpenProfile, editar, onFechar }: { onRequ
             monitorAte={{ valor: f.monitorUntil, setValor: (v) => set("monitorUntil", v), min: todayStr(), dica: "Depois dessa data o alerta é pausado sozinho. Vazio = até a data da viagem." }}
             extras={<div className="space-y-1"><label htmlFor="email" className="text-xs font-medium">E-mail para os avisos</label><Input id="email" type="email" value={user?.email ?? ""} readOnly aria-readonly="true" className="bg-muted" /><p className="text-[11px] text-muted-foreground">Os avisos vão para o e-mail da sua conta.</p></div>}
             onConfigurarWhatsApp={onOpenProfile}
-            botao={{ texto: editar ? "Salvar alterações" : user ? "Criar alerta de preço" : "Entre para criar seu alerta", salvando: saving, submit: true }}
+            antesDoBotao={<Button type="button" variant="outline" className="h-12 rounded-xl border-primary px-2 text-[15px] font-bold text-primary hover:text-primary" disabled={!canPreview || previewLoading} onClick={() => void searchPrices()}>
+              {previewLoading ? <Loader2 className="mr-1 h-4 w-4 animate-spin" aria-hidden /> : <Search className="mr-1 h-4 w-4" aria-hidden />}Ver preços agora</Button>}
+            botao={{ texto: editar ? "Salvar alterações" : user ? "Salvar alerta" : "Entrar e salvar", salvando: saving, submit: true }}
           />
+          {previewError && <p role="alert" className="text-sm text-destructive">{previewError}</p>}
+          {(previewLoading || preview) && <section className="space-y-4 border-t pt-5 min-w-0 max-w-full" aria-label="Resultado da busca" aria-live="polite">
+            <h3 className="text-lg font-bold">Resultado da busca</h3>
+            {previewLoading ? <p className="text-muted-foreground flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />Consultando preços…</p> : preview && (() => {
+              const options = (preview.top3?.length ? preview.top3 : preview.offers || []).filter((o) => !airlines.length || !!o.airline && airlines.includes(o.airline)).slice(0, 3);
+              const rows = (preview.by_airline || []).filter((r) => !airlines.length || !!r.code && airlines.includes(r.code));
+              const wantsReturn = f.searchMode === "flexible" ? !!Number(f.tripDays) : !!f.returnDate;
+              const cheapest = [...options].filter((o) => !o.one_way_fallback && (!wantsReturn || !!o.return_at && o.source !== "month_stats")).sort((a, b) => a.price - b.price)[0] ?? null;
+              const bestOffer = airlines.length ? cheapest : (preview.offers || []).find((o) => o.price === preview.best_price) ?? cheapest;
+              const bestPrice = airlines.length ? cheapest?.price : preview.best_price;
+              const flexivel = f.searchMode === "flexible";
+              const voltaFlex = flexivel && f.departFrom && Number(f.tripDays) ? new Date(Date.parse(`${f.departFrom}T12:00:00Z`) + Number(f.tripDays) * 864e5).toISOString().slice(0, 10) : null;
+              const fallback: FlightOffer = { destination: f.destCode || (preview.offers?.[0]?.destination ?? f.destRegion), depart_at: flexivel ? f.departFrom : f.departureDate, return_at: flexivel ? voltaFlex : f.returnDate || null, price: 0 };
+              const linkInput = offerLinkInput(bestOffer ?? fallback, f.origin);
+              return <div className="space-y-4">
+                <EngineSelect id="engine-preview" />
+                {bestPrice != null && <div className="space-y-2 rounded-lg border border-accent/30 bg-accent/5 p-3"><p className="text-xl font-bold text-accent">Melhor preço: {brl(bestPrice)}</p><p className="text-sm font-medium">{bestOffer ? airlineText(bestOffer.airline_name, bestOffer.airline, bestOffer.flight_number_label) : `Companhia: ${preview.best_airline || "Não informada"}`}</p>{bestOffer?.near_date && <NearBadge />}<EngineLinks input={linkInput} size="default" mainLabel="Ver melhor preço" /></div>}
+                {preview.period_avg != null && <div className="space-y-2 text-sm"><p>Preço médio no período: <strong>{brl(preview.period_avg)}</strong> · Menor: {brl(preview.period_min ?? preview.period_avg)} ({preview.samples ?? 0} preços)</p><div className="flex flex-wrap gap-2"><Button type="button" size="sm" variant="outline" onClick={() => set("targetPrice", String(Math.round(preview.period_avg ?? 0)))}>Usar média ({brl(preview.period_avg)})</Button><Button type="button" size="sm" variant="outline" onClick={() => set("targetPrice", String(Math.round((preview.period_avg ?? 0) * .9)))}>Usar 10% abaixo da média</Button></div></div>}
+                {(preview.month_stats?.length ?? 0) > 1 && <div className="text-xs text-muted-foreground">{preview.month_stats?.map((m) => <p key={m.month}>{m.month}: média {brl(m.avg)} · menor {brl(m.min)} ({m.samples} preços)</p>)}</div>}
+                {options.length ? <><h4 className="font-semibold">3 melhores opções</h4><ul className="space-y-2">{options.map((o, i) => <OfferRow key={`${o.airline}-${o.depart_at}-${i}`} offer={o} origin={f.origin} />)}</ul></> : <div className="space-y-2 text-sm"><p>Nenhuma passagem com esses filtros agora — use a média como referência.</p>{preview.month_stats?.map((m) => <p key={m.month}>Média em {m.month}: {brl(m.avg)} (mín {brl(m.min)})</p>)}<EngineLinks input={linkInput} /></div>}
+                <Collapsible className="min-w-0"><CollapsibleTrigger className="group flex items-center gap-1 text-sm font-medium text-primary rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Ver mais opções<ChevronDown className="h-4 w-4 transition-transform group-data-[state=open]:rotate-180" aria-hidden /></CollapsibleTrigger>
+                  <CollapsibleContent className="space-y-3 pt-3"><AirlineTable rows={rows} origin={f.origin} />{NOTES}</CollapsibleContent></Collapsible>
+              </div>;
+            })()}
+          </section>}
           {savedTrip && <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border/50 p-3 text-sm" role="status"><span className="flex-1">Alerta salvo na viagem <strong>{savedTrip}</strong>.</span><Button type="button" size="sm" variant="outline" onClick={() => { setTripSel(savedTrip); setSavedTrip(null); document.getElementById("origin")?.focus(); }}>Criar outro alerta nesta viagem</Button></div>}
 
         </form>
-      </CardContent>
-    </Card>
+    </div>
   );
 };
 

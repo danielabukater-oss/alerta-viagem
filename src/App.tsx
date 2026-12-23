@@ -13,6 +13,7 @@ import ResetPassword from "./pages/ResetPassword";
 import { AuthProvider } from "@/hooks/useAuth";
 import { AvisoAtualizacao, ErroTela } from "@/components/AppRemoto";
 import BarraApp from "@/components/BarraApp";
+import TemaSecao from "@/components/TemaSecao";
 
 const queryClient = new QueryClient();
 
@@ -24,6 +25,7 @@ const App = () => (
         <Sonner />
         <AvisoAtualizacao />
         <BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, "") || "/"}>
+          <TemaSecao />
           <ErroTela>
           <Routes>
             <Route path="/" element={<Index />} />

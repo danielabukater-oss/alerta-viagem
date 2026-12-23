@@ -33,12 +33,16 @@ export function deveRegistrar(host: string, emIframe: boolean, producao: boolean
   return true;
 }
 
-/**
- * Modo app (só no app instalado, tela cheia): marca <html class="modo-app"> para o CSS e a barra de baixo.
- * No navegador (site) nada muda.
- */
+/** A barra de baixo aparece no celular (site ou app) e sempre no app instalado; no computador ficam os botões do topo. */
+export function temBarra(): boolean {
+  if (typeof window === "undefined") return false;
+  return estaInstalado() || !!window.matchMedia?.("(max-width: 767px)").matches;
+}
+
+/** Marca <html> para o CSS: "modo-app" (instalado, tela cheia) e "tem-barra" (barra de baixo visível). */
 function marcarModoApp() {
   document.documentElement.classList.toggle("modo-app", estaInstalado());
+  document.documentElement.classList.toggle("tem-barra", temBarra());
 }
 
 /** Depois de "Atualizar versão" a página abre com ?atualizado=...: tira da barra de endereço. */
@@ -52,7 +56,9 @@ function limparMarcaAtualizacao() {
 export function iniciarApp() {
   if (typeof window === "undefined") return;
   marcarModoApp();
-  try { window.matchMedia?.("(display-mode: standalone)").addEventListener?.("change", marcarModoApp); } catch { /* navegador antigo */ }
+  for (const q of ["(display-mode: standalone)", "(max-width: 767px)"]) {
+    try { window.matchMedia?.(q).addEventListener?.("change", marcarModoApp); } catch { /* navegador antigo */ }
+  }
   try { limparMarcaAtualizacao(); } catch { /* segue */ }
   window.addEventListener("beforeinstallprompt", (e) => {
     e.preventDefault(); // guarda para o botão "Instalar app"
@@ -92,14 +98,25 @@ export function useInstalarApp() {
   };
 }
 
-/** O app está aberto em tela cheia (instalado)? Reage se mudar. */
-export function useModoApp(): boolean {
-  const [modo, setModo] = useState(estaInstalado);
+/** A barra de baixo está visível? Reage a girar o aparelho, mudar o tamanho da janela ou abrir como app. */
+export function useTemBarra(): boolean {
+  const [tem, setTem] = useState(temBarra);
   useEffect(() => {
-    const mq = window.matchMedia?.("(display-mode: standalone)");
-    const f = () => setModo(estaInstalado());
-    mq?.addEventListener?.("change", f);
-    return () => mq?.removeEventListener?.("change", f);
+    const mqs = ["(display-mode: standalone)", "(max-width: 767px)"].map((q) => window.matchMedia?.(q));
+    const f = () => setTem(temBarra());
+    mqs.forEach((mq) => mq?.addEventListener?.("change", f));
+    return () => mqs.forEach((mq) => mq?.removeEventListener?.("change", f));
   }, []);
-  return modo;
+  return tem;
+}
+
+// ---------------- Convite "Baixe o app" (primeira visita) ----------------
+
+const CHAVE_CONVITE = "convite-app-dispensado";
+/** Aparece na primeira visita e continua até a pessoa instalar ou tocar em "Agora não". */
+export function conviteDispensado(): boolean {
+  try { return localStorage.getItem(CHAVE_CONVITE) === "1"; } catch { return false; }
+}
+export function dispensarConvite() {
+  try { localStorage.setItem(CHAVE_CONVITE, "1"); } catch { /* sem armazenamento: volta na próxima visita */ }
 }

@@ -11,7 +11,7 @@ import { useProfile } from "@/hooks/useProfile";
 
 export const SEM_VIAGEM = "__nenhuma";
 export const NOVA_VIAGEM = "__nova";
-const sel = "h-10 w-full rounded-md border bg-background px-2 text-sm";
+const sel = "h-11 w-full rounded-[10px] border border-input bg-card px-2.5 text-sm";
 
 export interface PropsSalvarAlerta {
   titulo?: string;
@@ -32,6 +32,8 @@ export interface PropsSalvarAlerta {
   rodape?: string;
   botao: { texto: string; salvando?: boolean; disabled?: boolean; onClick?: () => void; submit?: boolean };
   onConfigurarWhatsApp?: () => void;
+  /** Botão ao lado do Salvar (ex.: "Ver preços agora"). */
+  antesDoBotao?: ReactNode;
 }
 
 export default function SalvarAlerta(p: PropsSalvarAlerta) {
@@ -39,12 +41,10 @@ export default function SalvarAlerta(p: PropsSalvarAlerta) {
   const canalEfetivo = p.canal.valor || perfil?.notify_channel || "email";
   const faltaWa = canalEfetivo !== "email" && !!perfil && !(perfil.whatsapp_phone && perfil.callmebot_apikey);
   return (
-    <section className="space-y-3 rounded-xl border-2 border-primary/20 bg-primary/5 p-3" aria-label={p.titulo ?? "Salvar alerta"}>
-      <h3 className="flex items-center gap-2 text-sm font-semibold"><BellRing className="h-4 w-4 text-primary" aria-hidden />{p.titulo ?? "Salvar alerta"}</h3>
-
+    <section className="space-y-3" aria-label={p.titulo ?? "Salvar alerta"}>
       {/* 1) Preço-alvo */}
       <div className="space-y-1">
-        <label htmlFor="sa-alvo" className="text-xs font-medium">Preço-alvo ({p.alvo.simbolo ?? "R$"}){p.alvo.obrigatorio ? "" : " · opcional"}</label>
+        <label htmlFor="sa-alvo" className="text-xs font-semibold text-muted-foreground">Avisar abaixo de ({p.alvo.simbolo ?? "R$"}){p.alvo.obrigatorio ? "" : " · opcional"}</label>
         <div className="grid grid-cols-2 gap-2">
           <Input id="sa-alvo" inputMode="decimal" placeholder="Ex.: 1.500" value={p.alvo.valor} onChange={(e) => p.alvo.setValor(limparReais(e.target.value))} />
           <select aria-label="Valor do alvo" className={sel} value={p.alvo.tipo} onChange={(e) => p.alvo.setTipo(e.target.value)}>
@@ -55,8 +55,21 @@ export default function SalvarAlerta(p: PropsSalvarAlerta) {
         {p.alvo.dica && <p className="text-[11px] text-muted-foreground">{p.alvo.dica}</p>}
       </div>
 
-      {/* 2) Avisar por */}
-      <CanalAviso id="sa-canal" valor={p.canal.valor} onChange={p.canal.setValor} semPadrao={p.canal.semPadrao} />
+      {/* 2) Avisar por · 3) Viagem */}
+      <div className={p.viagem ? "grid grid-cols-2 gap-2" : ""}>
+        <CanalAviso id="sa-canal" valor={p.canal.valor} onChange={p.canal.setValor} semPadrao={p.canal.semPadrao} />
+        {p.viagem && (
+          <div className="space-y-1">
+            <label htmlFor="sa-viagem" className="text-xs font-semibold text-muted-foreground">Viagem · opcional</label>
+            <select id="sa-viagem" className={sel} value={p.viagem.sel} onChange={(e) => p.viagem!.setSel(e.target.value)}>
+              <option value={SEM_VIAGEM}>Sem viagem</option>
+              {p.viagem.opcoes.map((v) => <option key={v} value={v}>{v}</option>)}
+              <option value={NOVA_VIAGEM}>+ Nova viagem</option>
+            </select>
+          </div>
+        )}
+      </div>
+      {p.viagem?.sel === NOVA_VIAGEM && <Input aria-label="Nome da nova viagem" maxLength={60} value={p.viagem.nova} onChange={(e) => p.viagem!.setNova(e.target.value)} placeholder="Nome da viagem (ex.: Férias julho)" />}
       {faltaWa && (
         <div className="flex flex-wrap items-center gap-2 rounded-md border border-destructive/40 bg-destructive/5 p-2 text-xs" role="alert">
           <AlertTriangle className="h-4 w-4 shrink-0 text-destructive" aria-hidden />
@@ -65,24 +78,11 @@ export default function SalvarAlerta(p: PropsSalvarAlerta) {
         </div>
       )}
 
-      {/* 3) Viagem */}
-      {p.viagem && (
-        <div className="space-y-1">
-          <label htmlFor="sa-viagem" className="text-xs font-medium">Viagem · opcional</label>
-          <select id="sa-viagem" className={sel} value={p.viagem.sel} onChange={(e) => p.viagem!.setSel(e.target.value)}>
-            <option value={SEM_VIAGEM}>Sem viagem</option>
-            {p.viagem.opcoes.map((v) => <option key={v} value={v}>{v}</option>)}
-            <option value={NOVA_VIAGEM}>+ Nova viagem</option>
-          </select>
-          {p.viagem.sel === NOVA_VIAGEM && <Input aria-label="Nome da nova viagem" maxLength={60} value={p.viagem.nova} onChange={(e) => p.viagem!.setNova(e.target.value)} placeholder="Nome da viagem (ex.: Férias julho)" />}
-        </div>
-      )}
-
       {/* 4) Frequência e Monitorar até */}
       <div className="grid grid-cols-2 gap-2">
         {p.frequencia && (
           <div className="space-y-1">
-            <label htmlFor="sa-freq" className="text-xs font-medium">Verificar</label>
+            <label htmlFor="sa-freq" className="text-xs font-semibold text-muted-foreground">Verificar</label>
             <select id="sa-freq" className={sel} value={p.frequencia.valor} onChange={(e) => p.frequencia!.setValor(e.target.value)}>
               <option value="6h">A cada 6 horas</option>
               <option value="12h">A cada 12 horas</option>
@@ -91,7 +91,7 @@ export default function SalvarAlerta(p: PropsSalvarAlerta) {
           </div>
         )}
         <div className={`space-y-1 ${p.frequencia ? "" : "col-span-2"}`}>
-          <label htmlFor="sa-ate" className="text-xs font-medium">Monitorar até · opcional</label>
+          <label htmlFor="sa-ate" className="text-xs font-semibold text-muted-foreground">Monitorar até · opcional</label>
           <Input id="sa-ate" type="date" min={p.monitorAte.min} value={p.monitorAte.valor} onChange={(e) => p.monitorAte.setValor(e.target.value)} />
         </div>
       </div>
@@ -99,9 +99,12 @@ export default function SalvarAlerta(p: PropsSalvarAlerta) {
 
       {p.extras}
       {p.rodape && <p className="text-[11px] text-muted-foreground">{p.rodape}</p>}
-      <Button type={p.botao.submit ? "submit" : "button"} className="w-full" disabled={p.botao.disabled || p.botao.salvando} onClick={p.botao.onClick}>
-        {p.botao.salvando ? "Salvando…" : p.botao.texto}
-      </Button>
+      <div className={p.antesDoBotao ? "grid grid-cols-2 gap-2 pt-1" : "pt-1"}>
+        {p.antesDoBotao}
+        <Button type={p.botao.submit ? "submit" : "button"} className="h-12 w-full whitespace-normal rounded-xl px-2 text-[15px] font-bold leading-tight" disabled={p.botao.disabled || p.botao.salvando} onClick={p.botao.onClick}>
+          <BellRing className="mr-1.5 h-4 w-4 shrink-0" aria-hidden />{p.botao.salvando ? "Salvando…" : p.botao.texto}
+        </Button>
+      </div>
     </section>
   );
 }

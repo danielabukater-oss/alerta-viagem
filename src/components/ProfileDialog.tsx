@@ -27,7 +27,7 @@ export const WhatsAppHelp = ({ defaultOpen = false }: { defaultOpen?: boolean })
 );
 
 const ProfileDialog = ({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) => {
-  const { user } = useAuth();
+  const { user, signOut } = useAuth();
   const { data: profile } = useProfile();
   const { toast } = useToast();
   const qc = useQueryClient();
@@ -86,7 +86,7 @@ const ProfileDialog = ({ open, onOpenChange }: { open: boolean; onOpenChange: (o
       {/* Sem foco automático: abrir o perfil não pode abrir o teclado nem cair num campo. */}
       <DialogContent className="sm:max-w-md max-h-[90vh] overflow-y-auto" onOpenAutoFocus={(e) => e.preventDefault()}>
         <DialogHeader>
-          <DialogTitle>Meu perfil</DialogTitle>
+          <DialogTitle>Conta</DialogTitle>
           <DialogDescription>{user?.email}</DialogDescription>
         </DialogHeader>
         {!editando ? (
@@ -107,6 +107,7 @@ const ProfileDialog = ({ open, onOpenChange }: { open: boolean; onOpenChange: (o
                 <BotaoAtualizarVersao />
               </div>
             </div>
+            <Button type="button" variant="ghost" className="w-full text-destructive hover:text-destructive" onClick={() => { onOpenChange(false); void signOut(); }}>Sair da conta</Button>
           </div>
         ) : (
         <form onSubmit={save} className="space-y-4">

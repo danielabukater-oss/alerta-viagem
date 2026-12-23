@@ -1,8 +1,8 @@
 // Parte pura (sem banco) da lista de números do robô CallMeBot — testada em tests/callmebot.test.ts.
 // Números do robô CallMeBot (WhatsApp) mostrados no passo a passo.
 // A lista fica em app_settings.callmebot_numeros (leitura pública) e é
-// atualizada toda semana pela tarefa agendada do Claude, que lê as páginas
-// oficiais da CallMeBot. Sem a lista no banco, usa o número abaixo.
+// atualizada de 5 em 5 minutos pelo próprio banco, que lê as páginas oficiais
+// da CallMeBot (docs/sql/callmebot_numeros.sql e callmebot_paginas.sql). Sem a lista no banco, usa o número abaixo.
 export type NumeroRobo = {
   numero: string; // "+34 610 08 06 60"
   fonte?: string; // página da CallMeBot onde apareceu

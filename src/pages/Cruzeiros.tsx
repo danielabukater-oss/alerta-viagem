@@ -5,14 +5,13 @@ import IdadePreco from "@/components/IdadePreco";
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Anchor, Bell, Tag, CalendarDays, ChevronDown, ChevronUp, ExternalLink, FolderInput, FolderOpen, FolderPlus, Layers, List, MapPin, Pause, Pencil, Play, Plus, Search, Ship, SlidersHorizontal, Trash2, Ungroup, Users, X } from "lucide-react";
+import { Anchor, Bell, Tag, ChevronDown, ExternalLink, FolderInput, FolderPlus, List, Pause, Pencil, Play, Plus, Search, Ship, SlidersHorizontal, Trash2, Ungroup, Users, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import CampoNumero from "@/components/CampoNumero";
 import CriancasIdades, { idadesOk } from "@/components/CriancasIdades";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Badge } from "@/components/ui/badge";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import SiteHeader from "@/components/SiteHeader";
 import HeroSecao from "@/components/HeroSecao";
@@ -24,55 +23,11 @@ import SalvarAlerta, { NOVA_VIAGEM as NOVA_VIAGEM_SA, SEM_VIAGEM as SEM_VIAGEM_S
 import AuthDialog from "@/components/AuthDialog";
 import ProfileDialog from "@/components/ProfileDialog";
 import { supabase } from "@/integrations/supabase/client";
-import { AbasSecao, ChaveAgrupar, gravarPreferencia, lerPreferencia, type ModoAgrupar } from "@/components/PriceVisuals";
+import ConviteApp from "@/components/ConviteApp";
+import { AbasSecao, CabecalhoGrupo, CartaoAlerta, CartaoOferta, ChaveAgrupar, Chip, ChipsSituacao, MenuGrupo, Organizar, Segmentado, TXT_AVISADO, TituloGrupo, gravarPreferencia, lerPreferencia, type FiltroSituacao, type ModoAgrupar } from "@/components/PriceVisuals";
 import { useAuth } from "@/hooks/useAuth";
 import { useLinksCruzeiros } from "@/lib/linksCruzeiros";
-import {
-  AGRUPAMENTOS,
-  COR_REGIAO,
-  COR_SITUACAO,
-  COR_TIPO,
-  FILTROS_PADRAO,
-  FILTROS_RAPIDOS,
-  PORTOS_BRASIL,
-  REGIOES,
-  ROTULO_PAPEL,
-  ROTULO_TIPO,
-  agruparPorViagem,
-  agruparSaidas,
-  compararAlvo,
-  valorNaBase,
-  rotuloUnidade,
-  OPCOES_BASE_ALVO,
-  rotuloBaseAlvo,
-  filtrarPorPreco,
-  filtrarSaidas,
-  fmtData,
-  fmtPreco,
-  lerValor,
-  linkCompraSaida,
-  opcoesAgrupadas,
-  type OpcaoCruzeiro,
-  linksDaSaida,
-  linksDeBusca,
-  periodoSaida,
-  melhorPreco,
-  nomeMes,
-  norm,
-  ordenarPorPreco,
-  resumoHistorico,
-  situacaoAlerta,
-  situacaoNavio,
-  ultimoPreco,
-  type Agrupamento,
-  type FiltrosBusca,
-  type LinkBusca,
-  type Monitorado,
-  type Navio,
-  type Preco,
-  type RegiaoId,
-  type Saida,
-} from "@/lib/cruzeiros";
+import { AGRUPAMENTOS, COR_REGIAO, COR_SITUACAO, COR_TIPO, FILTROS_PADRAO, FILTROS_RAPIDOS, PORTOS_BRASIL, REGIOES, ROTULO_PAPEL, ROTULO_TIPO, agruparSaidas, compararAlvo, valorNaBase, rotuloUnidade, OPCOES_BASE_ALVO, rotuloBaseAlvo, filtrarPorPreco, filtrarSaidas, fmtData, fmtPreco, lerValor, linkCompraSaida, opcoesAgrupadas, type OpcaoCruzeiro, linksDaSaida, linksDeBusca, periodoSaida, melhorPreco, nomeMes, norm, ordenarPorPreco, resumoHistorico, situacaoAlerta, situacaoNavio, ultimoPreco, type Agrupamento, type FiltrosBusca, type LinkBusca, type Monitorado, type Navio, type Preco, type RegiaoId, type Saida } from "@/lib/cruzeiros";
 
 // As tabelas de cruzeiros ainda não estão tipadas em src/integrations/supabase/types.ts.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -105,19 +60,6 @@ const SELO_LINK: Record<LinkBusca["tipo"], string> = { filtrado: "com seus filtr
 
 // ---------------- Peças pequenas ----------------
 
-function Segmentado<T extends string>({ opcoes, valor, onChange, rotulo }: { opcoes: { id: T; nome: string }[]; valor: T; onChange: (v: T) => void; rotulo: string }) {
-  return (
-    <div className="flex flex-wrap gap-1 rounded-lg bg-muted p-1" role="group" aria-label={rotulo}>
-      {opcoes.map((o) => (
-        <button key={o.id} type="button" aria-pressed={valor === o.id} onClick={() => onChange(o.id)}
-          className={`rounded-md px-2.5 py-1 text-xs ${valor === o.id ? "bg-background font-semibold text-foreground shadow" : "text-muted-foreground"}`}>
-          {o.nome}
-        </button>
-      ))}
-    </div>
-  );
-}
-
 /** Texto "R$ X unidade" do preço na unidade do alvo (sem noites para por dia: cai para por pessoa). */
 function textoNaBase(preco: Preco, base: Monitorado["target_basis"], pax: number, cabines: number, noites?: number | null) {
   const v = valorNaBase(preco.price, base, pax, cabines, noites);
@@ -128,23 +70,17 @@ function textoNaBase(preco: Preco, base: Monitorado["target_basis"], pax: number
  * Com `base` (alertas): destaca o preço na unidade do alvo (por dia/pessoa, por pessoa, por cabine ou total)
  * e mostra embaixo o preço por pessoa do cruzeiro inteiro. Sem `base`: "a partir de / pessoa".
  */
-function PrecoPill({ preco, grande = false, noites, base, pax = 1, cabines = 1 }: { preco: Preco | null; grande?: boolean; noites?: number | null; base?: Monitorado["target_basis"]; pax?: number; cabines?: number }) {
-  if (!preco) return <span className="rounded-md bg-slate-100 px-2 py-1 text-xs text-slate-600">Preço não confirmado</span>;
+function PrecoPill({ preco, grande = false, noites, base, pax = 1, cabines = 1, verde = false }: { preco: Preco | null; grande?: boolean; verde?: boolean; noites?: number | null; base?: Monitorado["target_basis"]; pax?: number; cabines?: number }) {
+  if (!preco) return <span className="max-w-[8rem] shrink-0 text-right text-xs text-muted-foreground">Preço não confirmado</span>;
   // Sem unidade definida: total primeiro (passageiros da busca; Temporada usa cabine dupla = 2), unitário embaixo.
   const b = base ?? "total";
-  const valor = b ? valorNaBase(preco.price, b, pax, cabines, noites) : null;
-  if (b && valor != null) return (
-    <span className="inline-flex flex-col items-end rounded-md bg-emerald-600 px-2.5 py-1 text-right text-white">
-      <span className="text-[10px] leading-tight opacity-90">{rotuloUnidade(b, pax, cabines)}</span>
-      <span className={`font-bold leading-tight ${grande ? "text-xl" : "text-base"}`}>{fmtPreco(valor, preco.currency)}</span>
-      <span className="text-[10px] leading-tight opacity-90">{/* Resumido: as noites e as datas já aparecem na linha do período. */}
-        {[b !== "pessoa" && `${fmtPreco(preco.price, preco.currency)}/pessoa`, b !== "dia_pessoa" && noites && `${fmtPreco(preco.price / noites, preco.currency)}/dia`].filter(Boolean).join(" · ")}</span>
-    </span>
-  );
+  const valor = valorNaBase(preco.price, b, pax, cabines, noites);
+  const linhas = valor == null ? [] : [b !== "pessoa" && `${fmtPreco(preco.price, preco.currency)}/pessoa`, b !== "dia_pessoa" && noites && `${fmtPreco(preco.price / noites, preco.currency)}/dia`].filter(Boolean);
   return (
-    <span className="inline-flex flex-col rounded-md bg-emerald-600 px-2.5 py-1 text-white">
-      <span className="text-[10px] leading-tight opacity-90">a partir de / pessoa</span>
-      <span className={`font-bold leading-tight ${grande ? "text-xl" : "text-base"}`}>{fmtPreco(preco.price, preco.currency)}</span>
+    <span className="flex shrink-0 flex-col items-end text-right">
+      <span className={`whitespace-nowrap font-extrabold leading-tight ${grande ? "text-xl" : "text-lg"} ${verde ? "text-green-700" : ""}`}>{fmtPreco(valor ?? preco.price, preco.currency)}</span>
+      <span className="text-[11px] leading-tight text-muted-foreground">{valor == null ? "a partir de / pessoa" : rotuloUnidade(b, pax, cabines)}</span>
+      {linhas.map((l) => <span key={String(l)} className="text-[11px] leading-tight text-muted-foreground">{l}</span>)}
     </span>
   );
 }
@@ -172,10 +108,10 @@ function CartaoSaida({ s, precos, pax, onAlertar }: { s: Saida; precos: Preco[];
   const h = resumoHistorico(precos, s.id);
   const cor = COR_TIPO[s.kind];
   return (
-    <li className={`space-y-2 rounded-lg border border-l-4 ${cor.borda} bg-card p-3 text-sm shadow-sm`}>
+    <li className={`space-y-2 rounded-[14px] border bg-card p-3.5 text-sm`}>
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="font-semibold leading-tight">{s.ship} <span className="text-xs font-normal text-muted-foreground">· {s.line}</span></p>
+          <p className="text-[15px] font-bold leading-tight">{s.ship} <span className="text-xs font-normal text-muted-foreground">· {s.line}</span></p>
           <p className="mt-0.5 text-xs">
             {s.kind === "escala" ? (
               <>Escala em <b>{s.embark_port}</b> · {fmtData(s.embark_date)}</>
@@ -383,6 +319,7 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
   const setModo = (v: ModoAgrupar) => { setModoState(v); gravarPreferencia("cruzeiros-agrupar-alertas", v); };
   const [ordem, setOrdem] = useState<"data" | "preco">("data");
   const [filtro, setFiltro] = useState<string>("todas");
+  const [fSit, setFSit] = useState<FiltroSituacao>("todos");
   const [fechados, setFechados] = useState<Record<string, boolean>>({});
   const [buscando, setBuscando] = useState<Set<string>>(new Set());
   const [resultados, setResultados] = useState<Record<string, ResultadoBusca>>({});
@@ -532,7 +469,9 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
   ).filter((g) => g.itens.length).map((g) => ({ ...g, itens: ordenar(g.itens) }));
   // Se a viagem filtrada sumiu (excluída, juntada, esvaziada), volta para "Todas".
   const filtroEf = grupos.some((g) => g.chave === filtro) ? filtro : "todas";
-  const visiveis = modo === "viagem" && filtroEf !== "todas" ? grupos.filter((g) => g.chave === filtroEf) : grupos;
+  const sitChip = (a: Avaliado) => (a.m.status === "pausado" || a.encerrado ? "pausado" : sitDe(a));
+  const visiveis = (modo === "viagem" && filtroEf !== "todas" ? grupos.filter((g) => g.chave === filtroEf) : grupos)
+    .map((g) => ({ ...g, itens: fSit === "todos" ? g.itens : g.itens.filter((a) => sitChip(a) === fSit) })).filter((g) => g.itens.length);
   // "Buscar agora" (de qualquer grupo) busca TODOS os alertas da tela (sem filtro = todos), não só os daquele grupo.
   const todosNaTela = [...new Map(visiveis.flatMap((g) => g.itens.map((a) => a.m)).map((m) => [m.id, m])).values()];
 
@@ -541,46 +480,13 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
       <div className="rounded-lg border border-dashed p-6 text-center text-sm">
         <Bell className="mx-auto mb-2 h-8 w-8 text-primary" aria-hidden />
         <p className="font-medium">Nenhum alerta ainda</p>
-        <p className="mt-1 text-muted-foreground">Faça uma busca e toque em "Criar alerta" num cruzeiro ou em "Alertar esta busca".</p>
+        <p className="mt-1 text-muted-foreground">Faça uma busca e toque em "Salvar alerta", ou em "Criar alerta" num cruzeiro.</p>
         <Button className="mt-3" onClick={onBuscar}><Search className="mr-1 h-4 w-4" aria-hidden />Buscar cruzeiros</Button>
       </div>
     );
   }
 
-  /** Alerta resumido, no padrão da aba Ofertas; a seta abre o alerta completo. */
-  const resumo = (a: Avaliado) => {
-    const { m, saida, preco, encerrado } = a;
-    const sit = sitDe(a);
-    const cor = COR_SITUACAO[sit];
-    const cmp = compararAlvo(preco, m.target_price, m.target_basis, m.currency, m.adults + m.children_ages.length, m.cabins, saida?.nights);
-    const pax = { adultos: m.adults, criancas: m.children_ages.length };
-    const compra = saida ? linkCompraSaida(saida, pax) : linksDeBusca({ ...FILTROS_PADRAO, ...m.search } as FiltrosBusca, pax)[0] ?? null;
-    return (
-      <li key={m.id} className={`space-y-2 rounded-lg border-2 p-3 text-sm ${cor.cartao} ${m.status === "pausado" || encerrado ? "opacity-70" : ""}`}>
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <p className="font-semibold leading-tight break-words">{m.label}</p>
-            {saida ? <p className="text-xs">{saida.ship} · {saida.embark_port} → {saida.disembark_port ?? "?"} · {periodoSaida(saida)}</p> : <p className="text-xs text-muted-foreground">Ainda sem saída que combine</p>}
-            <p className="text-xs text-muted-foreground">{m.adults} adulto(s){m.children_ages.length ? ` + ${m.children_ages.length} criança(s)` : ""} · {m.cabins} cabine(s)</p>
-          </div>
-          <PrecoPill preco={preco} grande noites={saida?.nights} base={m.target_basis} pax={m.adults + m.children_ages.length} cabines={m.cabins} />
-        </div>
-        <p className={`text-xs font-medium ${cor.texto}`}>
-          {encerrado ? "Encerrado" : m.status === "pausado" ? "Pausado" : m.status === "atingido" ? "Alvo atingido" : cor.rotulo}
-          {cmp && cmp.comparavel && !encerrado && m.status !== "pausado" ? ` · ${cmp.pct > 0 ? "+" : ""}${cmp.pct.toFixed(0)}% do alvo` : ""}{m.target_price ? ` de ${fmtPreco(m.target_price, m.currency)} ${rotuloBaseAlvo(m.target_basis)}` : ""}{m.trip_name ? ` · ${m.trip_name}` : ""}
-        </p>
-        <div className="flex items-center justify-between gap-2">
-          {compra ? <a href={compra.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground">Ver em {compra.fonte} <ExternalLink className="h-3.5 w-3.5" aria-hidden /></a> : <span />}
-          <Button type="button" size="sm" variant="outline" className="h-8" aria-expanded={false} onClick={() => setAbertos((o) => ({ ...o, [m.id]: true }))}>
-            Detalhes <ChevronDown className="ml-1 h-4 w-4" aria-hidden />
-          </Button>
-        </div>
-      </li>
-    );
-  };
-
-  const cartao = (a: Avaliado, embutido = false) => {
-    if (!embutido && !abertos[a.m.id]) return resumo(a);
+  const cartao = (a: Avaliado) => {
     const { m, saida, preco, qtd, encerrado, casa } = a;
     const sit = sitDe(a);
     const cor = COR_SITUACAO[sit];
@@ -590,21 +496,16 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
     const links = saida ? linksDaSaida(saida, pax) : linksDeBusca({ ...FILTROS_PADRAO, ...m.search } as FiltrosBusca, pax);
     // Botão principal = página de compra da saída (oficial / MSC na mesma data); a página de onde veio o preço fica nos links.
     const compra = saida ? linkCompraSaida(saida, pax) : null;
+    const aberto = !!abertos[m.id];
+    const pausado = m.status === "pausado" || encerrado;
     return (
-      <li key={m.id} className={embutido ? "list-none space-y-2 text-sm" : `space-y-2 rounded-lg border-2 p-3 text-sm ${cor.cartao} ${m.status === "pausado" || encerrado ? "opacity-70" : ""}`}>
-        {!embutido && <div className="flex items-start gap-2">
-          <div className="min-w-0 flex-1">
-            <p className="font-semibold leading-tight">{m.label}</p>
-            <p className={`text-xs font-medium ${cor.texto}`}>
-              {encerrado ? "Encerrado" : m.status === "pausado" ? "Pausado" : m.status === "atingido" ? "Alvo atingido · aviso enviado (pausado até reativar)" : cor.rotulo}
-              {cmp && cmp.comparavel && !encerrado && m.status !== "pausado" ? ` · ${cmp.pct > 0 ? "+" : ""}${cmp.pct.toFixed(0)}% do alvo${cmp.estimado ? " (estimado)" : ""}` : ""}
-            </p>
-          </div>
-          <div className="flex shrink-0 flex-col items-end gap-1">
-            <PrecoPill preco={preco} grande noites={saida?.nights} base={m.target_basis} pax={m.adults + m.children_ages.length} cabines={m.cabins} />
-            <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" aria-expanded onClick={() => setAbertos((o) => ({ ...o, [m.id]: false }))}><ChevronUp className="mr-1 h-4 w-4" aria-hidden />Recolher</Button>
-          </div>
-        </div>}
+      <CartaoAlerta key={m.id} como="li" aberto={aberto} onAlternar={() => setAbertos((o) => ({ ...o, [m.id]: !aberto }))} apagado={pausado}
+        cor={pausado ? COR_SITUACAO.sem_preco : cor} rotulo={encerrado ? "Encerrado" : m.status === "pausado" ? "Pausado" : cor.rotulo} titulo={m.label}
+        sub={saida ? <>{saida.ship} · {saida.embark_port} · {periodoSaida(saida)}</> : "Ainda sem saída que combine"}
+        preco={<PrecoPill preco={preco} grande verde={!pausado && sit === "atingido"} noites={saida?.nights} base={m.target_basis} pax={m.adults + m.children_ages.length} cabines={m.cabins} />}>
+        {!pausado && (m.status === "atingido" || (cmp && cmp.comparavel)) && (
+          <p className={`font-semibold ${cor.texto}`}>{cor.rotulo}{m.status === "atingido" ? TXT_AVISADO : ""}{cmp && cmp.comparavel ? ` · ${cmp.pct > 0 ? "+" : ""}${cmp.pct.toFixed(0)}% do alvo${cmp.estimado ? " (estimado)" : ""}` : ""}</p>
+        )}
         <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
           <span>Alvo: <b className="text-foreground">{m.target_price ? `${fmtPreco(m.target_price, m.currency)} ${rotuloBaseAlvo(m.target_basis)}` : "—"}</b></span>
           <span>Até: <b className="text-foreground">{m.monitor_until ? fmtData(m.monitor_until) : "sem data"}</b></span>
@@ -698,7 +599,7 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
                             {primeiro ? "início do acompanhamento" : trocou ? "nova saída mais barata" : pct != null && pct < 0 ? <span className="font-semibold text-green-700">baixou {Math.abs(pct)}%</span> : <span className="text-red-700">subiu {pct}%</span>}
                             {sx && <span className="block text-[11px] text-muted-foreground">{sx.ship} · {sx.embark_port} · {periodoSaida(sx)}{x.source ? ` · ${x.source}` : ""}</span>}
                           </span>
-                          {url ? <a href={url} target="_blank" rel="noopener noreferrer" className="shrink-0 font-semibold text-blue-700 underline">{valor != null ? fmtU(valor) : fmtPreco(Number(x.price), x.currency)}</a>
+                          {url ? <a href={url} target="_blank" rel="noopener noreferrer" className="shrink-0 font-semibold text-primary underline">{valor != null ? fmtU(valor) : fmtPreco(Number(x.price), x.currency)}</a>
                             : <b className="shrink-0">{valor != null ? fmtU(valor) : fmtPreco(Number(x.price), x.currency)}</b>}
                         </li>
                       );
@@ -725,92 +626,63 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
               {res.ofertas.map(({ saida: s, preco: p }) => (
                 <li key={s.id} className="flex items-center justify-between gap-2 rounded border px-2 py-1">
                   <span className="min-w-0">{s.ship} · {s.embark_port} · {periodoSaida(s)}<span className="block text-[11px] text-muted-foreground">{p.source} · {dataHora(p.observed_at)}</span></span>
-                  <a href={linkCompraSaida(s, pax).url} target="_blank" rel="noopener noreferrer" className="shrink-0 font-semibold text-blue-700 underline">{fmtPreco(p.price, p.currency)}</a>
+                  <a href={linkCompraSaida(s, pax).url} target="_blank" rel="noopener noreferrer" className="shrink-0 font-semibold text-primary underline">{fmtPreco(p.price, p.currency)}</a>
                 </li>
               ))}
             </ul>
           </div>
         )}
-      </li>
+      </CartaoAlerta>
     );
   };
 
-  const renderGrupo = (g: Grupo) => {
+  const renderGrupo = (g: Grupo, indice: number) => {
     const fechado = !!fechados[g.chave];
-    const comPreco = g.itens.filter((a) => a.preco).sort((x, y) => ordemReais(x.preco) - ordemReais(y.preco));
-    const menor = comPreco[0];
-    const nAtivos = g.itens.filter((a) => a.m.status === "ativo" && !a.encerrado).length;
-    const nPausados = g.itens.length - nAtivos;
-    const nAtingidos = g.itens.filter((a) => a.m.status === "atingido").length;
+    const menor = g.itens.filter((a) => a.preco).sort((x, y) => ordemReais(x.preco) - ordemReais(y.preco))[0];
+    const ativosG = g.itens.filter((a) => a.m.status === "ativo" && !a.encerrado);
     const ms = g.itens.map((a) => a.m);
     return (
-      <section key={g.chave} className="min-w-0 rounded-xl border border-border/60 bg-card/40">
-        <div className="space-y-3 p-3">
-          <button type="button" className="flex w-full items-start justify-between gap-3 text-left" aria-expanded={!fechado} onClick={() => setFechados((f) => ({ ...f, [g.chave]: !fechado }))}>
-            <div className="min-w-0 space-y-1">
-              <h3 className="flex flex-wrap items-center gap-2 text-base font-semibold">
-                <FolderOpen className="h-5 w-5 shrink-0 text-primary" aria-hidden /><span className="break-words">{g.titulo}</span>
-                <Badge variant="secondary">{g.itens.length} alerta(s)</Badge>
-              </h3>
-              <p className="text-sm text-muted-foreground">{menor ? <>Menor preço: <strong className="text-foreground">{textoNaBase(menor.preco!, menor.m.target_basis, menor.m.adults + menor.m.children_ages.length, menor.m.cabins, menor.saida?.nights)}</strong> · {menor.m.label}</> : "Ainda sem preço"}</p>
-              <p className="text-xs text-muted-foreground">{[nAtivos && `${nAtivos} ativo(s)`, nAtingidos && `${nAtingidos} no alvo (avisado)`, nPausados - nAtingidos > 0 && `${nPausados - nAtingidos} pausado(s)`].filter(Boolean).join(" · ")}</p>
-            </div>
-            <ChevronDown className={`mt-1 h-5 w-5 shrink-0 transition-transform ${fechado ? "" : "rotate-180"}`} aria-hidden />
-          </button>
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" className="min-w-[140px] flex-1 sm:flex-none" disabled={buscando.size > 0} onClick={() => buscarAgora(todosNaTela)}>
-              <Search className="mr-1 h-4 w-4" aria-hidden />{buscando.size > 0 ? "Buscando…" : "Buscar agora"}
-            </Button>
-            <Button size="sm" variant="outline" className="flex-1 sm:flex-none" disabled={!nAtivos} onClick={() => atualizar(g.itens.filter((a) => a.m.status === "ativo" && !a.encerrado).map((a) => a.m.id), { status: "pausado" }, "Alertas pausados")}><Pause className="mr-1 h-4 w-4" aria-hidden />Pausar todos</Button>
-            <Button size="sm" variant="outline" className="flex-1 sm:flex-none" disabled={!nPausados} onClick={() => reativarTodos(g.itens)}><Play className="mr-1 h-4 w-4" aria-hidden />Reativar todos</Button>
-            {modo === "viagem" && g.nome && <>
-              <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => { setNomeTxt(g.nome ?? ""); setDlg({ modo: "renomear", grupo: g }); }}><Pencil className="mr-1 h-4 w-4" aria-hidden />Renomear</Button>
-              <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => setCaixa({ titulo: "Desfazer viagem", acao: "Desfazer viagem", texto: `Desfazer a viagem "${g.nome}"? Os alertas continuam salvos em "Sem viagem".`,
-                rodar: async () => { if (await atualizar(ms.map((m) => m.id), { trip_name: null }, "Viagem desfeita") && filtro === g.chave) setFiltro("todas"); } })}><Ungroup className="mr-1 h-4 w-4" aria-hidden />Desfazer viagem</Button>
-              <Button size="sm" variant="destructive" className="flex-1 sm:flex-none" onClick={() => excluir(ms)}><Trash2 className="mr-1 h-4 w-4" aria-hidden />Excluir grupo</Button>
-            </>}
-          </div>
-        </div>
-        {!fechado && <ul className="grid gap-3 p-2 pt-0">{g.itens.map((a) => cartao(a))}</ul>}
+      <section key={g.chave} className="min-w-0 space-y-2">
+        <CabecalhoGrupo titulo={g.titulo} qtd={g.itens.length} indice={indice} fechado={fechado} onAlternar={() => setFechados((f) => ({ ...f, [g.chave]: !fechado }))}
+          resumo={menor ? `a partir de ${textoNaBase(menor.preco!, menor.m.target_basis, menor.m.adults + menor.m.children_ages.length, menor.m.cabins, menor.saida?.nights)}` : null}
+          acoes={<MenuGrupo rotulo={`Ações de ${g.titulo}`} itens={[
+            { nome: "Pausar todos", Icone: Pause, desligado: !ativosG.length, onClick: () => void atualizar(ativosG.map((a) => a.m.id), { status: "pausado" }, "Alertas pausados") },
+            { nome: "Reativar todos", Icone: Play, desligado: ativosG.length === g.itens.length, onClick: () => void reativarTodos(g.itens) },
+            ...(modo === "viagem" && g.nome ? [
+              { nome: "Renomear", Icone: Pencil, onClick: () => { setNomeTxt(g.nome ?? ""); setDlg({ modo: "renomear", grupo: g }); } },
+              { nome: "Desfazer viagem", Icone: Ungroup, onClick: () => setCaixa({ titulo: "Desfazer viagem", acao: "Desfazer viagem", texto: `Desfazer a viagem "${g.nome}"? Os alertas continuam salvos em "Sem viagem".`,
+                rodar: async () => { if (await atualizar(ms.map((m) => m.id), { trip_name: null }, "Viagem desfeita") && filtro === g.chave) setFiltro("todas"); } }) },
+              { nome: "Excluir grupo", Icone: Trash2, perigo: true, onClick: () => excluir(ms) },
+            ] : []),
+          ]} />} />
+        {!fechado && <ul className="grid gap-3">{g.itens.map((a) => cartao(a))}</ul>}
       </section>
     );
   };
 
   return (
-    <section className="min-w-0 space-y-4" aria-labelledby="meus-alertas-cruzeiro">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 id="meus-alertas-cruzeiro" className="flex items-center gap-2 text-xl font-bold"><Ship className="h-6 w-6 text-primary" aria-hidden />Meus alertas de cruzeiro</h2>
-          <p className="text-sm text-muted-foreground">Os preços são atualizados toda segunda-feira e comparados com os alvos todo dia; o "Buscar agora" de cada grupo pega os mais recentes na hora.</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button size="sm" onClick={() => { setNomeTxt(""); setNovaSel(new Set()); setDlg({ modo: "nova" }); }}><FolderPlus className="mr-1 h-4 w-4" aria-hidden />Nova viagem</Button>
-          <Badge variant="secondary" className="px-3 py-1">{ativos}/30 ativos</Badge>
-        </div>
+    <section className="min-w-0 space-y-3" aria-label="Meus alertas de cruzeiro">
+      <div className="flex gap-2">
+        <Button className="flex-1" disabled={buscando.size > 0 || !todosNaTela.length} onClick={() => buscarAgora(todosNaTela)}><Search className="mr-1 h-4 w-4" aria-hidden />{buscando.size > 0 ? "Buscando…" : "Buscar agora"}</Button>
+        <Button variant="outline" className="flex-1" onClick={() => { setNomeTxt(""); setNovaSel(new Set()); setDlg({ modo: "nova" }); }}><FolderPlus className="mr-1 h-4 w-4" aria-hidden />Nova viagem</Button>
       </div>
+      <ChipsSituacao itens={avaliado.map(sitChip)} valor={fSit} onChange={setFSit}>
+        <Organizar ativos={filtroEf === "todas" ? 0 : 1}>
+          <ChaveAgrupar modo={modo} onChange={setModo} rotuloDestino="Porto de saída" />
+          <div className="space-y-1"><span className="text-xs font-semibold text-muted-foreground">Ordenar</span>
+            <Segmentado rotulo="Ordenar alertas" valor={ordem} onChange={(v) => setOrdem(v as "data" | "preco")} opcoes={[{ id: "data", nome: "Data de embarque" }, { id: "preco", nome: "Menor preço" }]} /></div>
+          {modo === "viagem" && grupos.length > 1 && (
+            <div className="space-y-1.5"><span className="text-xs font-semibold text-muted-foreground">Mostrar só a viagem</span>
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filtrar por viagem">
+                {[{ k: "todas", l: "Todas" }, ...grupos.map((g) => ({ k: g.chave, l: g.titulo }))].map((o) => <Chip key={o.k} ligado={filtroEf === o.k} onClick={() => setFiltro(o.k)}><span className="truncate">{o.l}</span></Chip>)}
+              </div>
+            </div>
+          )}
+        </Organizar>
+      </ChipsSituacao>
+      <p className="text-xs text-muted-foreground">{ativos} de 30 alertas ativos · preços novos toda segunda-feira, comparados com o alvo todo dia</p>
 
-      <div className="space-y-2 rounded-xl border bg-card/60 p-3">
-        <ChaveAgrupar modo={modo} onChange={setModo} rotuloDestino="Porto de saída" />
-        <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-muted-foreground">Ordenar</span>
-          <Segmentado rotulo="Ordenar alertas" valor={ordem} onChange={(v) => setOrdem(v as "data" | "preco")} opcoes={[{ id: "data", nome: "Data de embarque" }, { id: "preco", nome: "Menor preço" }]} />
-        </div>
-        <div className="flex flex-wrap gap-2 text-[11px]">
-          {(["atingido", "perto", "acima", "sem_alvo", "sem_preco"] as const).map((k) => (
-            <span key={k} className={`rounded border-2 px-1.5 ${COR_SITUACAO[k].cartao} ${COR_SITUACAO[k].texto}`}>{COR_SITUACAO[k].rotulo}</span>
-          ))}
-        </div>
-      </div>
-
-      {modo === "viagem" && grupos.length > 1 && (
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Filtrar por viagem">
-          {[{ k: "todas", l: "Todas" }, ...grupos.map((g) => ({ k: g.chave, l: g.titulo }))].map((o) => (
-            <Button key={o.k} size="sm" variant={filtroEf === o.k ? "default" : "outline"} aria-pressed={filtroEf === o.k} onClick={() => setFiltro(o.k)} className="max-w-full truncate">{o.l}</Button>
-          ))}
-        </div>
-      )}
-
-
-      <div className="space-y-4">{visiveis.map(renderGrupo)}</div>
+      <div className="space-y-4">{visiveis.map(renderGrupo)}{!visiveis.length && <p className="rounded-[14px] border border-dashed p-4 text-center text-sm text-muted-foreground">Nenhum alerta com esse filtro. <button type="button" className="text-primary underline" onClick={() => { setFSit("todos"); setFiltro("todas"); }}>Ver todos</button></p>}</div>
 
       <Dialog open={!!dlg} onOpenChange={(o) => !o && setDlg(null)}>
         <DialogContent className="max-h-[90vh] max-w-md overflow-y-auto">
@@ -819,7 +691,7 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
             {dlg?.modo === "mover" && (
               <div className="space-y-1">
                 <Label htmlFor="c-mover">Para a viagem</Label>
-                <select id="c-mover" className="h-10 w-full rounded-md border bg-background px-2" value={destino} onChange={(e) => setDestino(e.target.value)}>
+                <select id="c-mover" className="h-11 w-full rounded-[10px] border border-input bg-card px-2.5" value={destino} onChange={(e) => setDestino(e.target.value)}>
                   <option value={SEM_VIAGEM}>Sem viagem</option>
                   {viagens.map((v) => <option key={v} value={v}>{v}</option>)}
                   <option value="__nova__">+ Nova viagem</option>
@@ -921,7 +793,7 @@ function EditarAlertaCruzeiro({ m, viagens, onFechar, onSalvar }: {
       ...(m.status === "atingido" ? { status: "ativo" } : {}),
     });
   };
-  const sel = "h-10 w-full rounded-md border bg-background px-2 text-sm";
+  const sel = "h-11 w-full rounded-[10px] border border-input bg-card px-2.5 text-sm";
   return (
     <Dialog open onOpenChange={(o) => !o && onFechar()}>
       <DialogContent className="max-h-[92vh] max-w-lg overflow-y-auto">
@@ -1034,17 +906,10 @@ function MelhoresOfertas({ logado, itens, saidas, precos, onBuscar, onEntrar, on
 
   return (
     <div className="space-y-5">
-      <section className="space-y-3" aria-labelledby="ofertas-alertas-cruzeiro">
-        <div className="space-y-2 rounded-xl border bg-card/60 p-3">
-          <h2 id="ofertas-alertas-cruzeiro" className="text-xl font-bold">Melhores ofertas dos seus alertas</h2>
-          <p className="text-xs text-muted-foreground">Até 5 saídas mais baratas de cada alerta ativo, do menor preço para o maior. Preço "a partir de, por pessoa em cabine dupla", com fonte e data; atualizados toda segunda-feira.</p>
-          {logado && !!itens.length && <>
-            <ChaveAgrupar modo={modo} onChange={setModo} rotuloDestino="Porto de saída" />
-            <FiltrosOfertas linhas={linhasF} {...filtros} />
-          </>}
-        </div>
+      <section className="space-y-3" aria-label="Melhores ofertas dos seus alertas">
+        {logado && !!itens.length && <FiltrosOfertas linhas={linhasF} {...filtros}><ChaveAgrupar modo={modo} onChange={setModo} rotuloDestino="Porto de saída" /></FiltrosOfertas>}
         {!logado ? (
-          <div className="rounded-xl border p-4 text-center text-sm">Para ver as ofertas dos seus alertas, <button type="button" className="text-blue-700 underline" onClick={onEntrar}>entre na sua conta</button>.</div>
+          <div className="rounded-xl border p-4 text-center text-sm">Para ver as ofertas dos seus alertas, <button type="button" className="text-primary underline" onClick={onEntrar}>entre na sua conta</button>.</div>
         ) : !itens.length ? (
           <div className="rounded-xl border border-dashed p-5 text-center text-sm">
             <Tag className="mx-auto mb-2 h-8 w-8 text-primary" aria-hidden />
@@ -1055,40 +920,26 @@ function MelhoresOfertas({ logado, itens, saidas, precos, onBuscar, onEntrar, on
           <p className="rounded-md border border-dashed p-4 text-center text-sm text-muted-foreground">{filtros.ativos ? "Nenhuma oferta com esses filtros." : "Ainda sem preços confirmados para as saídas dos seus alertas."}</p>
         ) : grupos.map((g) => (
           <div key={g.chave} className="space-y-2">
-            {g.titulo && (
-              <div className="flex items-center justify-between rounded-md bg-sky-50 px-3 py-1.5 text-sm text-sky-950 shadow-sm">
-                <span className="font-semibold">{g.titulo} <span className="font-normal">· {g.itens.length}</span></span>
-              </div>
-            )}
+            {g.titulo && <TituloGrupo titulo={g.titulo} qtd={g.itens.length} />}
             <ul className="space-y-2">
               {g.itens.map((o) => {
                 const k = `${o.m.id}-${o.saida.id}`;
                 const cmp = compararAlvo(o.preco, o.m.target_price, o.m.target_basis, o.m.currency, o.m.adults + o.m.children_ages.length, o.m.cabins, o.saida.nights);
                 const cor = COR_SITUACAO[o.sit];
+                // "Ver oferta" abre a compra desta saída (oficial / MSC na mesma data), não a página de onde veio o preço.
                 return (
-                  <li key={k} className={`space-y-2 rounded-lg border-2 p-3 text-sm ${cor.cartao}`}>
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="font-semibold leading-tight">{o.saida.ship} <span className="text-xs font-normal text-muted-foreground">· {o.saida.line}</span></p>
-                        <p className="mt-0.5 text-xs"><b>{o.saida.embark_port}</b> → <b>{o.saida.disembark_port ?? "?"}</b> · {periodoSaida(o.saida)}</p>
-                      </div>
-                      <PrecoPill preco={o.preco} grande noites={o.saida.nights} base="total" pax={o.m.adults + o.m.children_ages.length} cabines={o.m.cabins} />
-                    </div>
-                    <p className={`text-xs font-medium ${cor.texto}`}>
-                      {cor.rotulo}{cmp && cmp.comparavel ? ` · ${cmp.pct > 0 ? "+" : ""}${cmp.pct.toFixed(0)}% do alvo${cmp.estimado ? " (estimado)" : ""}` : ""}
-                      {` · alerta: ${o.m.label}`}{modo !== "viagem" && o.m.trip_name ? ` · ${o.m.trip_name}` : ""}
-                    </p>
-                    <p className="flex flex-wrap items-center gap-x-2 text-[11px] text-muted-foreground"><span>Fonte: {o.preco.source}</span><IdadePreco quando={o.preco.observed_at} limiteH={8 * 24} /></p>
-                    <div className="flex flex-wrap gap-2">
-                      {/* "Ver oferta" abre a compra desta saída (oficial / MSC na mesma data), não a página de onde veio o preço. */}
-                      <a href={linkCompraSaida(o.saida, { adultos: o.m.adults, criancas: o.m.children_ages.length }).url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground">
-                        Ver oferta <ExternalLink className="h-3.5 w-3.5" aria-hidden />
-                      </a>
-                      {o.preco.source_url && <a href={o.preco.source_url} target="_blank" rel="noopener noreferrer" className="self-center text-xs text-blue-700 underline">Fonte do preço</a>}
-                      <Button size="sm" variant="outline" onClick={() => setAberto(aberto === k ? null : k)}>{aberto === k ? "Fechar" : "Ver nos sites"}</Button>
+                  <CartaoOferta key={k} cor={cor} rotulo={cor.rotulo} fonte={o.preco.source} titulo={<>{o.saida.ship}{o.saida.nights ? ` · ${o.saida.nights} noites` : ""}</>}
+                    sub={<>{o.saida.embark_port} → {o.saida.disembark_port ?? "?"} · {periodoSaida(o.saida).replace(/ · \d+ noites$/, "")} · {o.m.label}{o.m.trip_name && o.m.trip_name !== o.m.label ? ` · ${o.m.trip_name}` : ""}</>}
+                    preco={<PrecoPill preco={o.preco} grande noites={o.saida.nights} base={o.m.target_basis} pax={o.m.adults + o.m.children_ages.length} cabines={o.m.cabins} />}
+                    diferenca={cmp && cmp.comparavel ? `${Math.abs(cmp.pct).toFixed(0)}% ${cmp.pct > 0 ? "acima" : "abaixo"} do alvo${cmp.estimado ? " (estimado)" : ""}` : null}
+                    idade={<IdadePreco quando={o.preco.observed_at} limiteH={8 * 24} />}
+                    url={linkCompraSaida(o.saida, { adultos: o.m.adults, criancas: o.m.children_ages.length }).url}>
+                    <div className="flex flex-wrap gap-x-4 text-xs">
+                      {o.preco.source_url && <a href={o.preco.source_url} target="_blank" rel="noopener noreferrer" className="text-primary underline">Fonte do preço</a>}
+                      <button type="button" className="text-primary underline" onClick={() => setAberto(aberto === k ? null : k)}>{aberto === k ? "Fechar os links" : "Ver nos outros sites"}</button>
                     </div>
                     {aberto === k && <LinksLista links={linksDaSaida(o.saida, { adultos: o.m.adults, criancas: o.m.children_ages.length })} />}
-                  </li>
+                  </CartaoOferta>
                 );
               })}
             </ul>
@@ -1097,7 +948,7 @@ function MelhoresOfertas({ logado, itens, saidas, precos, onBuscar, onEntrar, on
       </section>
 
       <section className="space-y-2" aria-labelledby="ofertas-temporada">
-        <h2 id="ofertas-temporada" className="text-lg font-bold">Menores preços cadastrados</h2>
+        <h2 id="ofertas-temporada" className="text-[15px] font-bold">Menores preços cadastrados</h2>
         <p className="text-xs text-muted-foreground">As 10 saídas mais baratas com preço confirmado (todas as regiões), para quem ainda não tem alerta.</p>
         {temporada.length ? (
           <ul className="space-y-2">{temporada.map((s) => <CartaoSaida key={s.id} s={s} precos={precos} pax={{ adultos: 2, criancas: 0 }} onAlertar={onAlertar} />)}</ul>
@@ -1139,7 +990,7 @@ function Temporada({ navios, saidas, precos }: { navios: Navio[]; saidas: Saida[
               {!!n.home_ports.length && <p className="mt-1 text-xs text-muted-foreground">Embarques: {n.home_ports.join(", ")} · {proximas.length} saída(s) futuras</p>}
               {melhor && <p className="text-[11px] text-muted-foreground">Menor preço: {melhor.saida.embark_port} {periodoSaida(melhor.saida)} · {melhor.preco.source} · {dataHora(melhor.preco.observed_at)}</p>}
               {n.notes && <details className="mt-1 text-xs text-muted-foreground"><summary className="cursor-pointer">Detalhes das fontes</summary><p className="mt-1">{n.notes}</p></details>}
-              {n.source_url && <a className="text-xs text-blue-700 underline" href={n.source_url} target="_blank" rel="noopener noreferrer">Fonte das datas</a>}
+              {n.source_url && <a className="text-xs text-primary underline" href={n.source_url} target="_blank" rel="noopener noreferrer">Fonte das datas</a>}
             </li>
           );
         })}
@@ -1286,8 +1137,6 @@ export default function Cruzeiros() {
 
   const naBr = (navios.data ?? []).filter((n) => situacaoNavio(n, hoje) === "no_brasil").length;
   const melhorTemporada = useMemo(() => melhorPreco(saidas.filter((s) => s.kind !== "escala" && s.embark_date >= hoje), precos), [saidas, precos, hoje]);
-  const qtdAlertas = meus.data?.length ?? 0;
-  const ofertasCruzeiro = useMemo(() => ofertasDosAlertas(meus.data ?? [], saidas, precos, hoje), [meus.data, saidas, precos, hoje]);
   const atingidosCruzeiro = useMemo(() => avaliarAlertas(meus.data ?? [], saidas, precos, hoje).filter((a) => !a.encerrado && a.m.status !== "pausado"
     && situacaoAlerta(a.preco, a.m.target_price, a.m.target_basis, a.m.currency, a.m.adults + a.m.children_ages.length, a.m.cabins, a.saida?.nights) === "atingido").length, [meus.data, saidas, precos, hoje]);
   const erro = navios.error || saidasQ.error || precosQ.error;
@@ -1295,32 +1144,36 @@ export default function Cruzeiros() {
   return (
     <div className="min-h-screen bg-background">
       <SiteHeader onLogin={() => setAuthOpen(true)} onProfile={() => setProfileOpen(true)} />
-      <main className="mx-auto max-w-3xl space-y-4 px-3 pb-16 sm:px-4">
-        <HeroSecao cor="cruzeiros" Icone={Ship} titulo="Cruzeiros" subtitulo="Veja preços, compare e crie alertas. Brasil primeiro, mundo todo nos links." numeros={[
+      <main className="mx-auto max-w-3xl space-y-3 px-4 pb-16">
+        <ConviteApp />
+        <AbasSecao<Aba> rotulo="Seções de cruzeiros" ativa={aba} onChange={setAba} abas={[
+          { id: "ofertas", nome: "Ofertas", Icone: Tag },
+          { id: "buscar", nome: "Novo alerta", Icone: Plus },
+          { id: "alertas", nome: "Meus alertas", Icone: List, seloDestaque: atingidosCruzeiro },
+        ]} />
+        {aba === "ofertas" && <HeroSecao numeros={user ? [
+          { valor: (meus.data ?? []).filter((m) => m.status === "ativo" && !(m.monitor_until && m.monitor_until < hoje)).length, rotulo: "alertas ativos" },
+          { valor: atingidosCruzeiro, rotulo: "no alvo", cor: "ok" },
+          { valor: melhorTemporada ? fmtPreco(melhorTemporada.preco.price, melhorTemporada.preco.currency) : "—", rotulo: "menor preço/pessoa", cor: "secao" },
+        ] : [
           { valor: naBr, rotulo: "navios no Brasil agora" },
           { valor: saidas.filter((s) => s.kind !== "escala" && s.embark_date >= hoje).length, rotulo: "saídas cadastradas" },
-          { valor: melhorTemporada ? fmtPreco(melhorTemporada.preco.price, melhorTemporada.preco.currency) : "—", rotulo: "menor preço/pessoa" },
-        ]} />
-
-        <AbasSecao<Aba> rotulo="Seções de cruzeiros" ativa={aba} onChange={setAba} abas={[
-          { id: "ofertas", nome: "Ofertas", Icone: Tag, selo: user ? ofertasCruzeiro.length : null, seloDestaque: ofertasCruzeiro.filter((o) => o.sit === "atingido").length, corSelo: "bg-emerald-600" },
-          { id: "buscar", nome: "Novo alerta", Icone: Plus },
-          { id: "alertas", nome: "Meus alertas", Icone: Bell, selo: user ? qtdAlertas : null, seloDestaque: atingidosCruzeiro, corSelo: "bg-blue-600" },
-        ]} />
+          { valor: melhorTemporada ? fmtPreco(melhorTemporada.preco.price, melhorTemporada.preco.currency) : "—", rotulo: "menor preço/pessoa", cor: "secao" },
+        ]} />}
 
         {erro && <p className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm">Não foi possível carregar o calendário agora. Os links de busca continuam funcionando.</p>}
 
         {aba === "buscar" && (
           <>
-            <section className="space-y-4 rounded-xl border bg-card p-3 shadow-sm">
+            <section className="space-y-4">
               <div className="space-y-2">
-                <p className="flex items-center gap-1 text-sm font-semibold"><MapPin className="h-4 w-4 text-primary" aria-hidden />Para onde? <span className="font-normal text-muted-foreground">(pode marcar várias)</span></p>
+                <p className="text-xs font-semibold text-muted-foreground">Destino <span className="font-normal text-muted-foreground">(pode marcar várias)</span></p>
                 <div className="flex flex-wrap gap-1.5" role="group" aria-label="Regiões">
                   {REGIOES.map((r) => {
                     const on = (f.regioes ?? []).includes(r.id);
                     return (
                       <button key={r.id} type="button" aria-pressed={on} onClick={() => alternarRegiao(r.id)}
-                        className={`rounded-full border px-3 py-1 text-xs font-medium ${on ? `${COR_REGIAO[r.id]} border-transparent text-white` : "bg-background"}`}>
+                        className={`min-h-8 rounded-full border px-3 text-[13px] ${on ? "border-primary bg-suave font-semibold text-primary" : "border-input bg-card text-slate-700"}`}>
                         {r.nome}
                       </button>
                     );
@@ -1329,16 +1182,16 @@ export default function Cruzeiros() {
               </div>
 
               <div className="space-y-2">
-                <p className="flex items-center gap-1 text-sm font-semibold"><CalendarDays className="h-4 w-4 text-primary" aria-hidden />Quando?</p>
+                <p className="text-xs font-semibold text-muted-foreground">Quando</p>
                 <div className="flex flex-wrap gap-1.5">
-                  <button type="button" className="rounded-full border px-3 py-1 text-xs" onClick={() => periodoRapido(hoje, somaDias(hoje, 30))}>Próximos 30 dias</button>
+                  <button type="button" className="min-h-8 rounded-full border border-input bg-card text-slate-700 px-3 text-[13px]" onClick={() => periodoRapido(hoje, somaDias(hoje, 30))}>Próximos 30 dias</button>
                   {meses.map((m) => (
                     <button key={m} type="button" aria-pressed={f.de === `${m}-01` && f.ate === fimDoMes(m)} onClick={() => periodoRapido(`${m}-01`, fimDoMes(m))}
-                      className={`rounded-full border px-3 py-1 text-xs ${f.de === `${m}-01` && f.ate === fimDoMes(m) ? "border-primary bg-primary text-primary-foreground" : ""}`}>
+                      className={`min-h-8 rounded-full border px-3 text-[13px] ${f.de === `${m}-01` && f.ate === fimDoMes(m) ? "border-primary bg-suave font-semibold text-primary" : "border-input bg-card text-slate-700"}`}>
                       {`${nomeMes(m).slice(0, 3)}/${m.slice(0, 4)}`}
                     </button>
                   ))}
-                  <button type="button" className="rounded-full border px-3 py-1 text-xs" onClick={() => periodoRapido("", "")}>Qualquer data</button>
+                  <button type="button" className="min-h-8 rounded-full border border-input bg-card text-slate-700 px-3 text-[13px]" onClick={() => periodoRapido("", "")}>Qualquer data</button>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div><Label htmlFor="c-de" className="text-xs">Embarque de</Label><Input id="c-de" type="date" value={f.de} onChange={(e) => set("de", e.target.value)} /></div>
@@ -1348,23 +1201,23 @@ export default function Cruzeiros() {
               </div>
 
               <div className="space-y-2">
-                <p className="flex items-center gap-1 text-sm font-semibold"><Ship className="h-4 w-4 text-primary" aria-hidden />Companhia e navio <span className="font-normal text-muted-foreground">(opcional)</span></p>
+                <p className="text-xs font-semibold text-muted-foreground">Companhia e navio <span className="font-normal text-muted-foreground">(opcional)</span></p>
                 <div className="grid grid-cols-2 gap-2">
                   <div><Label htmlFor="c-cia" className="text-xs">Companhia</Label>
-                    <select id="c-cia" className="h-10 w-full rounded-md border bg-background px-2 text-sm" value={f.companhia}
+                    <select id="c-cia" className="h-11 w-full rounded-[10px] border border-input bg-card px-2.5 text-sm" value={f.companhia}
                       onChange={(e) => setF((x) => ({ ...x, companhia: e.target.value, navio: x.navio && naviosLista.find((n) => n.nome === x.navio)?.cia !== e.target.value ? "" : x.navio }))}>
                       <option value="">Todas</option>
                       {ciasComSaidas.map((c) => <option key={c.nome} value={c.nome}>{c.nome} ({c.qtd})</option>)}
                       {!!ciasSemSaidas.length && <optgroup label="Sem saídas cadastradas (só nos links)">{ciasSemSaidas.map((c) => <option key={c} value={c}>{c}</option>)}</optgroup>}
                     </select></div>
                   <div><Label htmlFor="c-navio" className="text-xs">Navio</Label>
-                    <select id="c-navio" className="h-10 w-full rounded-md border bg-background px-2 text-sm" value={f.navio}
+                    <select id="c-navio" className="h-11 w-full rounded-[10px] border border-input bg-card px-2.5 text-sm" value={f.navio}
                       onChange={(e) => { const n = naviosLista.find((x) => x.nome === e.target.value); setF((x) => ({ ...x, navio: e.target.value, companhia: n ? n.cia : x.companhia })); }}>
                       <option value="">{f.companhia ? `Todos da ${f.companhia}` : "Todos"}</option>
                       {naviosLista.filter((n) => !f.companhia || n.cia === f.companhia).map((n) => <option key={n.nome} value={n.nome}>{n.nome}{f.companhia ? "" : ` · ${n.cia}`} ({n.qtd})</option>)}
                     </select></div>
                 </div>
-                {(f.companhia || f.navio) && <button type="button" className="text-xs text-blue-700 underline" onClick={() => setF((x) => ({ ...x, companhia: "", navio: "" }))}>Limpar companhia e navio</button>}
+                {(f.companhia || f.navio) && <button type="button" className="text-xs text-primary underline" onClick={() => setF((x) => ({ ...x, companhia: "", navio: "" }))}>Limpar companhia e navio</button>}
               </div>
 
               <button type="button" className="flex w-full items-center justify-between rounded-md bg-muted px-3 py-2 text-sm" aria-expanded={maisFiltros} onClick={() => setMaisFiltros(!maisFiltros)}>
@@ -1391,7 +1244,7 @@ export default function Cruzeiros() {
                       <div><Label htmlFor="c-ad" className="text-xs">Adultos</Label><CampoNumero id="c-ad" min={1} max={12} value={adultos} onChange={setAdultos} /></div>
                       <div><Label htmlFor="c-cab" className="text-xs">Cabines</Label><CampoNumero id="c-cab" min={1} max={6} value={cabines} onChange={setCabines} /></div>
                       <div className="col-span-2"><Label htmlFor="c-tipo" className="text-xs">Tipo de cabine</Label>
-                        <select id="c-tipo" className="h-10 w-full rounded-md border bg-background px-2 text-sm" value={tipoCabine} onChange={(e) => setTipoCabine(e.target.value as Monitorado["cabin_type"])}>
+                        <select id="c-tipo" className="h-11 w-full rounded-[10px] border border-input bg-card px-2.5 text-sm" value={tipoCabine} onChange={(e) => setTipoCabine(e.target.value as Monitorado["cabin_type"])}>
                           <option value="qualquer">Qualquer</option><option value="interna">Interna</option><option value="externa">Externa (janela)</option><option value="varanda">Com varanda</option><option value="suite">Suíte</option>
                         </select></div>
                     </div>
@@ -1401,9 +1254,9 @@ export default function Cruzeiros() {
                 </div>
               )}
 
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                <Button className="text-base font-bold" size="lg" onClick={buscar}><Search className="mr-2 h-5 w-5" aria-hidden />BUSCAR AGORA</Button>
-                <Button size="lg" variant="outline" className="border-primary text-primary" onClick={() => pedirAlerta(null)}><Bell className="mr-2 h-5 w-5" aria-hidden />Alertar esta busca</Button>
+              <div className="grid grid-cols-2 gap-2">
+                <Button variant="outline" className="h-12 rounded-xl border-primary px-2 text-[15px] font-bold text-primary hover:text-primary" onClick={buscar}><Search className="mr-1 h-4 w-4" aria-hidden />Ver preços agora</Button>
+                <Button className="h-12 rounded-xl px-2 text-[15px] font-bold" onClick={() => pedirAlerta(null)}><Bell className="mr-1 h-4 w-4" aria-hidden />Salvar alerta</Button>
               </div>
             </section>
 
@@ -1442,7 +1295,7 @@ export default function Cruzeiros() {
                   return (
                     <div key={g.chave} className="space-y-2">
                       {g.titulo && (
-                        <div className="sticky top-16 z-10 flex items-center justify-between gap-2 rounded-md bg-sky-50 px-3 py-1.5 text-sm text-sky-950 shadow-sm">
+                        <div className="sticky top-[3.75rem] z-10 flex items-center justify-between gap-2 bg-background py-2 text-sm">
                           <span className="font-semibold">{g.titulo} <span className="font-normal">· {g.itens.length}</span></span>
                           {mg && <span className="text-xs">desde <b>{fmtPreco(mg.preco.price, mg.preco.currency)}</b></span>}
                         </div>
@@ -1474,7 +1327,7 @@ export default function Cruzeiros() {
             }} />
         ) : (
           <div className="rounded-lg border p-4 text-center text-sm">
-            Para criar e ver alertas, <button type="button" className="text-blue-700 underline" onClick={() => setAuthOpen(true)}>entre na sua conta</button>.
+            Para criar e ver alertas, <button type="button" className="text-primary underline" onClick={() => setAuthOpen(true)}>entre na sua conta</button>.
           </div>
         ))}
 

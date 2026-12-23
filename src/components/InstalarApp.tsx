@@ -19,7 +19,7 @@ const Passo = ({ n, children }: { n: number; children: React.ReactNode }) => (
 const ENDERECO = endereco();
 const CURTO = enderecoCurto();
 
-const InstalarApp = ({ variante = "botao" }: { variante?: "botao" | "link" }) => {
+const InstalarApp = ({ variante = "botao", onInstalado }: { variante?: "botao" | "link" | "convite"; onInstalado?: () => void }) => {
   const { instalado, podeInstalarDireto, aparelho, foraDoSafari, instalar } = useInstalarApp();
   const [aberto, setAberto] = useState(false);
   if (instalado) {
@@ -35,7 +35,7 @@ const InstalarApp = ({ variante = "botao" }: { variante?: "botao" | "link" }) =>
   const clicar = async () => {
     if (podeInstalarDireto) {
       const ok = await instalar();
-      if (ok) toast.success("App instalado! Procure o ícone “Alerta Viagem” na tela inicial.");
+      if (ok) { toast.success("App instalado! Procure o ícone “Alerta Viagem” na tela inicial."); onInstalado?.(); }
       return;
     }
     setAberto(true);
@@ -43,8 +43,12 @@ const InstalarApp = ({ variante = "botao" }: { variante?: "botao" | "link" }) =>
 
   return (
     <>
-      {variante === "link" ? (
-        <button type="button" onClick={() => void clicar()} className="flex items-center gap-1 text-xs font-medium text-blue-700 underline">
+      {variante === "convite" ? (
+        <button type="button" onClick={() => void clicar()} className="flex h-11 items-center justify-center gap-1.5 rounded-[10px] bg-primary text-sm font-semibold text-primary-foreground">
+          <Download className="h-4 w-4" aria-hidden />Baixar o app
+        </button>
+      ) : variante === "link" ? (
+        <button type="button" onClick={() => void clicar()} className="flex items-center gap-1 text-xs font-medium text-primary underline">
           <Smartphone className="h-4 w-4" aria-hidden />Baixar e instalar o app no celular
         </button>
       ) : (

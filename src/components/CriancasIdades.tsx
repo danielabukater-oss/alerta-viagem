@@ -40,7 +40,7 @@ export default function CriancasIdades({ id, idades, onChange, max = 8, momento 
                 id={`${id}-${i}`}
                 value={v}
                 onChange={(e) => onChange(idades.map((x, j) => (j === i ? Number(e.target.value) : x)))}
-                className={`h-10 w-full rounded-md border bg-background px-2 text-sm ${v < 0 ? "border-destructive text-muted-foreground" : ""}`}
+                className={`h-11 w-full rounded-[10px] border border-input bg-card px-2.5 text-sm ${v < 0 ? "border-destructive text-muted-foreground" : ""}`}
               >
                 <option value={SEM_IDADE} disabled>Escolha…</option>
                 {Array.from({ length: 18 }, (_, n) => <option key={n} value={n}>{rotuloIdade(n)}</option>)}

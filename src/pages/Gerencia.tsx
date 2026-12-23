@@ -5,7 +5,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Activity, AlertTriangle, Smartphone, Ban, BedDouble, CheckCircle2, Clock, KeyRound, ListChecks, Plane, RefreshCw, Ship, ShieldCheck, Trash2, Unlock, Users, XCircle } from "lucide-react";
+import { Activity, AlertTriangle, Smartphone, Ban, BedDouble, CheckCircle2, Clock, KeyRound, ListChecks, Plane, RefreshCw, Ship, Trash2, Unlock, Users, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import SiteHeader from "@/components/SiteHeader";
@@ -261,9 +261,9 @@ const Gerencia = () => {
   return (
     <div className="min-h-screen overflow-x-clip bg-background">
       {header}
-      <main className="mx-auto max-w-3xl space-y-4 px-3 pb-10 sm:px-4">
+      <main className="mx-auto max-w-3xl space-y-3 px-4 pb-10">
         <div className="pt-1">
-          <HeroSecao cor="gerencia" Icone={ShieldCheck} titulo="Gerência" subtitulo="Acompanhe as atualizações dos três sites, os erros e os usuários." numeros={[
+          <HeroSecao subtitulo="Acompanhe as atualizações dos três sites, os erros e os usuários." numeros={[
             { valor: lista.length, rotulo: "usuários" },
             { valor: m ? m.passagens.ativos + m.hoteis.ativos + m.cruzeiros.alertas_ativos : "—", rotulo: "alertas ativos (3 sites)" },
             { valor: m ? nErros : "—", rotulo: "pontos de atenção" },
@@ -272,10 +272,10 @@ const Gerencia = () => {
 
         <AbasSecao<Aba> rotulo="Seções da gerência" ativa={aba} onChange={setAba} abas={[
           { id: "geral", nome: "Visão geral", Icone: Activity },
-          { id: "atualizacoes", nome: "Atualizações", Icone: ListChecks, selo: m?.execucoes.length ?? null, corSelo: "bg-slate-600" },
-          { id: "erros", nome: "Erros", Icone: AlertTriangle, selo: m ? nErros : null, corSelo: nErros ? "bg-red-600" : "bg-green-600" },
-          { id: "app", nome: "App", Icone: Smartphone, selo: errosApp.data ? pendentesApp : null, corSelo: pendentesApp ? "bg-red-600" : "bg-green-600" },
-          { id: "usuarios", nome: "Usuários", Icone: Users, selo: lista.length || null, corSelo: "bg-blue-600" },
+          { id: "atualizacoes", nome: "Atualizações", Icone: ListChecks, selo: m?.execucoes.length ?? null },
+          { id: "erros", nome: "Erros", Icone: AlertTriangle, selo: m ? nErros : null },
+          { id: "app", nome: "App", Icone: Smartphone, selo: errosApp.data ? pendentesApp : null },
+          { id: "usuarios", nome: "Usuários", Icone: Users, selo: lista.length || null },
         ]} />
 
         {erroGeral && <p className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm">{erroAmigavel(erroGeral)}</p>}

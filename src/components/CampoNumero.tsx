@@ -60,7 +60,7 @@ export default function CampoNumero({ id, value, onChange, min, max, className =
     />
   );
   if (!botoes) return campo;
-  const btn = "flex h-10 w-8 shrink-0 items-center justify-center border border-input bg-muted/40 text-foreground disabled:opacity-40";
+  const btn = "flex h-11 w-8 shrink-0 items-center justify-center border border-input bg-muted/40 text-foreground disabled:opacity-40";
   return (
     <div className="flex min-w-0">
       <button type="button" className={`${btn} rounded-l-md`} aria-label="Diminuir" disabled={value <= min} onClick={() => passo(-1)}><Minus className="h-3.5 w-3.5" aria-hidden /></button>

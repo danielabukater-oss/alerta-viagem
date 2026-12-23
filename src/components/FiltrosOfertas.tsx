@@ -1,6 +1,7 @@
 // Filtros das abas "Ofertas" (Passagens, Hotéis, Cruzeiros): pílulas pequenas de múltipla escolha,
 // no mesmo estilo de Meus alertas. Nenhuma marcada = tudo. Linhas: Viagem, Destino e Situação do preço.
 import { useState } from "react";
+import { Chip, Organizar } from "@/components/PriceVisuals";
 
 export interface LinhaFiltro { chave: string; titulo: string; opcoes: { id: string; nome: string; qtd: number }[] }
 export type SelecaoFiltros = Record<string, Set<string>>;
@@ -43,27 +44,24 @@ export function useFiltrosOfertas() {
   return { sel, alternar, limpar, ativos };
 }
 
-export default function FiltrosOfertas({ linhas, sel, alternar, limpar, ativos }: { linhas: LinhaFiltro[] } & ReturnType<typeof useFiltrosOfertas>) {
-  if (!linhas.length) return null;
+/** Nova estrutura: "Todas" + as viagens como pílulas; agrupar, destino e situação ficam em "Filtros". */
+export default function FiltrosOfertas({ linhas, sel, alternar, limpar, ativos, children }: { linhas: LinhaFiltro[]; children?: React.ReactNode } & ReturnType<typeof useFiltrosOfertas>) {
+  const viagens = linhas.find((l) => l.chave === "viagem");
+  const outras = linhas.filter((l) => l.chave !== "viagem");
+  const nasOutras = outras.reduce((t, l) => t + (sel[l.chave]?.size ?? 0), 0);
   return (
-    <div className="space-y-1.5">
-      {linhas.map((l) => (
-        <div key={l.chave} className="flex flex-wrap items-center gap-1.5" role="group" aria-label={`Filtrar por ${l.titulo}`}>
-          <span className="w-16 shrink-0 text-xs text-muted-foreground">{l.titulo}</span>
-          {l.opcoes.map((o) => {
-            const on = !!sel[l.chave]?.has(o.id);
-            return (
-              <button key={o.id} type="button" aria-pressed={on} onClick={() => alternar(l.chave, o.id)}
-                className={`max-w-full truncate rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${on ? "border-emerald-600 bg-emerald-600 text-white" : "border-emerald-300 bg-white text-emerald-900"}`}>
-                {o.nome} <span className={on ? "opacity-80" : "text-muted-foreground"}>{o.qtd}</span>
-              </button>
-            );
-          })}
-        </div>
-      ))}
-      <p className="text-[11px] text-muted-foreground">
-        {ativos ? <>Mostrando só o que está marcado. <button type="button" className="text-blue-700 underline" onClick={limpar}>Mostrar tudo</button></> : "Toque para filtrar (dá para escolher mais de um)."}
-      </p>
+    <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtrar ofertas">
+      <Chip ligado={!ativos} onClick={limpar}>Todas</Chip>
+      {viagens?.opcoes.map((o) => <Chip key={o.id} ligado={!!sel.viagem?.has(o.id)} onClick={() => alternar("viagem", o.id)}><span className="truncate">{o.nome}</span></Chip>)}
+      <Organizar titulo="Filtros" ativos={nasOutras}>
+        {children}
+        {outras.map((l) => (
+          <div key={l.chave} className="space-y-1.5" role="group" aria-label={`Filtrar por ${l.titulo}`}>
+            <span className="text-xs font-semibold text-muted-foreground">{l.titulo}</span>
+            <div className="flex flex-wrap gap-1.5">{l.opcoes.map((o) => <Chip key={o.id} ligado={!!sel[l.chave]?.has(o.id)} onClick={() => alternar(l.chave, o.id)}><span className="truncate">{o.nome}</span> {o.qtd}</Chip>)}</div>
+          </div>
+        ))}
+      </Organizar>
     </div>
   );
 }

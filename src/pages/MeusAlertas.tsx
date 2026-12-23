@@ -6,8 +6,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
-import { BedDouble, Bell, CalendarDays, CheckSquare, ChevronDown, Clock, FileDown, Pause, Play, Trash2, ExternalLink, Lightbulb, Plane, Ship, Square, Tag, Wallet } from "lucide-react";
-import { Input } from "@/components/ui/input";
+import { BedDouble, CheckSquare, ChevronDown, Clock, FileDown, Pause, Play, Trash2, ExternalLink, Lightbulb, Plane, Ship, Square, Tag, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import SiteHeader from "@/components/SiteHeader";
 import AuthDialog from "@/components/AuthDialog";
@@ -462,7 +461,7 @@ export default function MeusAlertas() {
       <div className="min-h-screen bg-background">
         {header}
         <main className="mx-auto max-w-3xl px-3 py-10 text-center text-sm">
-          Para ver seus alertas, <button type="button" className="text-blue-700 underline" onClick={() => setAuthOpen(true)}>entre na sua conta</button>.
+          Para ver seus alertas, <button type="button" className="text-primary underline" onClick={() => setAuthOpen(true)}>entre na sua conta</button>.
         </main>
         {dialogs}
       </div>
@@ -476,7 +475,7 @@ export default function MeusAlertas() {
                   const marcado = sel.has(i.id);
                   const c = custo(i);
                   return (
-                    <li key={i.id} className={`rounded-xl border border-l-[6px] p-3 text-sm shadow-sm transition-colors ${t.borda} ${marcado ? "border-y-primary border-r-primary ring-2 ring-primary/40 " + t.fundo : "bg-background"} ${i.ativo ? "" : "opacity-70"}`}>
+                    <li key={i.id} className={`rounded-[14px] border border-l-4 bg-card p-3 text-sm transition-colors ${t.borda} ${marcado ? "border-y-primary border-r-primary ring-2 ring-primary/40 "  : ""} ${i.ativo ? "" : "opacity-70"}`}>
                       {/* O cartão inteiro marca/desmarca (mais fácil no celular). */}
                       <div className="flex cursor-pointer items-start gap-3" onClick={(e) => { if ((e.target as HTMLElement).closest("button, input, a")) return; alternar([i.id], !marcado); }}>
                         {!embutido && <span className={`mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white shadow ${t.bola}`}><t.Icone className="h-5 w-5" aria-hidden /></span>}
@@ -484,7 +483,7 @@ export default function MeusAlertas() {
                           <div className="flex flex-wrap items-center gap-1.5">
                             {!embutido && <span className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-semibold ${t.cls}`}>{t.nome}</span>}
                             {!i.ativo && <span className="rounded bg-slate-200 px-1.5 text-[11px] font-semibold text-slate-700">{i.situacao}</span>}
-                            {i.noAlvo && <span className="rounded bg-green-600 px-1.5 text-[11px] font-semibold text-white">No alvo</span>}
+                            {i.noAlvo && <span className="rounded bg-green-100 px-1.5 text-[11px] font-bold text-green-800">No alvo</span>}
                             {maisBaratos.has(i.id) && <span className="inline-flex items-center gap-1 rounded bg-emerald-100 px-1.5 text-[11px] font-semibold text-emerald-900"><Tag className="h-3 w-3" aria-hidden />Mais barato{modo === "viagem" && i.viagem ? " da viagem" : ""}</span>}
                           </div>
                           {!embutido && <p className="font-semibold leading-tight">{i.titulo}</p>}
@@ -500,12 +499,12 @@ export default function MeusAlertas() {
                         <div className="flex shrink-0 flex-col items-end gap-1 text-right">
                           <input type="checkbox" aria-label={`Incluir ${i.titulo} no resumo`} className="h-5 w-5 accent-primary" checked={marcado} onChange={(e) => alternar([i.id], e.target.checked)} />
                           {i.preco != null ? (
-                            <span className={`rounded-lg px-2 py-1 text-white shadow-sm ${i.noAlvo ? "bg-green-600" : "bg-slate-700"}`}>
-                              <span className="block text-base font-bold leading-tight">{ver(c ?? i.preco, i.moeda)}</span>
+                            <span className={`${i.noAlvo ? "text-green-700" : ""}`}>
+                              <span className="block whitespace-nowrap text-base font-extrabold leading-tight">{ver(c ?? i.preco, i.moeda)}</span>
                               <span className="block text-[10px] leading-tight opacity-90">{i.porPessoa ? `${ver(i.preco, i.moeda)}/pessoa` : i.tipo === "hotel" ? "estadia" : "estimado"}</span>
                             </span>
                           ) : <span className="rounded-lg bg-muted px-2 py-1 text-[11px] text-muted-foreground">sem preço ainda</span>}
-                          <button type="button" className="inline-flex items-center gap-1 text-xs font-medium text-blue-700 underline" onClick={() => abrir(i)}>Abrir <ExternalLink className="h-3 w-3" aria-hidden /></button>
+                          <button type="button" className="inline-flex items-center gap-1 text-xs font-medium text-primary underline" onClick={() => abrir(i)}>Abrir <ExternalLink className="h-3 w-3" aria-hidden /></button>
                         </div>
                       </div>
                       <div className="mt-2 flex gap-2 border-t pt-2">
@@ -523,9 +522,9 @@ export default function MeusAlertas() {
   return (
     <div className="min-h-screen overflow-x-clip bg-background pb-24">
       {header}
-      <main className="mx-auto max-w-3xl space-y-4 px-3 sm:px-4">
+      <main className="mx-auto max-w-3xl space-y-3 px-4">
         <div className="pt-1">
-          <HeroSecao cor="meus" Icone={Bell} titulo="Meus alertas" subtitulo="Planeje a viagem: escolha passagem, hotel e cruzeiro e veja quanto vai gastar e quantos dias ela dura." numeros={[
+          <HeroSecao subtitulo="Planeje a viagem: escolha passagem, hotel e cruzeiro e veja quanto vai gastar e quantos dias ela dura." numeros={[
             { valor: nomesViagens.length, rotulo: nomesViagens.length === 1 ? "viagem" : "viagens" },
             { valor: itens.filter((i) => i.ativo).length, rotulo: "alertas ativos" },
             { valor: marcados.length ? ver(totalBRL) : "—", rotulo: "total marcado" },
@@ -533,18 +532,18 @@ export default function MeusAlertas() {
         </div>
 
         {/* ---------- Planejador: quanto gasta e quanto tempo ---------- */}
-        <section className="space-y-3 rounded-2xl border-2 border-emerald-200 bg-gradient-to-br from-emerald-50 to-cyan-50 p-3 shadow-sm" aria-labelledby="planeje">
-          <h2 id="planeje" className="flex items-center gap-2 text-lg font-bold text-emerald-900"><Wallet className="h-5 w-5" aria-hidden />Planeje sua viagem</h2>
+        <section className="space-y-3 rounded-[14px] border bg-card p-3.5" aria-labelledby="planeje">
+          <h2 id="planeje" className="flex items-center gap-2 text-base font-bold"><Wallet className="h-5 w-5" aria-hidden />Planeje sua viagem</h2>
           {nomesViagens.length > 0 && (
             <div className="space-y-1">
-              <p className="text-xs text-emerald-900">Toque numa viagem para marcar tudo dela:</p>
+              <p className="text-xs text-muted-foreground">Toque numa viagem para marcar tudo dela:</p>
               <div className="flex flex-wrap gap-2">
                 {nomesViagens.map((n) => {
                   const ids = itens.filter((i) => i.viagem === n && (!soAtivos || i.ativo)).map((i) => i.id);
                   const ativa = ids.length > 0 && ids.every((id) => sel.has(id)) && sel.size === ids.length;
                   return (
                     <button key={n} type="button" aria-pressed={ativa} onClick={() => setSel(new Set(ids))}
-                      className={`rounded-full border-2 px-3 py-1 text-sm font-semibold ${ativa ? "border-emerald-600 bg-emerald-600 text-white" : "border-emerald-300 bg-white text-emerald-900"}`}>
+                      className={`min-h-8 rounded-full border px-3 text-[13px] ${ativa ? "border-primary bg-suave font-semibold text-primary" : "border-input bg-card text-slate-700"}`}>
                       {n} <span className="text-xs font-normal opacity-80">({ids.length})</span>
                     </button>
                   );
@@ -553,15 +552,15 @@ export default function MeusAlertas() {
             </div>
           )}
           {!marcados.length ? (
-            <p className="rounded-xl bg-white/70 p-3 text-sm text-emerald-900">
+            <p className="rounded-xl bg-muted p-3 text-sm">
               {nomesViagens.length ? "Escolha uma viagem acima ou marque os alertas na lista abaixo." : "Marque os alertas na lista abaixo (passagem, hotel, cruzeiro) para ver o total e os dias. Dica: dê o mesmo nome de viagem aos alertas para marcar tudo de uma vez."}
             </p>
           ) : (
             <>
               <div className="grid grid-cols-3 gap-2 text-center">
-                <div className="rounded-xl bg-white p-2 shadow-sm"><p className="text-lg font-bold text-emerald-700">{ver(totalBRL)}</p><p className="text-[11px] text-muted-foreground">total estimado</p></div>
-                <div className="rounded-xl bg-white p-2 shadow-sm"><p className="text-lg font-bold text-violet-700">{diasViagem != null ? `${diasViagem} dia${diasViagem > 1 ? "s" : ""}` : "—"}</p><p className="text-[11px] text-muted-foreground">{diasViagem != null && diasViagem > 1 ? `${diasViagem - 1} noite${diasViagem > 2 ? "s" : ""}` : "duração"}{aproximado && diasViagem != null ? " · aprox." : ""}</p></div>
-                <div className="rounded-xl bg-white p-2 shadow-sm"><p className="text-lg font-bold text-sky-700">{diasViagem && totalBRL ? ver(totalBRL / diasViagem) : "—"}</p><p className="text-[11px] text-muted-foreground">por dia</p></div>
+                <div className="rounded-xl bg-background p-2"><p className="text-lg font-extrabold">{ver(totalBRL)}</p><p className="text-[11px] text-muted-foreground">total estimado</p></div>
+                <div className="rounded-xl bg-background p-2"><p className="text-lg font-extrabold">{diasViagem != null ? `${diasViagem} dia${diasViagem > 1 ? "s" : ""}` : "—"}</p><p className="text-[11px] text-muted-foreground">{diasViagem != null && diasViagem > 1 ? `${diasViagem - 1} noite${diasViagem > 2 ? "s" : ""}` : "duração"}{aproximado && diasViagem != null ? " · aprox." : ""}</p></div>
+                <div className="rounded-xl bg-background p-2"><p className="text-lg font-extrabold">{diasViagem && totalBRL ? ver(totalBRL / diasViagem) : "—"}</p><p className="text-[11px] text-muted-foreground">por dia</p></div>
               </div>
               {totalBRL > 0 && (
                 <div className="space-y-1">
@@ -584,7 +583,7 @@ export default function MeusAlertas() {
                   const T = COR_TIPO[i.tipo];
                   const c = custo(i);
                   return (
-                    <li key={i.id} className="flex items-center gap-2 rounded-lg bg-white px-2 py-1.5 text-xs shadow-sm">
+                    <li key={i.id} className="flex items-center gap-2 rounded-lg bg-background px-2 py-1.5 text-xs">
                       <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-white ${T.bola}`}><T.Icone className="h-3.5 w-3.5" aria-hidden /></span>
                       <span className="w-24 shrink-0 font-medium">{i.inicio ? `${fmtData(i.inicio).slice(0, 5)}${i.fim && i.fim !== i.inicio ? ` → ${fmtData(i.fim).slice(0, 5)}` : ""}` : "sem data"}</span>
                       <span className="min-w-0 flex-1 truncate">{i.titulo}{i.duracao ? ` · ${i.duracao}` : ""}</span>
@@ -596,16 +595,16 @@ export default function MeusAlertas() {
               {[...totais.entries()].map(([m, v]) => <p key={m} className="text-xs text-amber-800">+ {ver(v, m)} em {m} (sem cotação do Banco Central agora, fora do total).</p>)}
               {!!convertidos.length && <p className="text-[11px] text-muted-foreground">Inclui preço convertido pelo câmbio oficial do Banco Central.</p>}
               {!!semPreco.length && <p className="text-xs text-amber-800">Ainda sem preço (fora da soma): {semPreco.map((i) => i.titulo).join(", ")}.</p>}
-              {aproximado && <p className="text-xs text-emerald-900">Período aproximado: há datas flexíveis ou alerta sem data.</p>}
+              {aproximado && <p className="text-xs text-muted-foreground">Período aproximado: há datas flexíveis ou alerta sem data.</p>}
               <p className="text-[11px] text-muted-foreground">Passagem: preço por pessoa × pessoas · hotel: total da estadia · cruzeiro: estimado por pessoa × passageiros. Preços das últimas verificações; confirme o valor final na loja.</p>
-              <Button className="w-full bg-gradient-to-r from-emerald-600 to-cyan-700 text-white hover:opacity-90" disabled={gerandoPdf} onClick={exportar}>
+              <Button className="w-full" disabled={gerandoPdf} onClick={exportar}>
                 <FileDown className="mr-1 h-4 w-4" aria-hidden />{gerandoPdf ? "Gerando PDF…" : `Exportar PDF (${marcados.length} ${marcados.length === 1 ? "item" : "itens"} + resumo)`}
               </Button>
             </>
           )}
         </section>
 
-        <div className="space-y-3 rounded-2xl border bg-card p-3 text-sm shadow-sm">
+        <div className="space-y-3 rounded-[14px] border bg-card p-3.5 text-sm">
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Categorias">
               {(["passagem", "hotel", "cruzeiro"] as Tipo[]).map((t) => {
@@ -626,7 +625,7 @@ export default function MeusAlertas() {
                   const on = viagensSel.has(v);
                   return (
                     <button key={v} type="button" aria-pressed={on} onClick={() => alternarViagem(v)}
-                      className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${on ? "border-emerald-600 bg-emerald-600 text-white" : "border-emerald-300 bg-white text-emerald-900"}`}>
+                      className={`min-h-8 rounded-full border px-3 text-[13px] ${on ? "border-primary bg-suave font-semibold text-primary" : "border-input bg-card text-slate-700"}`}>
                       {v === "__sem" ? "Sem viagem" : v}
                     </button>
                   );
@@ -634,11 +633,11 @@ export default function MeusAlertas() {
               </div>
             )}
             <p className="text-[11px] text-muted-foreground">
-              {cats.size || viagensSel.size ? <>Mostrando só o que está marcado. <button type="button" className="text-blue-700 underline" onClick={() => { setCats(new Set()); setViagensSel(new Set()); }}>Mostrar tudo</button></> : "Toque nas categorias ou viagens para ver só elas (dá para escolher mais de uma)."}
+              {cats.size || viagensSel.size ? <>Mostrando só o que está marcado. <button type="button" className="text-primary underline" onClick={() => { setCats(new Set()); setViagensSel(new Set()); }}>Mostrar tudo</button></> : "Toque nas categorias ou viagens para ver só elas (dá para escolher mais de uma)."}
             </p>
           </div>
           <ChaveAgrupar modo={modo} onChange={setModo} rotuloDestino="Categoria" />
-          <Button className="w-full bg-gradient-to-r from-emerald-600 to-cyan-700 text-white hover:opacity-90" onClick={sugerir} disabled={!visiveis.some((i) => i.preco != null)}>
+          <Button className="w-full" onClick={sugerir} disabled={!visiveis.some((i) => i.preco != null)}>
             <Lightbulb className="mr-1 h-4 w-4" aria-hidden />Sugerir a combinação mais barata
           </Button>
           <div className="flex flex-wrap gap-2">
@@ -673,7 +672,7 @@ export default function MeusAlertas() {
           const menor = comPreco.length ? Math.min(...comPreco) : null;
           const rotuloGrupo = modo === "viagem" ? "viagem" : "grupo";
           return (
-            <section key={g.chave} className={`space-y-2 rounded-2xl border p-3 ${modo === "destino" && COR_TIPO[g.chave as Tipo] ? COR_TIPO[g.chave as Tipo].fundo : "bg-card/60"}`}>
+            <section key={g.chave} className={`space-y-2 rounded-[14px] border p-3 ${modo === "destino" && COR_TIPO[g.chave as Tipo] ? COR_TIPO[g.chave as Tipo].fundo : "bg-card/60"}`}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left" aria-expanded={!fechado} onClick={() => setFechados((f) => ({ ...f, [g.chave]: !fechado }))}>
                   <ChevronDown className={`h-5 w-5 shrink-0 transition-transform ${fechado ? "-rotate-90" : ""}`} aria-hidden />
@@ -695,7 +694,7 @@ export default function MeusAlertas() {
       </main>
 
       {marcados.length > 0 && (
-        <div className="app-acima-barra fixed inset-x-0 bottom-0 z-30 bg-gradient-to-r from-emerald-600 to-cyan-700 text-white shadow-[0_-4px_16px_rgba(0,0,0,0.18)]">
+        <div className="app-acima-barra fixed inset-x-0 bottom-0 z-30 bg-primary text-primary-foreground shadow-[0_-4px_16px_rgba(0,0,0,0.18)]">
           <button type="button" className="mx-auto flex w-full max-w-3xl items-center justify-between gap-2 px-3 py-2.5 text-left sm:px-4" onClick={() => document.getElementById("planeje")?.scrollIntoView({ behavior: "smooth", block: "start" })}>
             <span className="flex min-w-0 items-center gap-2 text-sm font-semibold"><Wallet className="h-5 w-5 shrink-0" aria-hidden />
               <span className="truncate">{marcados.length} {marcados.length === 1 ? "item" : "itens"}{diasViagem != null ? ` · ${diasViagem} dia${diasViagem > 1 ? "s" : ""}` : ""}{aproximado && diasViagem != null ? " (aprox.)" : ""}</span>

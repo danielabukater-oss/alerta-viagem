@@ -63,7 +63,7 @@ export function LinksCompra({ principal, outros }: {
   return (
     <div className="space-y-1.5">
       {principal && (
-        <Button size="sm" asChild className="h-auto min-h-9 max-w-full whitespace-normal py-1.5 text-left">
+        <Button size="sm" asChild className="h-auto min-h-10 max-w-full whitespace-normal bg-green-700 py-1.5 text-left font-bold hover:bg-green-800">
           <a href={principal.url} target="_blank" rel="noopener noreferrer">{principal.rotulo}<ExternalLink className="ml-1 h-3 w-3 shrink-0" aria-hidden /></a>
         </Button>
       )}

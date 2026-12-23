@@ -60,7 +60,7 @@ export function EngineLinks({ input, price, mainLabel, size = "sm" }: { input: F
   const p = getPreferredLink(input, engine);
   const others = ENGINES.filter((e) => e.key !== p.key && p.links[e.key]);
   return <div className="space-y-1.5">
-    <Button size={size} asChild className="h-auto min-h-9 max-w-full whitespace-normal text-left py-1.5"><a href={p.url} target="_blank" rel="noopener noreferrer">{mainLabel ? `${mainLabel} · ` : ""}Ver no {p.label} (R$){price != null ? ` ${brl(price)}` : ""}<ExternalLink className="w-3 h-3 ml-1 shrink-0" aria-hidden /></a></Button>
+    <Button size={size} asChild className="h-auto min-h-10 max-w-full whitespace-normal bg-green-700 py-1.5 text-left font-bold hover:bg-green-800"><a href={p.url} target="_blank" rel="noopener noreferrer">{mainLabel ? `${mainLabel} · ` : ""}Ver no {p.label} (R$){price != null ? ` ${brl(price)}` : ""}<ExternalLink className="w-3 h-3 ml-1 shrink-0" aria-hidden /></a></Button>
     <p className="text-xs text-muted-foreground flex flex-wrap gap-x-2 gap-y-1">Abrir em:{others.map((e, i) => <span key={e.key}><a className="text-primary underline" href={p.links[e.key]!} target="_blank" rel="noopener noreferrer">{e.label}</a>{i < others.length - 1 ? " ·" : ""}</span>)}</p>
   </div>;
 }
@@ -113,7 +113,7 @@ export function AirlineTable({ rows, origin }: { rows: AirlinePrice[]; origin: s
       <p className="text-xs text-muted-foreground">{flightNumberText(r.flight_number_label)} · {r.transfers ? stopText(r.transfers, r.stops) : "Direto"}</p>{r.one_way_fallback && <OneWayBadge />}
       <div className="flex items-center justify-between gap-2 text-xs"><span>{dates(r)}{r.near_date && <span className="ml-1 text-secondary">· Data próxima</span>}</span>{r.destination && <a className="text-primary underline shrink-0" href={p.url} target="_blank" rel="noopener noreferrer">Abrir no {p.label}</a>}</div>
     </li>)}</ul>
-    <div className="hidden sm:block"><table className="w-full text-sm text-left"><thead><tr className="border-b text-muted-foreground"><th className="py-2">Companhia</th><th>Preço</th><th>Voo</th><th>Paradas</th><th>Datas</th><th>Abrir</th></tr></thead><tbody>{items.map(({ r, p }, i) =>
+    <div className="hidden overflow-x-auto sm:block"><table className="w-full text-sm text-left"><thead><tr className="border-b text-muted-foreground"><th className="py-2">Companhia</th><th>Preço</th><th>Voo</th><th>Paradas</th><th>Datas</th><th>Abrir</th></tr></thead><tbody>{items.map(({ r, p }, i) =>
     <tr key={`${r.code}-${i}`} className="border-b border-border/50"><td className="py-2 pr-2">{name(r)}</td><td className="font-semibold pr-2">{brl(r.price)}</td><td className="pr-2">{flightNumberText(r.flight_number_label).replace(/^Voo /, "")}</td><td className="pr-2">{r.transfers ? stopText(r.transfers, r.stops) : "Direto"}</td><td className="pr-2">{dates(r)}{r.near_date && <span className="block text-xs text-secondary">Data próxima</span>}</td><td>{r.destination && <Button size="sm" variant="link" className="px-0" asChild><a href={p.url} target="_blank" rel="noopener noreferrer">{p.label}</a></Button>}</td></tr>
   )}</tbody></table></div></div>;
 }

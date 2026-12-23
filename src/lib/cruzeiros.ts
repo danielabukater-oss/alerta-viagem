@@ -590,13 +590,14 @@ export function situacaoAlerta(preco: Preco | null, alvo: number | null, base: B
   if (c.diferenca <= 0) return "atingido";
   return c.pct <= 10 ? "perto" : "acima";
 }
-export const COR_SITUACAO: Record<SituacaoAlerta, { cartao: string; texto: string; rotulo: string }> = {
-  atingido: { cartao: "border-green-500 bg-green-50", texto: "text-green-800", rotulo: "Alvo atingido" },
-  perto: { cartao: "border-amber-400 bg-amber-50", texto: "text-amber-800", rotulo: "Perto do alvo" },
-  acima: { cartao: "border-red-300 bg-red-50/50", texto: "text-red-800", rotulo: "Acima do alvo" },
-  sem_preco: { cartao: "border-slate-200", texto: "text-slate-600", rotulo: "Aguardando preço" },
-  sem_alvo: { cartao: "border-blue-200 bg-blue-50/40", texto: "text-blue-800", rotulo: "Sem alvo definido" },
-  nao_comparavel: { cartao: "border-slate-200", texto: "text-slate-600", rotulo: "Moeda diferente do alvo" },
+const NEUTRO = { selo: "bg-slate-100 text-slate-600", texto: "text-slate-600" };
+export const COR_SITUACAO: Record<SituacaoAlerta, { selo: string; texto: string; rotulo: string }> = {
+  atingido: { selo: "bg-green-100 text-green-800", texto: "text-green-700", rotulo: "No alvo" },
+  perto: { selo: "bg-orange-100 text-orange-800", texto: "text-orange-800", rotulo: "Perto do alvo" },
+  acima: { ...NEUTRO, rotulo: "Acima do alvo" },
+  sem_preco: { ...NEUTRO, rotulo: "Aguardando preço" },
+  sem_alvo: { ...NEUTRO, rotulo: "Sem alvo" },
+  nao_comparavel: { ...NEUTRO, rotulo: "Moeda diferente do alvo" },
 };
 
 // ---------------- Melhores opções do alerta (agrupadas de forma inteligente) ----------------

@@ -10,8 +10,8 @@ export const CANAIS = [
 export default function CanalAviso({ id, valor, onChange, semPadrao = false }: { id: string; valor: string; onChange: (v: string) => void; semPadrao?: boolean }) {
   return (
     <div className="space-y-1">
-      <label htmlFor={id} className="text-xs font-medium">Avisar por</label>
-      <select id={id} className="h-10 w-full rounded-md border bg-background px-2 text-sm" value={valor} onChange={(e) => onChange(e.target.value)}>
+      <label htmlFor={id} className="text-xs font-semibold text-muted-foreground">Avisar por</label>
+      <select id={id} className="h-11 w-full rounded-[10px] border border-input bg-card px-2.5 text-sm" value={valor} onChange={(e) => onChange(e.target.value)}>
         {CANAIS.filter((c) => !semPadrao || c.id).map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
       </select>
     </div>

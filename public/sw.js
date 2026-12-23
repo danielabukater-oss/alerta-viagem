@@ -2,7 +2,7 @@
 // Regra: o app SEMPRE busca dados atuais na internet (preços, alertas, login nunca vêm do cache).
 // O cache só guarda a "casca" do app (arquivos de /assets com nome versionado, ícones) para abrir rápido
 // e mostrar uma tela de "sem internet" em vez de erro quando o celular está offline.
-const VERSAO = "av-2026-12-22";
+const VERSAO = "av-2026-12-23";
 const CASCA = `casca-${VERSAO}`;
 const BASE = new URL("./", self.location.href).pathname; // pasta do site ("/alerta-viagem/" no GitHub Pages)
 

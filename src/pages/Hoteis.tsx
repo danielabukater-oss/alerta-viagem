@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { BedDouble, Bell, BookmarkPlus, ChevronDown, ChevronLeft, ChevronRight, ExternalLink, Hotel, LocateFixed, MapPin, Plus, Search, Tag, Trash2 } from "lucide-react";
+import { BedDouble, BookmarkPlus, ChevronDown, ChevronLeft, ChevronRight, ExternalLink, Hotel, LocateFixed, MapPin, Plus, Search, Tag, Trash2, List } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import SalvarAlerta, { NOVA_VIAGEM, SEM_VIAGEM } from "@/components/SalvarAlerta";
@@ -12,12 +12,13 @@ import { hoteisVisiveis } from "@/lib/features";
 import { buscarPrecosLocal, combinacoes, linkBookingHotel, ofertasBooking, type ObsBooking } from "@/lib/hotelBuscaLocal";
 import HotelMap from "@/components/HotelMap";
 import CampoNumero from "@/components/CampoNumero";
-import { hojeSP, lerReais, limparReais } from "@/lib/datas";
+import { hojeSP, lerReais } from "@/lib/datas";
 import { normalizarBooking, type LinksAuto } from "@/lib/linksAuto";
 import CriancasIdades, { idadesOk } from "@/components/CriancasIdades";
 import HotelAlertsPanel, { useHotelAlerts } from "@/components/HotelAlertsPanel";
 import HotelBestOffers, { contarOfertasHotel, ofertasDeHotel } from "@/components/HotelBestOffers";
-import { AbasSecao, encerrado, situacaoPreco } from "@/components/PriceVisuals";
+import ConviteApp from "@/components/ConviteApp";
+import { AbasSecao, Segmentado, situacaoPreco } from "@/components/PriceVisuals";
 import SiteHeader from "@/components/SiteHeader";
 import HeroSecao from "@/components/HeroSecao";
 import AuthDialog from "@/components/AuthDialog";
@@ -202,7 +203,7 @@ function AdicionarPorLink({ link, onSalvar }: { link: HotelDoLink; onSalvar: (h:
       <p className="text-sm font-medium">{link.curto ? "Link curto de compartilhamento da Booking" : `Link da ${link.fonte} reconhecido`}</p>
       <p className="text-[11px] text-muted-foreground">
         {link.curto ? (
-          <>Esse tipo de link não mostra qual é o hotel. Escreva o nome e a cidade abaixo, ou <a className="text-blue-700 underline" href={link.curto} target="_blank" rel="noreferrer">abra o link</a> e cole aqui o endereço completo da página (booking.com/hotel/…).</>
+          <>Esse tipo de link não mostra qual é o hotel. Escreva o nome e a cidade abaixo, ou <a className="text-primary underline" href={link.curto} target="_blank" rel="noreferrer">abra o link</a> e cole aqui o endereço completo da página (booking.com/hotel/…).</>
         ) : link.tripadvisor_key ? "Com o link do TripAdvisor o site já consegue trazer preços de várias lojas (Booking, Agoda, Trip.com…). Confira o nome e a cidade:" : "Com o link da Booking o site abre o hotel direto com as suas datas. Para ter preço automático, cole também o link do TripAdvisor. Confira o nome e a cidade:"}
       </p>
       <Input aria-label="Nome do hotel" placeholder="Nome do hotel" value={nome} onChange={(e) => setNome(e.target.value)} />
@@ -215,8 +216,8 @@ function AdicionarPorLink({ link, onSalvar }: { link: HotelDoLink; onSalvar: (h:
 function Secao({ titulo, aberta = true, children }: { titulo: string; aberta?: boolean; children: React.ReactNode }) {
   const [open, setOpen] = useState(aberta);
   return (
-    <section className="rounded-lg border bg-card">
-      <button type="button" className="flex w-full items-center justify-between px-3 py-2 text-left font-semibold" onClick={() => setOpen(!open)}>
+    <section className="rounded-[14px] border bg-card">
+      <button type="button" className="flex w-full items-center justify-between min-h-11 px-3 py-2 text-left text-sm font-bold" onClick={() => setOpen(!open)}>
         <span>{titulo}</span>
         <ChevronDown className={`h-4 w-4 transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
@@ -369,7 +370,7 @@ function EscolherHotel({ onSalvar, onSalvarManual, onSalvarLink }: { onSalvar: (
                 <div className="space-y-1">
                   <Label htmlFor="h-estado" className="text-xs">Estado</Label>
                   {brasil ? (
-                    <select id="h-estado" className="h-10 w-full rounded-md border bg-background px-2 text-sm" value={f.estado} onChange={(e) => set("estado", e.target.value)}>
+                    <select id="h-estado" className="h-11 w-full rounded-[10px] border border-input bg-card px-2.5 text-sm" value={f.estado} onChange={(e) => set("estado", e.target.value)}>
                       <option value="">Todos</option>
                       {ESTADOS_BR.map((e) => <option key={e.uf} value={e.nome}>{e.uf} — {e.nome}</option>)}
                     </select>
@@ -422,7 +423,7 @@ function EscolherHotel({ onSalvar, onSalvarManual, onSalvarLink }: { onSalvar: (
                   {manual === "nome" ? (
                     <AdicionarManual nomeInicial={f.nome} ponto={null} onSalvar={onSalvarManual} onFechar={() => setManual(null)} />
                   ) : (
-                    <button type="button" className="text-blue-700 underline" onClick={() => setManual("nome")}>Ou adicionar manualmente</button>
+                    <button type="button" className="text-primary underline" onClick={() => setManual("nome")}>Ou adicionar manualmente</button>
                   )}
                 </div>
               )}
@@ -531,8 +532,8 @@ function LinksAchados({ hotel, onAtualizar }: { hotel: HotelRow; onAtualizar: ()
         <p><b>Achei um hotel parecido — é este?</b> {nomes}</p>
         {la.motivo && <p>{la.motivo}</p>}
         <div className="mt-1 flex flex-wrap gap-3">
-          {bk?.url && <a className="text-blue-700 underline" href={bk.url} target="_blank" rel="noreferrer">ver na Booking</a>}
-          {ta?.key && <a className="text-blue-700 underline" href={`https://www.tripadvisor.com.br/Hotel_Review-${ta.key}`} target="_blank" rel="noreferrer">ver no TripAdvisor</a>}
+          {bk?.url && <a className="text-primary underline" href={bk.url} target="_blank" rel="noreferrer">ver na Booking</a>}
+          {ta?.key && <a className="text-primary underline" href={`https://www.tripadvisor.com.br/Hotel_Review-${ta.key}`} target="_blank" rel="noreferrer">ver no TripAdvisor</a>}
           <Button size="sm" className="h-7" disabled={salvando} onClick={confirmar}>Sim, é este</Button>
           <Button size="sm" variant="outline" className="h-7" disabled={salvando} onClick={naoEEste}>Não é</Button>
         </div>
@@ -605,7 +606,7 @@ function CardHotel({ hotel, ativo, onAtivar, onAtualizar, onRemover, onBuscar }:
   };
 
   return (
-    <li className={`rounded-lg border p-3 text-sm ${ativo ? "ring-2 ring-primary" : ""}`}>
+    <li className={`rounded-[14px] border bg-card p-3 text-sm ${ativo ? "border-2 border-primary" : ""}`}>
       <div className="flex items-start gap-2">
         <button type="button" className="min-w-0 flex-1 text-left" onClick={onAtivar}>
           <p className="truncate font-semibold">{hotel.name}</p>
@@ -618,7 +619,7 @@ function CardHotel({ hotel, ativo, onAtivar, onAtualizar, onRemover, onBuscar }:
 
       <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
         {hotel.lat !== null && hotel.lon !== null && (
-          <a className="inline-flex items-center gap-1 text-blue-700 underline" href={linkGoogleMaps(hotel.lat, hotel.lon)} target="_blank" rel="noreferrer">
+          <a className="inline-flex items-center gap-1 text-primary underline" href={linkGoogleMaps(hotel.lat, hotel.lon)} target="_blank" rel="noreferrer">
             <MapPin className="h-3 w-3" /> Abrir no Google Maps
           </a>
         )}
@@ -629,7 +630,7 @@ function CardHotel({ hotel, ativo, onAtivar, onAtualizar, onRemover, onBuscar }:
       <p className="mt-1 truncate text-xs">
         Site oficial:{" "}
         {hotel.official_url ? (
-          <a className="text-blue-700 underline" href={hotel.official_url} target="_blank" rel="noreferrer">{hotel.official_url}</a>
+          <a className="text-primary underline" href={hotel.official_url} target="_blank" rel="noreferrer">{hotel.official_url}</a>
         ) : (
           <span className="text-muted-foreground">vazio — o robô vai procurar</span>
         )}
@@ -650,10 +651,10 @@ function CardHotel({ hotel, ativo, onAtivar, onAtualizar, onRemover, onBuscar }:
         ) : (
           <>
             <span className="text-amber-700">{hotel.links_auto?.status === "nao_encontrado" ? "o robô não achou este hotel no TripAdvisor — cole o link." : "ainda sem TripAdvisor — o robô procura sozinho na próxima rodada (toda madrugada)."}</span>{" "}
-            <a className="text-blue-700 underline" target="_blank" rel="noreferrer"
+            <a className="text-primary underline" target="_blank" rel="noreferrer"
               href={`https://www.google.com/search?q=${encodeURIComponent(`${hotel.name} ${hotel.city ?? ""} tripadvisor Hotel_Review`)}`}>Achar no TripAdvisor</a>
             {" · "}
-            <button type="button" className="text-blue-700 underline" onClick={() => setEditando(true)}>colar o link</button>
+            <button type="button" className="text-primary underline" onClick={() => setEditando(true)}>colar o link</button>
           </>
         )}
       </p>
@@ -709,7 +710,7 @@ function EscolherCadastrado({ hoteis, ativoId, onEscolher, onCadastrar }: {
   if (!hoteis.length) {
     return (
       <div className="rounded-lg border border-dashed p-6 text-center text-sm">
-        <Hotel className="mx-auto mb-2 h-8 w-8 text-amber-600" aria-hidden />
+        <Hotel className="mx-auto mb-2 h-8 w-8 text-primary" aria-hidden />
         <p className="font-medium">Nenhum hotel cadastrado ainda</p>
         <p className="mt-1 text-muted-foreground">Cadastre o hotel (pelo nome, mapa ou link da Booking/TripAdvisor) e depois busque os preços aqui.</p>
         <Button className="mt-3" onClick={onCadastrar}><Plus className="mr-1 h-4 w-4" aria-hidden />Cadastrar hotel</Button>
@@ -717,18 +718,14 @@ function EscolherCadastrado({ hoteis, ativoId, onEscolher, onCadastrar }: {
     );
   }
   return (
-    <section className="space-y-2 rounded-lg border bg-card p-3">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="flex items-center gap-2 text-sm font-semibold"><Hotel className="h-4 w-4 text-amber-600" aria-hidden />Qual hotel?</h2>
-        <Button size="sm" variant="ghost" className="h-auto px-2 py-1 text-xs" onClick={onCadastrar}><Plus className="mr-1 h-3.5 w-3.5" aria-hidden />Cadastrar outro</Button>
-      </div>
+    <section className="space-y-2" aria-label="Hotéis cadastrados">
       <ul className="grid gap-1.5 sm:grid-cols-2">
         {hoteis.map((h) => {
           const sel = h.id === ativoId;
           return (
             <li key={h.id}>
               <button type="button" aria-pressed={sel} onClick={() => onEscolher(h.id)}
-                className={`w-full rounded-md border px-3 py-2 text-left text-sm ${sel ? "border-primary bg-primary/5 ring-2 ring-primary" : "hover:bg-muted"}`}>
+                className={`w-full rounded-[10px] border px-3 py-2.5 text-left text-sm ${sel ? "border-2 border-primary bg-suave" : "bg-card"}`}>
                 <span className="block truncate font-medium">{h.name}</span>
                 <span className="block truncate text-xs text-muted-foreground">{[h.city, h.country].filter(Boolean).join(" · ") || "—"}</span>
               </button>
@@ -904,17 +901,11 @@ function BuscarPrecos({ hotel, userId, viagens, onSalvou }: { hotel: HotelRow; u
     </li>
   );
 
-  const sel = "h-10 w-full rounded-md border bg-background px-2 text-sm";
+  const sel = "h-11 w-full rounded-[10px] border border-input bg-card px-2.5 text-sm";
 
   return (
-    <Secao titulo={`Preços — ${hotel.name}`}>
-      <div className="grid grid-cols-2 gap-1 rounded-md bg-muted p-1 text-sm">
-        {(["exact", "flexible"] as const).map((m) => (
-          <button key={m} type="button" onClick={() => setModo(m)} className={`rounded px-2 py-1 ${modo === m ? "bg-background font-semibold shadow" : ""}`}>
-            {m === "exact" ? "Datas fixas" : "Datas flexíveis"}
-          </button>
-        ))}
-      </div>
+    <div className="space-y-3">
+      <Segmentado rotulo="Datas" valor={modo} onChange={(v) => setModo(v)} opcoes={[{ id: "exact" as const, nome: "Datas exatas" }, { id: "flexible" as const, nome: "Flexível" }]} />
       {modo === "exact" ? (
         <div className="grid grid-cols-2 gap-2">
           <div><Label className="text-xs">Check-in</Label><Input type="date" min={hoje} value={checkIn} onChange={(e) => setCheckIn(e.target.value)} /></div>
@@ -936,7 +927,7 @@ function BuscarPrecos({ hotel, userId, viagens, onSalvou }: { hotel: HotelRow; u
           <p className="col-span-2 text-[11px] text-muted-foreground">São testadas até 6 combinações de datas; cada oferta mostra as datas exatas.</p>
         </div>
       )}
-      <div className="space-y-3 rounded-lg border bg-muted/30 p-3">
+      <div className="space-y-3">
         <div className="grid grid-cols-2 gap-3">
           <div><Label className="text-xs" htmlFor="h-adultos">Adultos</Label><CampoNumero id="h-adultos" min={1} max={16} value={adultos} onChange={setAdultos} /></div>
           <div><Label className="text-xs" htmlFor="h-quartos">Quartos</Label><CampoNumero id="h-quartos" min={1} max={8} value={quartos} onChange={setQuartos} /></div>
@@ -947,9 +938,19 @@ function BuscarPrecos({ hotel, userId, viagens, onSalvou }: { hotel: HotelRow; u
       {estadiaLonga && (
         <p className="rounded bg-amber-50 p-2 text-[11px] text-amber-900">Estadias de mais de 30 noites não têm preço automático (as lojas só consultam até 30). Para monitorar, divida em períodos de até 30 noites.</p>
       )}
-      <Button className="w-full text-base font-bold" size="lg" disabled={buscando || !podeBuscar} onClick={buscar}>
-        <Search className="mr-2 h-5 w-5" /> {buscando ? "Buscando…" : "BUSCAR AGORA"}
-      </Button>
+
+      <SalvarAlerta
+        alvo={{ valor: alvo, setValor: setAlvo, tipo: alvoTipo, setTipo: (v) => setAlvoTipo(v as "diaria" | "total"),
+          opcoesTipo: [{ id: "diaria", nome: "Por diária" }, { id: "total", nome: "Total da estadia" }],
+          dica: alvoTipo === "total" ? "Compara com o total da estadia." : "Compara com o valor de cada noite." }}
+        canal={{ valor: canal, setValor: setCanal }}
+        viagem={{ opcoes: viagens, sel: viagemSel, setSel: setViagemSel, nova: novaViagem, setNova: setNovaViagem }}
+        frequencia={{ valor: freq, setValor: (v) => setFreq(v as "6h" | "12h" | "24h") }}
+        monitorAte={{ valor: monitorAte, setValor: setMonitorAte, min: hoje, dica: "Depois dessa data o alerta é pausado sozinho." }}
+        rodape="O alerta usa as datas e os hóspedes da busca acima."
+        antesDoBotao={<Button type="button" variant="outline" className="h-12 rounded-xl border-primary text-[15px] font-bold text-primary hover:text-primary" disabled={buscando || !podeBuscar} onClick={buscar}><Search className="mr-1 h-4 w-4" aria-hidden />{buscando ? "Buscando…" : "Ver preços agora"}</Button>}
+        botao={{ texto: "Salvar alerta", salvando: salvandoAlerta, disabled: !podeBuscar, onClick: salvarAlerta }}
+      />
 
       {res && (
         <div className="space-y-2">
@@ -990,20 +991,7 @@ function BuscarPrecos({ hotel, userId, viagens, onSalvou }: { hotel: HotelRow; u
         </div>
       )}
 
-      <Secao titulo="Salvar alerta" aberta={false}>
-        <SalvarAlerta
-          alvo={{ valor: alvo, setValor: setAlvo, tipo: alvoTipo, setTipo: (v) => setAlvoTipo(v as "diaria" | "total"),
-            opcoesTipo: [{ id: "diaria", nome: "Por diária" }, { id: "total", nome: "Total da estadia" }],
-            dica: alvoTipo === "total" ? "Compara com o total da estadia." : "Compara com o valor de cada noite." }}
-          canal={{ valor: canal, setValor: setCanal }}
-          viagem={{ opcoes: viagens, sel: viagemSel, setSel: setViagemSel, nova: novaViagem, setNova: setNovaViagem }}
-          frequencia={{ valor: freq, setValor: (v) => setFreq(v as "6h" | "12h" | "24h") }}
-          monitorAte={{ valor: monitorAte, setValor: setMonitorAte, min: hoje, dica: "Depois dessa data o alerta é pausado sozinho." }}
-          rodape="O alerta usa as datas e os hóspedes da busca acima."
-          botao={{ texto: "Salvar alerta", salvando: salvandoAlerta, disabled: !podeBuscar, onClick: salvarAlerta }}
-        />
-      </Secao>
-    </Secao>
+    </div>
   );
 }
 
@@ -1233,36 +1221,31 @@ export default function Hoteis() {
   return (
     <div className="min-h-screen overflow-x-clip bg-background flex flex-col">
       <SiteHeader onLogin={() => setAuthOpen(true)} onProfile={() => setProfileOpen(true)} />
-      <main className="mx-auto w-full max-w-3xl flex-1 min-w-0 space-y-3 px-3 sm:px-4 pb-8">
-        <div className="pt-1">
-          <HeroSecao cor="hoteis" Icone={BedDouble} titulo="Hotéis" subtitulo="Escolha o hotel, compare preços de várias lojas e receba aviso quando a diária baixar."
-            numeros={[
-              { valor: user ? hoteis.length : "—", rotulo: "hotéis salvos" },
-              { valor: user ? alertasHotel.filter((a) => a.status === "active").length : "—", rotulo: "alertas ativos" },
-              { valor: menorDiaria != null ? brl(menorDiaria) : "—", rotulo: "menor diária" },
-            ]} />
-        </div>
-
+      <main className="mx-auto w-full max-w-3xl flex-1 min-w-0 space-y-3 px-4 pb-8">
+        <ConviteApp />
         {loading ? (
           <p className="text-sm text-muted-foreground">Carregando…</p>
         ) : !user ? (
-          <div className="rounded-lg border p-4 text-sm space-y-2">
-            <p>Entre na sua conta para usar os alertas de hotel.</p>
+          <div className="space-y-3 rounded-[14px] border bg-card p-4 text-sm">
+            <p>Escolha o hotel, compare preços de várias lojas e receba aviso quando a diária baixar. Entre na sua conta para usar.</p>
             <Button size="sm" onClick={() => setAuthOpen(true)}>Entrar</Button>
           </div>
         ) : (
           <>
             <AbasSecao<AbaHotel> rotulo="Seções de hotéis" ativa={aba === "cadastro" ? "buscar" : aba} onChange={irPara} abas={[
-              { id: "ofertas", nome: "Ofertas", Icone: Tag, selo: contOfertas.total + salvas.length, seloDestaque: contOfertas.abaixoDoAlvo, corSelo: "bg-emerald-600" },
+              { id: "ofertas", nome: "Ofertas", Icone: Tag },
               { id: "buscar", nome: "Novo alerta", Icone: Plus },
-              { id: "alertas", nome: "Meus alertas", Icone: Bell, selo: alertasHotel.length, seloDestaque: atingidosHotel, corSelo: "bg-blue-600" },
+              { id: "alertas", nome: "Meus alertas", Icone: List, seloDestaque: atingidosHotel },
             ]} />
+            {aba === "ofertas" && <HeroSecao numeros={[
+              { valor: alertasHotel.filter((a) => a.status === "active").length, rotulo: "alertas ativos" },
+              { valor: atingidosHotel, rotulo: "no alvo", cor: "ok" },
+              { valor: menorDiaria != null ? brl(menorDiaria) : "—", rotulo: "menor diária", cor: "secao" },
+            ]} />}
             {aba === "buscar" && <>
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-xs text-muted-foreground">Escolha um hotel já cadastrado ou cadastre outro em Meus hotéis.</p>
-              <Button size="sm" variant="outline" className="h-9 border-amber-300 text-amber-800" onClick={() => irPara("cadastro")}>
-                <Hotel className="mr-1 h-4 w-4" aria-hidden />Meus hotéis ({hoteis.length})<ChevronRight className="ml-0.5 h-4 w-4" aria-hidden />
-              </Button>
+            <div className="flex min-h-9 items-center justify-between gap-2">
+              <h2 className="text-xs font-semibold text-muted-foreground">Qual hotel?</h2>
+              <button type="button" className="inline-flex min-h-9 items-center text-[13px] font-bold text-primary" onClick={() => irPara("cadastro")}>Meus hotéis ({hoteis.length})<ChevronRight className="h-4 w-4" aria-hidden /></button>
             </div>
             <EscolherCadastrado hoteis={hoteis} ativoId={ativo?.id ?? null} onEscolher={setAtivoId} onCadastrar={() => irPara("cadastro")} />
             {ativo ? (

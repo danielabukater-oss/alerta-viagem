@@ -8,7 +8,9 @@ export * from "@/lib/callmebotPuro";
 export function useNumerosRobo() {
   const q = useQuery({
     queryKey: ["app_settings", "callmebot_numeros"],
-    staleTime: 60 * 60 * 1000,
+    // O servidor confere as páginas da CallMeBot de 5 em 5 minutos: com o passo a passo aberto, a tela acompanha.
+    staleTime: 60 * 1000,
+    refetchInterval: 5 * 60 * 1000,
     queryFn: async () => {
       const { data } = await supabase.from("app_settings").select("value, updated_at").eq("key", "callmebot_numeros").maybeSingle();
       const lista = limparLista(data?.value);

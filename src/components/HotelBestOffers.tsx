@@ -2,16 +2,15 @@
 // Booking.com do robô diário), do menor para o maior, coloridas pelo alvo de cada alerta.
 import IdadePreco from "@/components/IdadePreco";
 import { useMemo, useState } from "react";
-import { BedDouble, ExternalLink } from "lucide-react";
+import { BedDouble } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { obsDoAlerta, useHotelAlerts, type HotelAlert, type HotelHist } from "@/components/HotelAlertsPanel";
-import { encerrado } from "@/components/PriceVisuals";
-import { COR_SITUACAO, ChaveAgrupar, PrecoDestaque, gravarPreferencia, lerPreferencia, pctAlvo, situacaoPreco, type ModoAgrupar } from "@/components/PriceVisuals";
+import { periodoCurto } from "@/lib/datas";
+import { CartaoOferta, COR_SITUACAO, ChaveAgrupar, PrecoDestaque, TituloGrupo, diferencaAlvo, encerrado, gravarPreferencia, lerPreferencia, situacaoPreco, type ModoAgrupar } from "@/components/PriceVisuals";
 import { fmtExibir } from "@/lib/cambio";
 import FiltrosOfertas, { aplicarFiltros, linhasFiltro, useFiltrosOfertas } from "@/components/FiltrosOfertas";
 
 const brl = (v: number | null | undefined) => (v == null ? "—" : fmtExibir(Number(v), "BRL")); // moeda escolhida no topo
-const fmt = (d: string | null | undefined) => (d ? new Date(d.slice(0, 10) + "T00:00:00").toLocaleDateString("pt-BR") : "—");
 const noites = (ci: string, co: string) => Math.max(1, Math.round((Date.parse(co) - Date.parse(ci)) / 864e5));
 
 export interface OfertaHotel { alerta: HotelAlert; fonte: string; total: number; diaria: number; check_in: string; check_out: string; url: string | null; quando: string | null }
@@ -75,44 +74,23 @@ export default function HotelBestOffers({ onBuscar }: { onBuscar: () => void }) 
     : [...new Set(itens.map((o) => o.alerta.trip_name ?? ""))].map((t) => ({ chave: t || "__sem", titulo: t || "Sem viagem", itens: itens.filter((o) => (o.alerta.trip_name ?? "") === t) }));
 
   return (
-    <section className="space-y-3" aria-labelledby="melhores-ofertas-hotel">
-      <div className="space-y-2 rounded-xl border bg-card/60 p-3">
-        <h2 id="melhores-ofertas-hotel" className="text-xl font-bold">Melhores ofertas dos seus alertas</h2>
-        <p className="text-xs text-muted-foreground">Da menor diária para a maior. Fontes: site oficial e lojas via TripAdvisor/Xotelo (Booking, Agoda, Trip.com…). Confirme o valor final no link.</p>
-        <ChaveAgrupar modo={modo} onChange={setModo} rotuloDestino="Cidade" />
-        <FiltrosOfertas linhas={linhas} {...filtros} />
-      </div>
-      {!itens.length && <p className="rounded-md border border-dashed p-4 text-center text-sm text-muted-foreground">{filtros.ativos ? "Nenhuma oferta com esses filtros." : "Ainda sem ofertas com preço. Para ter preço automático, cole no hotel o link dele no TripAdvisor."}</p>}
+    <section className="space-y-3" aria-label="Melhores ofertas dos seus alertas de hotel">
+      <FiltrosOfertas linhas={linhas} {...filtros}><ChaveAgrupar modo={modo} onChange={setModo} rotuloDestino="Cidade" /></FiltrosOfertas>
+      {!itens.length && <p className="rounded-[14px] border border-dashed p-4 text-center text-sm text-muted-foreground">{filtros.ativos ? "Nenhuma oferta com esses filtros." : "Ainda sem ofertas com preço. Para ter preço automático, cole no hotel o link dele no TripAdvisor."}</p>}
       {grupos.map((g) => (
-        <div key={g.chave} className="space-y-2">
-          {g.titulo && (
-            <div className="flex items-center justify-between rounded-md bg-sky-50 px-3 py-1.5 text-sm text-sky-950 shadow-sm dark:bg-sky-950 dark:text-sky-50">
-              <span className="font-semibold">{g.titulo} <span className="font-normal">· {g.itens.length}</span></span>
-              <span className="text-xs">total desde <b>{brl(Math.min(...g.itens.map((o) => o.total)))}</b></span>
-            </div>
-          )}
-          <ul className="space-y-2">
+        <div key={g.chave} className="space-y-3">
+          {g.titulo && <TituloGrupo titulo={g.titulo} qtd={g.itens.length} desde={brl(Math.min(...g.itens.map((o) => o.total)))} />}
+          <ul className="space-y-3">
             {g.itens.map((o, n) => {
               const s = sit(o);
-              const pct = pctAlvo(comparavel(o), o.alerta.target_price == null ? null : Number(o.alerta.target_price));
+              const nts = noites(o.check_in, o.check_out);
+              const total = o.alerta.target_type === "total";
+              const dif = diferencaAlvo(comparavel(o), o.alerta.target_price == null ? null : Number(o.alerta.target_price), brl);
               return (
-                <li key={`${o.alerta.id}-${o.fonte}-${o.check_in}-${n}`} className={`space-y-2 rounded-lg p-3 text-sm ${COR_SITUACAO[s].cartao}`}>
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="font-semibold">{nomeHotel(o)}</p>
-                      <p className="text-xs">{fmt(o.check_in)} → {fmt(o.check_out)} · {noites(o.check_in, o.check_out)} noite(s)</p>
-                      <p className="text-xs text-muted-foreground">{o.fonte}</p>
-                      <IdadePreco quando={o.quando} />
-                    </div>
-                    <PrecoDestaque valor={brl(o.total)} rotulo={`total · ${noites(o.check_in, o.check_out)} noite(s)`} detalhe={`${brl(o.diaria)}/diária`} situacao={s} />
-                  </div>
-                  <p className={`text-xs font-medium ${COR_SITUACAO[s].texto}`}>{COR_SITUACAO[s].rotulo}{pct != null ? ` · ${pct > 0 ? "+" : ""}${pct}% do alvo (${o.alerta.target_type === "total" ? "total" : "diária"})` : ""}{o.alerta.trip_name ? ` · ${o.alerta.trip_name}` : ""}</p>
-                  {o.url && (
-                    <a href={o.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground">
-                      Ver oferta <ExternalLink className="h-3.5 w-3.5" aria-hidden />
-                    </a>
-                  )}
-                </li>
+                <CartaoOferta key={`${o.alerta.id}-${o.fonte}-${o.check_in}-${n}`} cor={COR_SITUACAO[s]} rotulo={COR_SITUACAO[s].rotulo} fonte={o.fonte} titulo={nomeHotel(o)}
+                  sub={<>{periodoCurto(o.check_in, o.check_out)} · {nts} noite{nts > 1 ? "s" : ""}{o.alerta.trip_name ? ` · ${o.alerta.trip_name}` : ""}</>}
+                  preco={<PrecoDestaque valor={brl(total ? o.total : o.diaria)} rotulo={total ? "total da estadia" : "por noite"} detalhe={total ? `${brl(o.diaria)}/noite` : `total ${brl(o.total)}`} />}
+                  diferenca={dif} idade={<IdadePreco quando={o.quando} />} url={o.url} />
               );
             })}
           </ul>

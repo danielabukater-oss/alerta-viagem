@@ -27,3 +27,15 @@ export function dataValida(d: string): boolean {
   const x = new Date(`${d}T12:00:00Z`);
   return !Number.isNaN(x.getTime()) && x.toISOString().slice(0, 10) === d;
 }
+
+const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+/** Período resumido: "10–20 jan 2027", "28 jan – 5 fev 2027", "30 dez 2026 – 6 jan 2027"; sem volta: "10 jan 2027 · só ida". */
+export function periodoCurto(ini: string | null | undefined, fim: string | null | undefined, semFim = " · só ida"): string {
+  if (!ini) return "—";
+  const p = (d: string) => ({ a: d.slice(0, 4), m: MESES[Number(d.slice(5, 7)) - 1], d: Number(d.slice(8, 10)) });
+  const i = p(ini);
+  if (!fim) return `${i.d} ${i.m} ${i.a}${semFim}`;
+  const f = p(fim);
+  if (i.a !== f.a) return `${i.d} ${i.m} ${i.a} – ${f.d} ${f.m} ${f.a}`;
+  return i.m === f.m ? `${i.d}–${f.d} ${f.m} ${f.a}` : `${i.d} ${i.m} – ${f.d} ${f.m} ${f.a}`;
+}
