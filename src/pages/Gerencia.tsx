@@ -10,7 +10,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import SiteHeader from "@/components/SiteHeader";
 import AuthDialog from "@/components/AuthDialog";
-import ProfileDialog from "@/components/ProfileDialog";
 import HeroSecao from "@/components/HeroSecao";
 import { AbasSecao } from "@/components/PriceVisuals";
 import { supabase } from "@/integrations/supabase/client";
@@ -140,7 +139,6 @@ const Gerencia = () => {
   const { user, loading } = useAuth();
   const qc = useQueryClient();
   const [authOpen, setAuthOpen] = useState(false);
-  const [profileOpen, setProfileOpen] = useState(false);
   const [aba, setAba] = useState<Aba>("geral");
   const [filtroJob, setFiltroJob] = useState<string>("todas");
   const [soFalhas, setSoFalhas] = useState(false);
@@ -209,11 +207,10 @@ const Gerencia = () => {
     });
   };
 
-  const header = <SiteHeader onLogin={() => setAuthOpen(true)} onProfile={() => setProfileOpen(true)} />;
+  const header = <SiteHeader onLogin={() => setAuthOpen(true)} />;
   const dialogs = (
     <>
       <AuthDialog open={authOpen} onOpenChange={setAuthOpen} />
-      <ProfileDialog open={profileOpen} onOpenChange={setProfileOpen} />
     </>
   );
 

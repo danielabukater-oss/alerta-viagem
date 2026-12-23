@@ -10,7 +10,6 @@ import { BedDouble, CheckSquare, ChevronDown, Clock, FileDown, Pause, Play, Tras
 import { Button } from "@/components/ui/button";
 import SiteHeader from "@/components/SiteHeader";
 import AuthDialog from "@/components/AuthDialog";
-import ProfileDialog from "@/components/ProfileDialog";
 import HeroSecao from "@/components/HeroSecao";
 import CampoNumero from "@/components/CampoNumero";
 import { useFlightAlerts, destLabel, departOf } from "@/components/AlertsPanel";
@@ -81,7 +80,6 @@ export default function MeusAlertas() {
   const { user, loading } = useAuth();
   const navigate = useNavigate();
   const [authOpen, setAuthOpen] = useState(false);
-  const [profileOpen, setProfileOpen] = useState(false);
   const [sel, setSel] = useState<Set<string>>(new Set());
   // Moeda da tela (R$ padrão, US$ opcional) e cotação PTAX do Banco Central para converter e somar.
   const cambio = useCambio();
@@ -452,8 +450,8 @@ export default function MeusAlertas() {
 
   const carregando = voos.isLoading || hoteis.isLoading || cruzeiros.isLoading;
   const erro = voos.isError || hoteis.isError || cruzeiros.isError;
-  const header = <SiteHeader onLogin={() => setAuthOpen(true)} onProfile={() => setProfileOpen(true)} />;
-  const dialogs = <><AuthDialog open={authOpen} onOpenChange={setAuthOpen} /><ProfileDialog open={profileOpen} onOpenChange={setProfileOpen} /></>;
+  const header = <SiteHeader onLogin={() => setAuthOpen(true)} />;
+  const dialogs = <><AuthDialog open={authOpen} onOpenChange={setAuthOpen} /></>;
 
   if (loading) return <div className="min-h-screen bg-background">{header}</div>;
   if (!user) {

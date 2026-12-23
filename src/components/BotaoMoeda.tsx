@@ -1,4 +1,4 @@
-// Escolha da moeda dos preços (fica dentro de "Meu perfil", junto de telefone e e-mail).
+// Escolha da moeda dos preços (fica na página Conta).
 // Vale na hora para todos os sites (Passagens, Hotéis, Cruzeiros, Meus alertas), numa moeda só:
 // real (padrão) ou dólar, convertido pela PTAX do Banco Central. Fica salva no navegador.
 import { useCambio, type MoedaExibicao } from "@/lib/cambio";

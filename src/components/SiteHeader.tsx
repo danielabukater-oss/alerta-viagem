@@ -5,19 +5,20 @@ import { useAuth } from "@/hooks/useAuth";
 import { hoteisVisiveis } from "@/lib/features";
 import { isAdminEmail } from "@/lib/admin";
 
-type Props = { onLogin: () => void; onProfile: () => void };
+type Props = { onLogin: () => void };
 
 const PAGINAS = [
   { to: "/hoteis", titulo: "Hotéis", Icone: BedDouble },
   { to: "/cruzeiros", titulo: "Cruzeiros", Icone: Ship },
   { to: "/meus-alertas", titulo: "Meus alertas", Icone: Bell },
+  { to: "/conta", titulo: "Conta", Icone: User },
   { to: "/gerencia", titulo: "Gerência", Icone: ShieldCheck },
 ];
 const quadrado = "relative flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border bg-card text-slate-700";
 
 /** Topo da nova estrutura: ícone da seção + "Alerta de Viagem" + nome da seção, e o sino (todas as viagens juntas).
  *  No celular a troca de seção e a Conta ficam na barra de baixo (BarraApp); no computador, aqui. */
-const SiteHeader = ({ onLogin, onProfile }: Props) => {
+const SiteHeader = ({ onLogin }: Props) => {
   const { user, signOut } = useAuth();
   const { pathname } = useLocation();
   const hoteis = hoteisVisiveis();
@@ -46,11 +47,14 @@ const SiteHeader = ({ onLogin, onProfile }: Props) => {
           <div className="flex items-center gap-2">
             {isAdminEmail(user.email) && <Link to="/gerencia" aria-label="Gerência" className={quadrado}><ShieldCheck className="h-5 w-5" aria-hidden /></Link>}
             <Link to="/meus-alertas" aria-label="Meus alertas: todas as seções juntas" className={quadrado}><Bell className="h-5 w-5" aria-hidden /></Link>
-            <button type="button" onClick={onProfile} aria-label="Conta" className={`${quadrado} app-esconder`}><User className="h-5 w-5" aria-hidden /></button>
+            <Link to="/conta" aria-label="Conta" className={`${quadrado} app-esconder`}><User className="h-5 w-5" aria-hidden /></Link>
             <button type="button" onClick={signOut} aria-label="Sair" className={`${quadrado} app-esconder`}><LogOut className="h-5 w-5" aria-hidden /></button>
           </div>
         ) : (
-          <Button onClick={onLogin}><LogIn className="mr-1 h-4 w-4" aria-hidden />Entrar</Button>
+          <div className="flex items-center gap-2">
+            <Link to="/conta" aria-label="Conta e ajuda" className={`${quadrado} app-esconder`}><User className="h-5 w-5" aria-hidden /></Link>
+            <Button onClick={onLogin}><LogIn className="mr-1 h-4 w-4" aria-hidden />Entrar</Button>
+          </div>
         )}
       </header>
       <nav className="app-esconder mx-auto w-full max-w-3xl px-4 pb-3 pt-1" aria-label="Trocar de seção">

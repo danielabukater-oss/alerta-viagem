@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { limparLista, linkWhatsApp } from "../src/lib/callmebotPuro";
+import { limparLista, linkWhatsApp, numeroParaTentar, ULTIMO_DIVULGADO } from "../src/lib/callmebotPuro";
 
 test("limparLista tira cheios, repetidos e inválidos e limita a 3", () => {
   const r = limparLista({ numeros: [
@@ -15,4 +15,9 @@ test("limparLista aceita valor vazio ou malformado", () => {
 });
 test("monta o link do WhatsApp com a mensagem", () => {
   assert.equal(linkWhatsApp("+34 610 08 06 60"), "https://wa.me/34610080660?text=I%20allow%20callmebot%20to%20send%20me%20messages");
+});
+test("sem vaga: oferece o número cheio mais recente, ou o último divulgado", () => {
+  assert.equal(numeroParaTentar({ numeros: [] }), ULTIMO_DIVULGADO);
+  assert.equal(numeroParaTentar(null), ULTIMO_DIVULGADO);
+  assert.equal(numeroParaTentar({ numeros: [{ numero: "+34 600 00 00 01", situacao: "cheio", visto_em: "2026-12-01" }, { numero: "+34 600 00 00 02", situacao: "cheio", visto_em: "2027-01-05" }] }), "+34 600 00 00 02");
 });

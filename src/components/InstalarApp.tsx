@@ -1,6 +1,6 @@
 // "Instalar app": no Android abre a instalação do Chrome; no iPhone mostra o passo a passo do Safari
 // (Compartilhar → Adicionar à Tela de Início). variante "botao" = ícone do cabeçalho (some se já for o app);
-// variante "link" = linha no cadastro de celular/CallMeBot do "Meu perfil" (avisa quando já está no app).
+// variante "link" = linha na página Conta (avisa quando já está no app).
 import { useState } from "react";
 import { CheckCircle2, Copy, Download, MessageCircle, Share, SquarePlus, MoreVertical, Smartphone } from "lucide-react";
 import { toast } from "sonner";

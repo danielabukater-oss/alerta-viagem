@@ -22,7 +22,6 @@ import { AbasSecao, Segmentado, situacaoPreco } from "@/components/PriceVisuals"
 import SiteHeader from "@/components/SiteHeader";
 import HeroSecao from "@/components/HeroSecao";
 import AuthDialog from "@/components/AuthDialog";
-import ProfileDialog from "@/components/ProfileDialog";
 import { useAuth } from "@/hooks/useAuth";
 import { fmtExibir, useCambio } from "@/lib/cambio";
 import { BotaoAtualizarVersao } from "@/components/AppRemoto";
@@ -1024,26 +1023,6 @@ function OfertasSalvas({ itens, onRemover }: { itens: OfertaSalva[]; onRemover: 
   );
 }
 
-function ComoFunciona() {
-  const itens: [string, string][] = [
-    ["Cadastre o hotel (aba Meus hotéis)", "Digite o nome, a cidade ou o bairro, ou cole o link do hotel na Booking/TripAdvisor. Também dá para tocar no mapa (raio de 300 m a 2 km)."],
-    ["Site oficial verificado", "O robô procura o site do próprio hotel e confere sinais (nome no site, domínio do OpenStreetMap, motor de reservas, Registro.br). Você pode corrigir o site a qualquer momento."],
-    ["Fontes de preço", "1º o site oficial (link de reserva com suas datas e promoções publicadas); 2º preços por noite de agências via Xotelo, se você informar o link do hotel no TripAdvisor; 3º links de busca no Google Hotels, Booking, Decolar e Trivago (preço não confirmado)."],
-    ["Avisos", "Quando o preço atinge o alvo, cai 10% ou surge promoção nova, você recebe e-mail ou WhatsApp (no máximo 1 aviso por dia por alerta)."],
-    ["Limites", "O robô lê no máximo 4 páginas por hotel por dia e respeita o robots.txt. Sites que bloqueiam leitura ficam só com o link. Pensão, estacionamento e cancelamento aparecem como “não informado pela fonte” — confira no site."],
-  ];
-  return (
-    <Secao titulo="Como funciona — Hotéis" aberta={false}>
-      {itens.map(([t, d], i) => (
-        <div key={t} className="flex gap-3">
-          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-bold text-primary-foreground">{i + 1}</div>
-          <div><p className="text-sm font-semibold">{t}</p><p className="text-xs text-muted-foreground">{d}</p></div>
-        </div>
-      ))}
-    </Secao>
-  );
-}
-
 // ---------------- Página ----------------
 
 const ABAS_HOTEL = ["buscar", "alertas", "ofertas", "cadastro"] as const;
@@ -1055,7 +1034,6 @@ export default function Hoteis() {
   const { user, loading } = useAuth();
   const qc = useQueryClient();
   const [authOpen, setAuthOpen] = useState(false);
-  const [profileOpen, setProfileOpen] = useState(false);
   const [ativoId, setAtivoId] = useState<string | null>(null);
   // Nova estrutura (igual nas 3 seções): Ofertas · Novo alerta · Meus alertas. "Meus hotéis" (cadastro) não é
   // mais aba: abre pelo botão "Meus hotéis (N)" dentro de Novo alerta e tem "Voltar".
@@ -1200,14 +1178,13 @@ export default function Hoteis() {
   const dialogs = (
     <>
       <AuthDialog open={authOpen} onOpenChange={setAuthOpen} />
-      <ProfileDialog open={profileOpen} onOpenChange={setProfileOpen} />
     </>
   );
 
   if (!visivel) {
     return (
       <div className="min-h-screen bg-background">
-        <SiteHeader onLogin={() => setAuthOpen(true)} onProfile={() => setProfileOpen(true)} />
+        <SiteHeader onLogin={() => setAuthOpen(true)} />
         <main className="mx-auto max-w-3xl px-3 py-10 text-center">
           <BedDouble className="mx-auto mb-2 h-8 w-8 text-muted-foreground" />
           <h1 className="text-xl font-bold">Alerta de Hotéis</h1>
@@ -1220,7 +1197,7 @@ export default function Hoteis() {
 
   return (
     <div className="min-h-screen overflow-x-clip bg-background flex flex-col">
-      <SiteHeader onLogin={() => setAuthOpen(true)} onProfile={() => setProfileOpen(true)} />
+      <SiteHeader onLogin={() => setAuthOpen(true)} />
       <main className="mx-auto w-full max-w-3xl flex-1 min-w-0 space-y-3 px-4 pb-8">
         <ConviteApp />
         {loading ? (
@@ -1291,7 +1268,6 @@ export default function Hoteis() {
             </>}
           </>
         )}
-        {(!user || aba === "buscar" || aba === "cadastro") && <ComoFunciona />}
       </main>
       <footer className="border-t border-border/50 py-6 px-4 text-center text-xs text-muted-foreground">
         Mapa e dados de hotéis © OpenStreetMap. Preços de referência; confirme o valor final no site do hotel.

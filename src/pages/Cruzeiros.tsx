@@ -21,7 +21,6 @@ import FiltrosOfertas, { aplicarFiltros, linhasFiltro, useFiltrosOfertas } from 
 import CanalAviso from "@/components/CanalAviso";
 import SalvarAlerta, { NOVA_VIAGEM as NOVA_VIAGEM_SA, SEM_VIAGEM as SEM_VIAGEM_SA, viagemEscolhida } from "@/components/SalvarAlerta";
 import AuthDialog from "@/components/AuthDialog";
-import ProfileDialog from "@/components/ProfileDialog";
 import { supabase } from "@/integrations/supabase/client";
 import ConviteApp from "@/components/ConviteApp";
 import { AbasSecao, CabecalhoGrupo, CartaoAlerta, CartaoOferta, ChaveAgrupar, Chip, ChipsSituacao, MenuGrupo, Organizar, Segmentado, TXT_AVISADO, TituloGrupo, gravarPreferencia, lerPreferencia, type FiltroSituacao, type ModoAgrupar } from "@/components/PriceVisuals";
@@ -1007,7 +1006,6 @@ export default function Cruzeiros() {
   const { user } = useAuth();
   const qc = useQueryClient();
   const [authOpen, setAuthOpen] = useState(false);
-  const [profileOpen, setProfileOpen] = useState(false);
   // Vindo de "Meus alertas", abre direto na aba pedida (uma vez).
   // Nova estrutura (igual nas 3 seções): Ofertas · Novo alerta · Meus alertas. A antiga aba Temporada fica
   // dentro de Ofertas ("Temporada: navios no Brasil", recolhível); pedido antigo de "temporada" abre Ofertas com ela aberta.
@@ -1143,7 +1141,7 @@ export default function Cruzeiros() {
 
   return (
     <div className="min-h-screen bg-background">
-      <SiteHeader onLogin={() => setAuthOpen(true)} onProfile={() => setProfileOpen(true)} />
+      <SiteHeader onLogin={() => setAuthOpen(true)} />
       <main className="mx-auto max-w-3xl space-y-3 px-4 pb-16">
         <ConviteApp />
         <AbasSecao<Aba> rotulo="Seções de cruzeiros" ativa={aba} onChange={setAba} abas={[
@@ -1345,16 +1343,6 @@ export default function Cruzeiros() {
           </section>
         )}
 
-        <details className="rounded-lg border p-3 text-sm">
-          <summary className="cursor-pointer font-semibold">Como funciona e limites</summary>
-          <ul className="mt-2 list-disc space-y-1 pl-5">
-            <li>Calendário e preços vêm de fontes públicas, sempre com link e data. Nada é inventado.</li>
-            <li>Toda segunda-feira o site relê os preços "a partir de" nas fontes; todo dia compara com os seus alvos e avisa.</li>
-            <li>Destino flexível: marque várias regiões (ex.: América do Sul + Mediterrâneo) e crie um alerta para a busca inteira.</li>
-            <li>Preços em dólar vêm de sites internacionais; para comparar com o alvo em reais usamos o câmbio oficial do Banco Central.</li>
-            <li>Ofertas com desconto: Vacations To Go (90-Day Ticker) nos links dos resultados.</li>
-          </ul>
-        </details>
       </main>
       {pedido && (
         <DialogoAlerta key={pedido.saida?.id ?? "busca"} pedido={pedido} viagens={[...new Set((meus.data ?? []).map((m) => m.trip_name).filter(Boolean) as string[])]}
@@ -1364,7 +1352,6 @@ export default function Cruzeiros() {
           onFechar={() => setPedido(null)} onSalvar={salvarAlerta} />
       )}
       <AuthDialog open={authOpen} onOpenChange={setAuthOpen} />
-      <ProfileDialog open={profileOpen} onOpenChange={setProfileOpen} />
     </div>
   );
 }
