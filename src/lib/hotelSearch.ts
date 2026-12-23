@@ -160,7 +160,7 @@ const PHOTON = "https://photon.komoot.io/api/";
 
 // Palavras que atrapalham a busca exata (o OSM costuma ter só "Valentina", sem "Hotel"/"Praia").
 const PALAVRAS_GENERICAS = new Set([
-  "hotel", "hoteis", "pousada", "pousadas", "hostel", "albergue", "resort", "flat", "motel", "inn", "suites", "suite",
+  "hotel", "hoteis", "pousada", "pousadas", "hostel", "albergue", "resort", "flat", "motel", "inn", "suites", "suite", "all", "inclusive",
   "praia", "beach", "de", "da", "do", "das", "dos", "na", "no", "em", "e", "the", "sp", "rj", "litoral", "norte", "sul",
 ]);
 
@@ -462,10 +462,10 @@ export function acharUrlHotel(texto: string): string | null {
 
 /** Nome do hotel que às vezes vem junto do link compartilhado pelo app ("Confira Hotel X na Booking.com: https://…"). */
 export function nomeDoTexto(texto: string): string {
-  const n = texto.replace(/https?:\/\/\S+/gi, " ").replace(/\b(?:n[ao]|em|on|at|from|d[ao])?\s*(?:www\.)?booking(?:\.com)?\b/gi, " ")
+  const n = texto.replace(/https?:\/\/\S+|(?:[a-z0-9-]+\.)+[a-z]{2,}\/\S+/gi, " ").replace(/\?\S*=\S*/g, " ").replace(/\b(?:n[ao]|em|on|at|from|d[ao])?\s*(?:www\.)?booking(?:\.com)?\b/gi, " ")
     .replace(/^\s*(?:(?:oi|ol[aá])[,!]?\s+)?(?:confira|veja|olh[ae]|d[eê] uma olhada (?:em|n[ao])|encontrei|achei|check out|look at|i found)\b(?:\s+(?:isso|este hotel|esse hotel|que legal|est[ae]|ess[ae]|this))?/i, " ")
     .replace(/["“”:!|]+/g, " ").replace(/\s+/g, " ").replace(/^[\s,.;–-]+|[\s,.;–-]+$/g, "");
-  return n.length >= 4 && n.length <= 80 ? n : "";
+  return palavrasChave(n).length && n.length >= 4 && n.length <= 110 ? n : "";
 }
 
 /** Por que um texto colado não serve como link de hotel (null = vazio ou link bom). */
@@ -481,7 +481,11 @@ export function problemaLink(texto: string): string | null {
 /** Reconhece o link de um hotel na Booking ou no TripAdvisor e tira dele o nome (e a cidade, no TripAdvisor). */
 export function interpretarLink(texto: string): HotelDoLink | null {
   const t = acharUrlHotel(texto);
-  if (!t) return null;
+  if (!t) {
+    // Frase do app da Booking sem o endereço ("Confira Hotel X na Booking.com!"): o nome já basta para localizar.
+    const nome = /\bbooking(?:\.com)?\b/i.test(texto) && !/^\s*(?:https?:|www\.)/i.test(texto) ? nomeDoTexto(texto) : "";
+    return nome ? { fonte: "Booking.com", nome, cidade: null, pais: null, booking_url: null, tripadvisor_key: null } : null;
+  }
   const share = t.match(/^https?:\/\/(?:www\.|m\.)?booking\.com\/(?:Share-[\w-]+|(?:s|share|app_link|dl)\/[\w/-]+)/i);
   if (share) return { fonte: "Booking.com", nome: "", cidade: null, pais: null, booking_url: null, tripadvisor_key: null, curto: share[0] };
   const bk = t.match(/^https?:\/\/(?:www\.|m\.)?booking\.com\/hotel\/([a-z]{2})\/([^/?#.]+)(?:\.[a-z-]+)?\.html/i);
@@ -527,7 +531,8 @@ const noBrasil = (h: OsmHotel) => !h.country || /^(bra[sz]il|br)$/i.test(h.count
 
 /** Cidade escondida no fim do nome do link ("Palace Pocos de Caldas" → "Poços de Caldas"). Só vale nome de cidade idêntico. */
 async function cidadeNoNome(nome: string, signal?: AbortSignal): Promise<{ cidade: string; resto: string } | null> {
-  const p = nome.trim().split(/\s+/);
+  // "Cassino … Poços de Caldas By Nacional Inn": a rede hoteleira depois do "by" não faz parte do lugar.
+  const p = nome.replace(/\s+by\s+.*$/i, "").replace(/\s[-–,]\s?|,/g, " ").trim().split(/\s+/);
   for (let k = Math.max(1, p.length - 5); k < p.length; k++) {
     const fim = p.slice(k).join(" ");
     if (semAcento(fim).length < 4 || PALAVRAS_GENERICAS.has(semAcento(p[k]))) continue;
@@ -558,8 +563,8 @@ export async function localizarHotelDoLink(nome: string, cidade: string | null, 
   const vazio: HoteisDoLink = { parecidos: [], daCidade: [], cidade: null };
   if (nome.trim().length < 3) return vazio;
   const br = semAcento(pais ?? "") === "brasil";
-  let lugar = cidade?.trim() || null, soNome = nome;
-  if (!lugar && br) {
+  let lugar = cidade?.trim() || null, soNome = nome.replace(/\s+by\s+.*$/i, "");
+  if (!lugar && (br || !pais)) {
     const c = await cidadeNoNome(nome, signal).catch(() => null);
     if (c) { lugar = c.cidade; soNome = c.resto; }
   }
@@ -575,7 +580,8 @@ export async function localizarHotelDoLink(nome: string, cidade: string | null, 
     const daCidade = [...unicos.values()].sort((x, y) => x.name.localeCompare(y.name, "pt-BR"));
     const nota = (h: OsmHotel) => notaNoLugar(soNome, h.name, lugar);
     const parecidos = daCidade.filter((h) => nota(h) >= 0.35).sort((x, y) => nota(y) - nota(x)).slice(0, 5);
-    if (cidade?.trim() || parecidos.length) return { parecidos, daCidade, cidade: lugar, semCidade: !r.centro };
+    // Cidade tirada do nome: com 2+ palavras ("Poços de Caldas") é certa; com 1 ("Hotel Santos") pode ser só o nome do hotel.
+    if (cidade?.trim() || parecidos.length || lugar.includes(" ")) return { parecidos, daCidade, cidade: lugar, semCidade: !r.centro };
   }
   const r = await buscarHotelInteligente(nome, signal);
   const nota = (h: OsmHotel) => notaNoLugar(nome, h.name, h.city);

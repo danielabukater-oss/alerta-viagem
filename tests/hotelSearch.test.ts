@@ -227,5 +227,26 @@ test("nome quase igual e palavras da cidade", () => {
 test("nome do hotel junto do link compartilhado", () => {
   assert.equal(nomeDoTexto("Confira Pousada do Morro na Booking.com: https://www.booking.com/Share-abc"), "Pousada do Morro");
   assert.equal(nomeDoTexto("https://www.booking.com/Share-abc"), "");
+  assert.equal(nomeDoTexto("Veja https://www.booking.com/Share-abc Hotel"), "");
+  assert.equal(nomeDoTexto("booking.com/hotel/br/pousada-do-morro.html"), "");
   assert.equal(nomeDoTexto("Olha este hotel https://www.booking.com/Share-abc"), "");
+});
+
+test("frase que o app da Booking compartilha (com e sem o endereço)", async () => {
+  const nome = "Cassino All Inclusive Resort Poços de Caldas By Nacional Inn";
+  const frase = `Confira ${nome} na Booking.com!`;
+  assert.equal(nomeDoTexto(`${frase} https://www.booking.com/Share-abc?aid=1`), nome);
+  assert.equal(interpretarLink(`${frase} ?aid=866831&city=-662921&checkin=2027-02-02&room1=A%2CA%2C3%2C8`)?.nome, nome);
+  assert.equal(interpretarLink(`${frase} https://www.booking.com/Share-abc`)?.curto, "https://www.booking.com/Share-abc");
+  assert.equal(interpretarLink("Hotel Teste"), null);
+  globalThis.fetch = (async (u: string) => {
+    const x = decodeURIComponent(String(u));
+    if (x.includes("layer=city")) return new Response(JSON.stringify({ features: /q=Poços de Caldas/.test(x) ? [{ geometry: { coordinates: [0, 0] }, properties: { name: "Poços de Caldas", countrycode: "BR" } }] : [] }));
+    if (x.includes("photon")) return new Response(JSON.stringify({ features: [] }));
+    if (x.includes("nominatim")) return new Response(JSON.stringify([{ lat: "-21.8", lon: "-46.57", display_name: "Poços de Caldas", boundingbox: ["-21.9", "-21.7", "-46.7", "-46.4"] }]));
+    return new Response(JSON.stringify({ elements: [{ type: "node", id: 1, lat: -21.78, lon: -46.56, tags: { tourism: "hotel", name: "Hotel Nacional Inn" } }] }));
+  }) as unknown as typeof fetch;
+  // A cidade tem hotéis no mapa, mas não este: a rede ("Nacional Inn") não pode virar "parecido".
+  const r = await localizarHotelDoLink(nome, null, null).then((x) => ({ p: x.parecidos.length, c: x.cidade }));
+  assert.deepEqual(r, { p: 0, c: "Poços de Caldas" });
 });

@@ -58,13 +58,13 @@ function PorLink({ texto, setTexto, hoteis, onSalvarLink, onProcurarNome }: {
       <CampoLink id="h-link" rotulo="Link do hotel na Booking" valor={texto} onChange={setTexto} placeholder="booking.com/hotel/…" />
       {problema && <p className="rounded-[10px] bg-amber-100 p-2.5 text-sm text-amber-950" role="alert">{problema}</p>}
       {link ? (
-        <ConfirmarLink key={link.curto ?? link.booking_url ?? link.tripadvisor_key ?? ""} link={link} nomeNoTexto={link.curto ? nomeDoTexto(texto) : ""} hoteis={hoteis} onProcurarNome={onProcurarNome}
+        <ConfirmarLink key={link.curto ?? link.booking_url ?? link.tripadvisor_key ?? link.nome} link={link} nomeNoTexto={link.fonte === "Booking.com" ? nomeDoTexto(texto) : ""} hoteis={hoteis} onProcurarNome={onProcurarNome}
           onSalvar={async (h) => { await onSalvarLink(h); setTexto(""); }} />
       ) : (
         <div className="space-y-2 rounded-[10px] bg-suave p-3 text-sm">
           <ol className="list-decimal space-y-1 pl-5">
             <li>Abra o hotel na Booking, no app ou no site.</li>
-            <li>Toque em <b>Compartilhar</b> e em <b>Copiar link</b>.</li>
+            <li>Toque em <b>Compartilhar</b> e em <b>Copiar</b>.</li>
             <li>Volte aqui e toque em <b>Colar</b>.</li>
           </ol>
           <Button type="button" size="sm" variant="outline" asChild><a href="https://www.booking.com/index.pt-br.html" target="_blank" rel="noreferrer">Abrir a Booking <ExternalLink className="ml-1 h-3.5 w-3.5" aria-hidden /></a></Button>
@@ -78,7 +78,7 @@ function PorLink({ texto, setTexto, hoteis, onSalvarLink, onProcurarNome }: {
 /** Link reconhecido: localiza no mapa, sugere o hotel e pede só a confirmação. Não é <form> de propósito. */
 function ConfirmarLink({ link, nomeNoTexto, hoteis, onSalvar, onProcurarNome }: { link: HotelDoLink; nomeNoTexto: string; hoteis: HotelSalvo[]; onSalvar: (h: LinkConfirmado) => Promise<unknown>; onProcurarNome: (nome: string, cidade: string) => void }) {
   const [real, setReal] = useState<HotelDoLink>(link);
-  const [nome, setNome] = useState(link.nome || nomeNoTexto);
+  const [nome, setNome] = useState(nomeNoTexto || link.nome);
   const [cidade, setCidade] = useState(link.cidade ?? "");
   const [achados, setAchados] = useState<OsmHotel[] | null>(null);
   const [daCidade, setDaCidade] = useState<OsmHotel[]>([]);
@@ -117,10 +117,10 @@ function ConfirmarLink({ link, nomeNoTexto, hoteis, onSalvar, onProcurarNome }: 
         if (!vivo) return;
         const completo = data?.url ? interpretarLink(String(data.url)) : null;
         if (!completo) return nomeNoTexto ? localizar(nomeNoTexto, "", null) : setEstado("pronto");
-        l = completo; setReal(completo); setNome(completo.nome);
+        l = completo; setReal(completo); setNome(nomeNoTexto || completo.nome);
       }
       if (!vivo) return;
-      if (l.nome) await localizar(l.nome, l.cidade ?? "", l.pais); else setEstado("pronto");
+      if (nomeNoTexto || l.nome) await localizar(nomeNoTexto || l.nome, l.cidade ?? "", l.pais); else setEstado("pronto");
     })();
     return () => { vivo = false; pedido.current++; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps -- a key do componente muda com o link
@@ -149,7 +149,7 @@ function ConfirmarLink({ link, nomeNoTexto, hoteis, onSalvar, onProcurarNome }: 
             <Button type="button" size="sm" variant="outline" asChild><a href={real.curto} target="_blank" rel="noreferrer">Ver o nome na Booking <ExternalLink className="ml-1 h-3.5 w-3.5" aria-hidden /></a></Button>
           </div>
         )
-          : <p className="flex items-center gap-1.5 text-sm font-bold text-green-800"><Check className="h-4 w-4" aria-hidden />Link da {real.fonte} reconhecido</p>}
+          : <p className="flex items-center gap-1.5 text-sm font-bold text-green-800"><Check className="h-4 w-4" aria-hidden />{nomeNoTexto ? "Hotel" : "Link"} da {real.fonte} reconhecido</p>}
 
       {estado === "procurando" && <p className="text-sm text-muted-foreground">Localizando o hotel no mapa…</p>}
       {estado === "pronto" && !!achados?.length && (
@@ -166,8 +166,9 @@ function ConfirmarLink({ link, nomeNoTexto, hoteis, onSalvar, onProcurarNome }: 
           })}
         </fieldset>
       )}
+      {estado === "pronto" && !semHotel && !achados?.length && !!daCidade.length && (nomeNoTexto || link.nome) && <p className="text-sm text-muted-foreground">O mapa gratuito não tem este hotel em {lugar?.nome}, mas não tem problema: confira o nome e a cidade e toque em <b>Cadastrar hotel</b>.</p>}
       {estado === "pronto" && !semHotel && !!daCidade.length && (
-        <details className="rounded-[10px] border px-3" open={!achados?.length}>
+        <details className="rounded-[10px] border px-3" open={!achados?.length && !nomeNoTexto && !link.nome}>
           <summary className="flex min-h-10 cursor-pointer items-center text-sm font-semibold text-primary">{achados?.length ? `Não é nenhum destes? Ver os ${daCidade.length} de ${lugar?.nome}` : `Escolha na lista de ${lugar?.nome} (${daCidade.length})`}</summary>
           <div className="space-y-2 pb-3">
             {!achados?.length && <p className="text-sm text-muted-foreground">Nenhum tem “{nome.trim()}” no nome. Se o seu hotel estiver aqui, toque nele.</p>}
