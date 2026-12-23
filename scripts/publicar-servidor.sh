@@ -67,6 +67,10 @@ confere() { # confere NOME CABEÇALHO ENDEREÇO DICA
 confere TRAVELPAYOUTS_TOKEN X-Access-Token "https://api.travelpayouts.com/aviasales/v3/prices_for_dates?origin=SAO&destination=RIO&currency=brl&limit=1" "Copie de novo o API token no perfil do Travelpayouts (não é o marker nem a senha)."
 confere GEMINI_API_KEY x-goog-api-key "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1" "Gere outra em aistudio.google.com/apikey."
 confere BREVO_API_KEY api-key "https://api.brevo.com/v3/senders" "Gere outra em Brevo, SMTP e API, aba API Keys (começa com xkeysib)."
+# Chave certa também dá 401 quando o Brevo bloqueia endereços (IP) desconhecidos; os do servidor mudam sempre.
+if [ -n "${BREVO_API_KEY:-}" ] && grep -qi "ip address" "$TMP/resposta" 2>/dev/null; then
+  aviso "A chave do Brevo parece certa, mas o Brevo está bloqueando IPs desconhecidos: desligue o bloqueio para chaves de API em app.brevo.com/security/authorised_ips."; elif [ -n "${BREVO_API_KEY:-}" ]; then
+  echo "Brevo respondeu: $(jq -r '.code // "ok"' "$TMP/resposta" 2>/dev/null | head -c 60)"; fi
 if [ -n "${BREVO_API_KEY:-}" ] && jq -e .senders "$TMP/resposta" > /dev/null 2>&1; then
   echo "Brevo: $(jq '[.senders[] | select(.active)] | length' "$TMP/resposta") remetente(s) validado(s)."
   if [ -n "${ALERT_SENDER_EMAIL:-}" ] && ! jq -e '[.senders[] | select(.active) | .email | ascii_downcase] | index(env.ALERT_SENDER_EMAIL | ascii_downcase)' "$TMP/resposta" > /dev/null; then
