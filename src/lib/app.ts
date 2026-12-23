@@ -21,6 +21,14 @@ export function tipoAparelho(ua = typeof navigator !== "undefined" ? navigator.u
   return "outro";
 }
 
+/** Endereço que abre no NAVEGADOR mesmo com o app da loja instalado (com o app, o link comum abre nele).
+ *  Android: "intent" apontando para o Chrome; sem Chrome, cai no link comum. iPhone e computador: o link comum
+ *  (no iPhone não há atalho confiável: a pessoa segura o dedo no link e escolhe abrir no Safari). */
+export function linkNoNavegador(url: string, ua = typeof navigator !== "undefined" ? navigator.userAgent : ""): string {
+  if (tipoAparelho(ua) !== "android" || /Firefox/i.test(ua) || !/^https:\/\//i.test(url)) return url;
+  return `intent://${url.replace(/^https:\/\//i, "").replace(/#.*$/, "")}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(url)};end`;
+}
+
 /** No iPhone só o Safari instala app na tela inicial (Chrome/Instagram/WhatsApp abrem navegador interno). */
 export function iphoneForaDoSafari(ua = typeof navigator !== "undefined" ? navigator.userAgent : ""): boolean {
   return tipoAparelho(ua) === "iphone" && /CriOS|FxiOS|EdgiOS|Instagram|FBAN|FBAV|WhatsApp|GSA\//i.test(ua);

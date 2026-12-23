@@ -9,10 +9,11 @@ import { Label } from "@/components/ui/label";
 import HotelMap from "@/components/HotelMap";
 import { Segmentado } from "@/components/PriceVisuals";
 import { supabase } from "@/integrations/supabase/client";
+import { linkNoNavegador, tipoAparelho } from "@/lib/app";
 import { semelhancaNome } from "@/lib/linksAuto";
 import {
   ESTADOS_BR, PAISES, RAIOS, buscarComFiltros, buscarHoteisNoRaio, coordenadasDoLugar, formatarDistancia, interpretarLink, linksBuscaExterna, localizarHotelDoLink,
-  problemaLink, semAcento, semelhanca, type FiltrosHotel, type HotelDoLink, type OsmHotel, type ResultadoBusca,
+  nomeDoTexto, problemaLink, semAcento, semelhanca, type FiltrosHotel, type HotelDoLink, type OsmHotel, type ResultadoBusca,
 } from "@/lib/hotelSearch";
 
 const ROTULO_TIPO_HOSPEDAGEM: Record<string, string> = {
@@ -57,12 +58,12 @@ function PorLink({ texto, setTexto, hoteis, onSalvarLink, onProcurarNome }: {
       <CampoLink id="h-link" rotulo="Link do hotel na Booking" valor={texto} onChange={setTexto} placeholder="booking.com/hotel/…" />
       {problema && <p className="rounded-[10px] bg-amber-100 p-2.5 text-sm text-amber-950" role="alert">{problema}</p>}
       {link ? (
-        <ConfirmarLink key={link.curto ?? link.booking_url ?? link.tripadvisor_key ?? ""} link={link} hoteis={hoteis} onProcurarNome={onProcurarNome}
+        <ConfirmarLink key={link.curto ?? link.booking_url ?? link.tripadvisor_key ?? ""} link={link} nomeNoTexto={link.curto ? nomeDoTexto(texto) : ""} hoteis={hoteis} onProcurarNome={onProcurarNome}
           onSalvar={async (h) => { await onSalvarLink(h); setTexto(""); }} />
       ) : (
         <div className="space-y-2 rounded-[10px] bg-suave p-3 text-sm">
           <ol className="list-decimal space-y-1 pl-5">
-            <li>Abra o hotel na Booking.</li>
+            <li>Abra o hotel na Booking, no app ou no site.</li>
             <li>Toque em <b>Compartilhar</b> e em <b>Copiar link</b>.</li>
             <li>Volte aqui e toque em <b>Colar</b>.</li>
           </ol>
@@ -75,9 +76,9 @@ function PorLink({ texto, setTexto, hoteis, onSalvarLink, onProcurarNome }: {
 }
 
 /** Link reconhecido: localiza no mapa, sugere o hotel e pede só a confirmação. Não é <form> de propósito. */
-function ConfirmarLink({ link, hoteis, onSalvar, onProcurarNome }: { link: HotelDoLink; hoteis: HotelSalvo[]; onSalvar: (h: LinkConfirmado) => Promise<unknown>; onProcurarNome: (nome: string, cidade: string) => void }) {
+function ConfirmarLink({ link, nomeNoTexto, hoteis, onSalvar, onProcurarNome }: { link: HotelDoLink; nomeNoTexto: string; hoteis: HotelSalvo[]; onSalvar: (h: LinkConfirmado) => Promise<unknown>; onProcurarNome: (nome: string, cidade: string) => void }) {
   const [real, setReal] = useState<HotelDoLink>(link);
-  const [nome, setNome] = useState(link.nome);
+  const [nome, setNome] = useState(link.nome || nomeNoTexto);
   const [cidade, setCidade] = useState(link.cidade ?? "");
   const [achados, setAchados] = useState<OsmHotel[] | null>(null);
   const [escolhido, setEscolhido] = useState<OsmHotel | null>(null);
@@ -104,11 +105,12 @@ function ConfirmarLink({ link, hoteis, onSalvar, onProcurarNome }: { link: Hotel
     void (async () => {
       let l = link;
       if (link.curto) {
-        // Link do botão Compartilhar: o servidor segue o redirecionamento até a página do hotel.
+        // Link do botão Compartilhar: o servidor tenta seguir o redirecionamento. Em 23/12/2026 a Booking barra servidores
+        // (202, verificação anti-robô), então o caminho normal é a pessoa dizer o nome; o link curto é guardado como está.
         const { data } = await supabase.functions.invoke("verify-hotel-site", { body: { link_curto: link.curto } }).catch(() => ({ data: null }));
         if (!vivo) return;
         const completo = data?.url ? interpretarLink(String(data.url)) : null;
-        if (!completo) return setEstado("pronto");
+        if (!completo) return nomeNoTexto ? localizar(nomeNoTexto, "", null) : setEstado("pronto");
         l = completo; setReal(completo); setNome(completo.nome);
       }
       if (!vivo) return;
@@ -119,19 +121,28 @@ function ConfirmarLink({ link, hoteis, onSalvar, onProcurarNome }: { link: Hotel
 
   // Já existe um hotel com esse nome sem este tipo de link? Oferece ligar em vez de cadastrar de novo.
   const falta = (h: HotelSalvo) => (real.tripadvisor_key ? !h.tripadvisor_key : !h.booking_url);
-  const jaTenho = nome.trim() && !real.curto ? hoteis.find((h) => falta(h) && semelhancaNome(h.name, nome, h.city) >= 0.8) : undefined;
+  const jaTenho = nome.trim() ? hoteis.find((h) => falta(h) && semelhancaNome(h.name, nome, h.city) >= 0.8) : undefined;
   const salvar = async (juntarA?: string) => {
     if (salvando) return;
     if (nome.trim().length < 2) return toast.error("Escreva o nome do hotel.");
     setSalvando(true);
-    try { await onSalvar({ ...real, nome: nome.trim(), cidade: cidade.trim() || null, osm: escolhido, juntarA }); } finally { setSalvando(false); }
+    try { await onSalvar({ ...real, booking_url: real.booking_url ?? real.curto ?? null, nome: nome.trim(), cidade: cidade.trim() || null, osm: escolhido, juntarA }); } finally { setSalvando(false); }
   };
-  const semHotel = !!real.curto && estado === "pronto";
+  // Link curto sem o nome: primeiro a pessoa diz qual é o hotel; depois segue igual aos outros.
+  const semHotel = !!real.curto && estado === "pronto" && achados === null;
+  const aparelho = tipoAparelho();
+  const continuar = () => (nome.trim().length < 3 ? void toast.error("Escreva o nome do hotel.") : void localizar(nome.trim(), cidade.trim(), null));
 
   return (
     <div className="space-y-3 rounded-[10px] border-2 border-primary p-3" aria-live="polite">
       {estado === "abrindo" ? <p className="text-sm font-semibold">Abrindo o link da Booking…</p>
-        : semHotel ? <p className="text-sm">A Booking não mostrou qual é o hotel nesse link curto. Escreva o nome e a cidade, ou <a className="font-semibold text-primary underline" href={real.curto} target="_blank" rel="noreferrer">abra o link</a> no navegador e copie o endereço completo.</p>
+        : semHotel ? (
+          <div className="space-y-2 text-sm">
+            <p className="flex items-center gap-1.5 font-bold text-green-800"><Check className="h-4 w-4" aria-hidden />Link da Booking guardado</p>
+            <p><b>Qual é o hotel?</b> Esse link do botão Compartilhar não mostra o nome para o site. Escreva o nome como aparece na Booking.</p>
+            <Button type="button" size="sm" variant="outline" asChild><a href={real.curto} target="_blank" rel="noreferrer">Ver o nome na Booking <ExternalLink className="ml-1 h-3.5 w-3.5" aria-hidden /></a></Button>
+          </div>
+        )
           : <p className="flex items-center gap-1.5 text-sm font-bold text-green-800"><Check className="h-4 w-4" aria-hidden />Link da {real.fonte} reconhecido</p>}
 
       {estado === "procurando" && <p className="text-sm text-muted-foreground">Localizando o hotel no mapa…</p>}
@@ -157,11 +168,25 @@ function ConfirmarLink({ link, hoteis, onSalvar, onProcurarNome }: { link: Hotel
           <div className="space-y-1"><Label htmlFor="hl-cidade" className="text-xs">Cidade</Label><Input id="hl-cidade" placeholder="Ex.: Bertioga" value={cidade} onChange={(e) => setCidade(e.target.value)} /></div>
         </div>
       )}
-      {estado === "pronto" && !escolhido && nome.trim().length > 2 && <button type="button" className="min-h-9 text-sm font-semibold text-primary underline" onClick={() => void localizar(nome, cidade, real.pais)}>Localizar de novo com este nome e cidade</button>}
+      {estado === "pronto" && !semHotel && !escolhido && nome.trim().length > 2 && <button type="button" className="min-h-9 text-sm font-semibold text-primary underline" onClick={() => void localizar(nome, cidade, real.pais)}>Localizar de novo com este nome e cidade</button>}
 
       {jaTenho && <Button type="button" className="h-auto min-h-11 w-full whitespace-normal py-2.5" disabled={salvando} onClick={() => void salvar(jaTenho.id)}>Ligar este link a “{jaTenho.name}”, já cadastrado</Button>}
-      <Button type="button" className="w-full" variant={jaTenho ? "outline" : "default"} disabled={salvando || estado === "abrindo"} onClick={() => void salvar()}>{salvando ? "Cadastrando…" : jaTenho ? "Cadastrar como outro hotel" : "Cadastrar hotel"}</Button>
-      {semHotel && <button type="button" className="min-h-9 text-sm font-semibold text-primary underline" onClick={() => onProcurarNome(nome, cidade)}>Procurar pelo nome</button>}
+      {semHotel ? <Button type="button" className="w-full" onClick={continuar}>Continuar</Button>
+        : <Button type="button" className="w-full" variant={jaTenho ? "outline" : "default"} disabled={salvando || estado !== "pronto"} onClick={() => void salvar()}>{salvando ? "Cadastrando…" : jaTenho ? "Cadastrar como outro hotel" : "Cadastrar hotel"}</Button>}
+      {semHotel && (
+        <details className="rounded-[10px] border px-3 text-sm">
+          <summary className="flex min-h-10 cursor-pointer items-center font-semibold text-primary">Prefiro colar o endereço completo</summary>
+          <div className="space-y-2 pb-3">
+            {aparelho === "iphone" ? (
+              <p>No iPhone, tocar no link abre o app da Booking. Para abrir no navegador, <b>segure o dedo</b> neste link e escolha <b>Abrir no Safari</b> ou <b>Abrir em nova aba</b>: <a className="break-all font-semibold text-primary underline" href={real.curto} target="_blank" rel="noreferrer">{real.curto}</a></p>
+            ) : (
+              <Button type="button" size="sm" variant="outline" asChild><a href={linkNoNavegador(real.curto!)} target={aparelho === "android" ? undefined : "_blank"} rel="noreferrer">{aparelho === "android" ? "Abrir no Chrome" : "Abrir no navegador"} <ExternalLink className="ml-1 h-3.5 w-3.5" aria-hidden /></a></Button>
+            )}
+            <p className="text-xs text-muted-foreground">{aparelho === "android" ? "Abre no Chrome mesmo com o app da Booking instalado. " : ""}Quando a página do hotel abrir, copie o endereço lá da barra (começa com booking.com/hotel) e cole aqui em cima.</p>
+          </div>
+        </details>
+      )}
+      {semHotel && <button type="button" className="min-h-9 text-sm font-semibold text-primary underline" onClick={() => onProcurarNome(nome, cidade)}>Procurar sem o link</button>}
     </div>
   );
 }

@@ -240,7 +240,7 @@ function CardHotel({ hotel, ativo, onAtivar, onAtualizar, onRemover, onBuscar }:
     const url = site.trim();
     const key = ta.trim() ? extrairTripadvisorKey(ta) : null; // aceita o link ou só o código
     if (ta.trim() && !key) return toast.error("Link do TripAdvisor sem o código gNNN-dNNN.");
-    const bkUrl = bk.trim() ? (interpretarLink(bk)?.booking_url ?? normalizarBooking(bk)) : "";
+    const bkUrl = bk.trim() ? (interpretarLink(bk)?.booking_url ?? interpretarLink(bk)?.curto ?? normalizarBooking(bk)) : "";
     if (bkUrl === null) return toast.error("Cole o link da página do hotel na Booking (booking.com/hotel/...).");
     // Site oficial não pode ser loja/comparador (a Booking não é lida por robô; o link vai no campo da Booking).
     if (url && ehSiteDeLoja(url)) {
@@ -466,6 +466,8 @@ function BuscarPrecos({ hotel, userId, viagens, onSalvou }: { hotel: HotelRow; u
       }
       if (hotel.booking_url && datasPedido[0]) {
         const url = linkBookingHotel(hotel.booking_url, { ...datasPedido[0], adults: adultos, children_ages: idades, rooms: quartos });
+        const curto = !url && interpretarLink(hotel.booking_url)?.curto;
+        if (curto) resposta = { ...resposta, ofertas: [...resposta.ofertas, { source: "Booking.com — página do hotel (escolha as datas lá)", tipo: "busca_externa", price_total: null, price_night: null, currency: "BRL", url: curto, promo_text: null, checked_at: new Date().toISOString(), check_in: datasPedido[0].check_in, check_out: datasPedido[0].check_out }] };
         if (url) resposta = { ...resposta, ofertas: [...resposta.ofertas, { source: "Booking.com — página do hotel (confira o preço)", tipo: "busca_externa", price_total: null, price_night: null, currency: "BRL", url, promo_text: null, checked_at: new Date().toISOString(), check_in: datasPedido[0].check_in, check_out: datasPedido[0].check_out }] };
       }
       setRes(resposta);
@@ -794,7 +796,9 @@ export default function Hoteis() {
         || (!h.booking_url && !h.tripadvisor_key && semAcento(x.name) === semAcento(h.nome)));
     const existente = hoteis.find(igual);
     if (existente) {
-      const novos = { ...(h.booking_url && h.booking_url !== existente.booking_url ? { booking_url: h.booking_url, booking_status: null, booking_name: null } : {}), ...(h.tripadvisor_key && h.tripadvisor_key !== existente.tripadvisor_key ? { tripadvisor_key: h.tripadvisor_key } : {}) };
+      // Link curto não troca um endereço completo que já estava lá.
+      const trocaBooking = !!h.booking_url && h.booking_url !== existente.booking_url && !(h.curto && existente.booking_url);
+      const novos = { ...(trocaBooking ? { booking_url: h.booking_url, booking_status: null, booking_name: null } : {}), ...(h.tripadvisor_key && h.tripadvisor_key !== existente.tripadvisor_key ? { tripadvisor_key: h.tripadvisor_key } : {}) };
       if (Object.keys(novos).length) {
         const { error } = await db.from("hotels").update({ ...novos, links_auto: { ...(existente.links_auto ?? {}), status: "usuario", conferido_em: new Date().toISOString() } }).eq("id", existente.id);
         if (error) return toast.error("Não foi possível salvar o link. Tente novamente.");

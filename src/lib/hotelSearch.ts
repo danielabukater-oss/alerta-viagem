@@ -460,6 +460,14 @@ export function acharUrlHotel(texto: string): string | null {
   return /^https?:\/\//i.test(u) ? u : `https://${u}`;
 }
 
+/** Nome do hotel que às vezes vem junto do link compartilhado pelo app ("Confira Hotel X na Booking.com: https://…"). */
+export function nomeDoTexto(texto: string): string {
+  const n = texto.replace(/https?:\/\/\S+/gi, " ").replace(/\b(?:n[ao]|em|on|at|from|d[ao])?\s*(?:www\.)?booking(?:\.com)?\b/gi, " ")
+    .replace(/^\s*(?:(?:oi|ol[aá])[,!]?\s+)?(?:confira|veja|olh[ae]|d[eê] uma olhada (?:em|n[ao])|encontrei|achei|check out|look at|i found)\b(?:\s+(?:isso|este hotel|esse hotel|que legal|est[ae]|ess[ae]|this))?/i, " ")
+    .replace(/["“”:!|]+/g, " ").replace(/\s+/g, " ").replace(/^[\s,.;–-]+|[\s,.;–-]+$/g, "");
+  return n.length >= 4 && n.length <= 80 ? n : "";
+}
+
 /** Por que um texto colado não serve como link de hotel (null = vazio ou link bom). */
 export function problemaLink(texto: string): string | null {
   if (!texto.trim() || interpretarLink(texto)) return null;

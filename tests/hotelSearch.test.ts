@@ -15,6 +15,7 @@ import {
   interpretarLink,
   localizarHotelDoLink,
   problemaLink,
+  nomeDoTexto,
 } from "../src/lib/hotelSearch";
 import { hoteisVisiveis } from "../src/lib/features";
 
@@ -198,4 +199,10 @@ test("localiza no mapa o hotel do link, só com nome parecido e no mesmo país",
   const f = (id: number, name: string, country: string) => ({ geometry: { coordinates: [-46, -23.8] }, properties: { osm_type: "N", osm_id: id, osm_key: "tourism", osm_value: "hotel", name, city: "Bertioga", country } });
   globalThis.fetch = (async (u: string) => new Response(JSON.stringify(String(u).includes("photon") ? { features: [f(1, "Canto da Riviera", "Brasil"), f(2, "Outro Lugar", "Brasil"), f(3, "Canto Riviera", "Italia")] } : []))) as unknown as typeof fetch;
   assert.deepEqual((await localizarHotelDoLink("Canto da Riviera", null, "Brasil")).map((h) => h.osm_id), [1]);
+});
+
+test("nome do hotel junto do link compartilhado", () => {
+  assert.equal(nomeDoTexto("Confira Pousada do Morro na Booking.com: https://www.booking.com/Share-abc"), "Pousada do Morro");
+  assert.equal(nomeDoTexto("https://www.booking.com/Share-abc"), "");
+  assert.equal(nomeDoTexto("Olha este hotel https://www.booking.com/Share-abc"), "");
 });
