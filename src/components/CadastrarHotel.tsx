@@ -13,7 +13,7 @@ import { linkNoNavegador, tipoAparelho } from "@/lib/app";
 import { semelhancaNome } from "@/lib/linksAuto";
 import {
   ESTADOS_BR, PAISES, RAIOS, buscarComFiltros, buscarHoteisNoRaio, coordenadasDoLugar, formatarDistancia, interpretarLink, linksBuscaExterna, localizarHotelDoLink,
-  nomeDoTexto, problemaLink, semAcento, semelhanca, type FiltrosHotel, type HotelDoLink, type OsmHotel, type ResultadoBusca,
+  nomeDoTexto, notaNoLugar, problemaLink, semAcento, semelhanca, type FiltrosHotel, type HotelDoLink, type OsmHotel, type ResultadoBusca,
 } from "@/lib/hotelSearch";
 
 const ROTULO_TIPO_HOSPEDAGEM: Record<string, string> = {
@@ -81,6 +81,9 @@ function ConfirmarLink({ link, nomeNoTexto, hoteis, onSalvar, onProcurarNome }: 
   const [nome, setNome] = useState(link.nome || nomeNoTexto);
   const [cidade, setCidade] = useState(link.cidade ?? "");
   const [achados, setAchados] = useState<OsmHotel[] | null>(null);
+  const [daCidade, setDaCidade] = useState<OsmHotel[]>([]);
+  const [lugar, setLugar] = useState<{ nome: string; sem: boolean } | null>(null);
+  const [filtroCidade, setFiltroCidade] = useState("");
   const [escolhido, setEscolhido] = useState<OsmHotel | null>(null);
   const [estado, setEstado] = useState<"abrindo" | "procurando" | "pronto">(link.curto ? "abrindo" : "procurando");
   const [salvando, setSalvando] = useState(false);
@@ -90,11 +93,14 @@ function ConfirmarLink({ link, nomeNoTexto, hoteis, onSalvar, onProcurarNome }: 
   const localizar = useCallback(async (n: string, c: string, pais: string | null) => {
     const meu = ++pedido.current;
     setEstado("procurando");
-    const l = await localizarHotelDoLink(n, c || null, pais).catch(() => []);
+    const r = await localizarHotelDoLink(n, c || null, pais).catch(() => ({ parecidos: [], daCidade: [], cidade: null, semCidade: false }));
     if (meu !== pedido.current) return;
-    setAchados(l);
+    const l = r.parecidos;
+    setAchados(l); setDaCidade(r.daCidade); setFiltroCidade("");
+    setLugar(r.cidade ? { nome: r.cidade, sem: !!r.semCidade } : null);
+    if (!c && r.cidade) setCidade(r.cidade);
     // Só marca sozinho quando o nome bate mesmo; no resto a pessoa escolhe.
-    const certo = l[0] && semelhancaNome(l[0].name, n) >= 0.8 ? l[0] : null;
+    const certo = l[0] && notaNoLugar(n, l[0].name, r.cidade) >= 0.85 ? l[0] : null;
     setEscolhido(certo);
     if (certo) { setNome(certo.name); if (certo.city) setCidade(certo.city); }
     setEstado("pronto");
@@ -131,7 +137,7 @@ function ConfirmarLink({ link, nomeNoTexto, hoteis, onSalvar, onProcurarNome }: 
   // Link curto sem o nome: primeiro a pessoa diz qual é o hotel; depois segue igual aos outros.
   const semHotel = !!real.curto && estado === "pronto" && achados === null;
   const aparelho = tipoAparelho();
-  const continuar = () => (nome.trim().length < 3 ? void toast.error("Escreva o nome do hotel.") : void localizar(nome.trim(), cidade.trim(), null));
+  const continuar = () => (nome.trim().length < 3 ? void toast.error("Escreva o nome do hotel.") : cidade.trim().length < 3 ? void toast.error("Escreva a cidade: a busca é feita só nela.") : void localizar(nome.trim(), cidade.trim(), null));
 
   return (
     <div className="space-y-3 rounded-[10px] border-2 border-primary p-3" aria-live="polite">
@@ -160,7 +166,22 @@ function ConfirmarLink({ link, nomeNoTexto, hoteis, onSalvar, onProcurarNome }: 
           })}
         </fieldset>
       )}
-      {estado === "pronto" && !semHotel && !achados?.length && <p className="text-sm text-muted-foreground">Não achei no mapa gratuito, mas dá para cadastrar assim mesmo. Confira o nome e escreva a cidade.</p>}
+      {estado === "pronto" && !semHotel && !!daCidade.length && (
+        <details className="rounded-[10px] border px-3" open={!achados?.length}>
+          <summary className="flex min-h-10 cursor-pointer items-center text-sm font-semibold text-primary">{achados?.length ? `Não é nenhum destes? Ver os ${daCidade.length} de ${lugar?.nome}` : `Escolha na lista de ${lugar?.nome} (${daCidade.length})`}</summary>
+          <div className="space-y-2 pb-3">
+            {!achados?.length && <p className="text-sm text-muted-foreground">Nenhum tem “{nome.trim()}” no nome. Se o seu hotel estiver aqui, toque nele.</p>}
+            {daCidade.length > 8 && <Input aria-label={`Filtrar hotéis de ${lugar?.nome}`} placeholder="Filtrar pelo nome" value={filtroCidade} onChange={(e) => setFiltroCidade(e.target.value)} />}
+            <ul className="max-h-64 space-y-1.5 overflow-y-auto">
+              {daCidade.filter((h) => semAcento(h.name).includes(semAcento(filtroCidade))).map((h) => {
+                const sel = !!escolhido && chaveOsm(escolhido) === chaveOsm(h);
+                return <li key={chaveOsm(h)}><button type="button" aria-pressed={sel} onClick={() => escolher(h)} className={`flex min-h-11 w-full items-center gap-2 rounded-[10px] border px-3 py-2 text-left text-sm ${sel ? "border-primary bg-suave font-semibold" : "bg-card"}`}>{sel && <Check className="h-4 w-4 shrink-0 text-primary" aria-hidden />}{h.name}</button></li>;
+              })}
+            </ul>
+          </div>
+        </details>
+      )}
+      {estado === "pronto" && !semHotel && !achados?.length && !daCidade.length && <p className="text-sm text-muted-foreground">{lugar?.sem ? `Não achei a cidade “${lugar.nome}”. Confira a escrita.` : cidade.trim() ? "Não achei no mapa gratuito, mas dá para cadastrar assim mesmo. Confira o nome e a cidade." : "Escreva a cidade e toque em Localizar para procurar só nela."}</p>}
 
       {estado !== "abrindo" && (
         <div className="grid gap-2 sm:grid-cols-2">
@@ -168,7 +189,7 @@ function ConfirmarLink({ link, nomeNoTexto, hoteis, onSalvar, onProcurarNome }: 
           <div className="space-y-1"><Label htmlFor="hl-cidade" className="text-xs">Cidade</Label><Input id="hl-cidade" placeholder="Ex.: Bertioga" value={cidade} onChange={(e) => setCidade(e.target.value)} /></div>
         </div>
       )}
-      {estado === "pronto" && !semHotel && !escolhido && nome.trim().length > 2 && <button type="button" className="min-h-9 text-sm font-semibold text-primary underline" onClick={() => void localizar(nome, cidade, real.pais)}>Localizar de novo com este nome e cidade</button>}
+      {estado === "pronto" && !semHotel && !escolhido && nome.trim().length > 2 && <button type="button" className="min-h-9 text-sm font-semibold text-primary underline" onClick={() => void localizar(nome, cidade, real.pais)}>Localizar com este nome e cidade</button>}
 
       {jaTenho && <Button type="button" className="h-auto min-h-11 w-full whitespace-normal py-2.5" disabled={salvando} onClick={() => void salvar(jaTenho.id)}>Ligar este link a “{jaTenho.name}”, já cadastrado</Button>}
       {semHotel ? <Button type="button" className="w-full" onClick={continuar}>Continuar</Button>

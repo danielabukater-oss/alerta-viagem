@@ -504,14 +504,82 @@ export function interpretarLink(texto: string): HotelDoLink | null {
   return null;
 }
 
-/** Procura no mapa gratuito o hotel de um link colado: até 3 hospedagens com nome parecido (e do mesmo país). */
-export async function localizarHotelDoLink(nome: string, cidade: string | null, pais: string | null, signal?: AbortSignal): Promise<OsmHotel[]> {
-  if (nome.trim().length < 3) return [];
-  const r = await buscarHotelInteligente([nome, cidade].filter(Boolean).join(" "), signal);
-  const nota = (h: OsmHotel) => Math.max(semelhanca(nome, h.name), palavrasChave(h.name).length ? semelhanca(h.name, nome) * 0.9 : 0);
-  return r.hoteis
-    .filter((h) => ehHospedagem(h) && nota(h) >= 0.5 && (semAcento(pais ?? "") !== "brasil" || !h.country || /^bra[sz]il$/i.test(h.country) || h.country === "BR"))
-    .sort((x, y) => nota(y) - nota(x)).slice(0, 3);
+/** Duas palavras iguais ou com 1 letra de diferença ("cassino" × "casino"); só para palavras de 5+ letras. */
+export function quaseIgual(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (Math.min(a.length, b.length) < 5 || Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  while (i < a.length && a[i] === b[i]) i++;
+  return a.slice(i + 1) === b.slice(i + 1) || a.slice(i) === b.slice(i + 1) || a.slice(i + 1) === b.slice(i);
+}
+
+/** 0 a 1: nome digitado × nome do mapa, SEM contar as palavras da cidade ("Poços de Caldas" não faz dois hotéis parecidos). */
+export function notaNoLugar(digitado: string, nome: string, cidade: string | null): number {
+  const fora = new Set(semAcento(cidade ?? "").split(" "));
+  const limpa = (x: string) => palavrasChave(x).filter((p) => !fora.has(p));
+  const a = limpa(digitado), b = limpa(nome);
+  if (!a.length || !b.length) return semAcento(digitado) === semAcento(nome) ? 1 : 0;
+  const em = (x: string[], y: string[]) => x.filter((p) => y.some((q) => quaseIgual(p, q))).length / x.length;
+  return em(a, b) * 0.7 + em(b, a) * 0.3;
+}
+
+const noBrasil = (h: OsmHotel) => !h.country || /^(bra[sz]il|br)$/i.test(h.country);
+
+/** Cidade escondida no fim do nome do link ("Palace Pocos de Caldas" → "Poços de Caldas"). Só vale nome de cidade idêntico. */
+async function cidadeNoNome(nome: string, signal?: AbortSignal): Promise<{ cidade: string; resto: string } | null> {
+  const p = nome.trim().split(/\s+/);
+  for (let k = Math.max(1, p.length - 5); k < p.length; k++) {
+    const fim = p.slice(k).join(" ");
+    if (semAcento(fim).length < 4 || PALAVRAS_GENERICAS.has(semAcento(p[k]))) continue;
+    const r = await fetch(`${PHOTON}?q=${encodeURIComponent(fim)}&layer=city&limit=5`, { signal });
+    if (!r.ok) return null;
+    const j = (await r.json()) as { features?: PhotonFeature[] };
+    const c = j.features?.find((f) => semAcento(String(f.properties.name ?? "")) === semAcento(fim) && f.properties.countrycode === "BR");
+    if (c) return { cidade: String(c.properties.name), resto: p.slice(0, k).join(" ") };
+  }
+  return null;
+}
+
+export interface HoteisDoLink {
+  /** Nome parecido, do mais parecido ao menos (até 5). */
+  parecidos: OsmHotel[];
+  /** Todas as hospedagens da cidade no mapa gratuito, em ordem alfabética, para escolher na lista. */
+  daCidade: OsmHotel[];
+  cidade: string | null;
+  /** A cidade não foi encontrada no mapa (nome errado?). */
+  semCidade?: boolean;
+}
+
+/**
+ * Procura no mapa gratuito o hotel de um link colado. Com cidade, procura SÓ nela: hotel de outra cidade nunca aparece,
+ * e se o nome não bater a pessoa escolhe na lista da cidade. Sem cidade, tenta tirá-la do nome; senão busca só pelo nome.
+ */
+export async function localizarHotelDoLink(nome: string, cidade: string | null, pais: string | null, signal?: AbortSignal): Promise<HoteisDoLink> {
+  const vazio: HoteisDoLink = { parecidos: [], daCidade: [], cidade: null };
+  if (nome.trim().length < 3) return vazio;
+  const br = semAcento(pais ?? "") === "brasil";
+  let lugar = cidade?.trim() || null, soNome = nome;
+  if (!lugar && br) {
+    const c = await cidadeNoNome(nome, signal).catch(() => null);
+    if (c) { lugar = c.cidade; soNome = c.resto; }
+  }
+  if (lugar) {
+    const f: FiltrosHotel = { nome: soNome, pais: br ? "Brasil" : "", estado: "", cidade: lugar, praia: "" };
+    const r = await buscarComFiltros(f, 1, signal);
+    let lista = r.hoteis;
+    // Overpass fora do ar: usa a busca do Nominatim dentro da área.
+    if (!lista.length && r.centro) lista = await nominatimNoRaio(r.centro.lat, r.centro.lon, Math.min(r.raio ?? 8000, 12000)).catch(() => []);
+    const unicos = new Map<string, OsmHotel>();
+    // Sem endereço no mapa, a cidade é a procurada; ponto e área repetidos do mesmo hotel contam uma vez.
+    for (const h of lista) { const k = semAcento(h.name); if (ehHospedagem(h) && !unicos.has(k)) unicos.set(k, { ...h, city: h.city ?? lugar }); }
+    const daCidade = [...unicos.values()].sort((x, y) => x.name.localeCompare(y.name, "pt-BR"));
+    const nota = (h: OsmHotel) => notaNoLugar(soNome, h.name, lugar);
+    const parecidos = daCidade.filter((h) => nota(h) >= 0.35).sort((x, y) => nota(y) - nota(x)).slice(0, 5);
+    if (cidade?.trim() || parecidos.length) return { parecidos, daCidade, cidade: lugar, semCidade: !r.centro };
+  }
+  const r = await buscarHotelInteligente(nome, signal);
+  const nota = (h: OsmHotel) => notaNoLugar(nome, h.name, h.city);
+  return { ...vazio, parecidos: r.hoteis.filter((h) => ehHospedagem(h) && nota(h) >= 0.6 && (!br || noBrasil(h))).sort((x, y) => nota(y) - nota(x)).slice(0, 5) };
 }
 
 /** Coordenadas aproximadas de um lugar digitado (para hotel adicionado manualmente). */

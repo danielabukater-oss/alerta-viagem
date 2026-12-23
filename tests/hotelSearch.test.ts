@@ -16,6 +16,8 @@ import {
   localizarHotelDoLink,
   problemaLink,
   nomeDoTexto,
+  notaNoLugar,
+  quaseIgual,
 } from "../src/lib/hotelSearch";
 import { hoteisVisiveis } from "../src/lib/features";
 
@@ -195,10 +197,31 @@ test("explica o que há de errado com o link colado", () => {
   assert.match(problemaLink("Hotel Teste")!, /opção Nome/);
 });
 
-test("localiza no mapa o hotel do link, só com nome parecido e no mesmo país", async () => {
-  const f = (id: number, name: string, country: string) => ({ geometry: { coordinates: [-46, -23.8] }, properties: { osm_type: "N", osm_id: id, osm_key: "tourism", osm_value: "hotel", name, city: "Bertioga", country } });
-  globalThis.fetch = (async (u: string) => new Response(JSON.stringify(String(u).includes("photon") ? { features: [f(1, "Canto da Riviera", "Brasil"), f(2, "Outro Lugar", "Brasil"), f(3, "Canto Riviera", "Italia")] } : []))) as unknown as typeof fetch;
-  assert.deepEqual((await localizarHotelDoLink("Canto da Riviera", null, "Brasil")).map((h) => h.osm_id), [1]);
+test("localiza o hotel do link só na cidade informada; nome que não bate vira lista da cidade", async () => {
+  const el = (id: number, name: string) => ({ type: "node", id, lat: -21.78, lon: -46.56, tags: { tourism: "hotel", name } });
+  const foto = (id: number, name: string, lat: number) => ({ geometry: { coordinates: [-46.56, lat] }, properties: { osm_type: "N", osm_id: id, osm_key: "tourism", osm_value: "hotel", name, city: "Outra", country: "Brasil" } });
+  const chamadas: string[] = [];
+  globalThis.fetch = (async (u: string) => {
+    const x = decodeURIComponent(String(u)); chamadas.push(x);
+    if (x.includes("layer=city")) return new Response(JSON.stringify({ features: /q=Pocos de Caldas/.test(x) ? [{ geometry: { coordinates: [0, 0] }, properties: { name: "Poços de Caldas", countrycode: "BR" } }] : [] }));
+    if (x.includes("photon")) return new Response(JSON.stringify({ features: [foto(9, "Cassino Palace", -10)] }));
+    if (x.includes("nominatim")) return new Response(JSON.stringify([{ lat: "-21.8", lon: "-46.57", display_name: "Poços de Caldas, Minas Gerais, Brasil", boundingbox: ["-21.9", "-21.7", "-46.7", "-46.4"] }]));
+    return new Response(JSON.stringify({ elements: [el(1, "Palace Hotel"), el(2, "Hotel Lisboa"), el(3, "Alvorada Palace Hotel"), el(4, "Hotel Lisboa"), el(5, "Hotel Fazenda Poços de Caldas")] }));
+  }) as unknown as typeof fetch;
+  const cassino = await localizarHotelDoLink("Cassino", "Poços de Caldas", null);
+  assert.deepEqual(cassino.parecidos, []);
+  assert.deepEqual(cassino.daCidade.map((h) => h.name), ["Alvorada Palace Hotel", "Hotel Fazenda Poços de Caldas", "Hotel Lisboa", "Palace Hotel"]);
+  assert.equal((await localizarHotelDoLink("Palace Hotel", "Poços de Caldas", null)).parecidos[0].name, "Palace Hotel");
+  // Link completo da Booking: a cidade sai do próprio nome.
+  const doLink = await localizarHotelDoLink("Palace Pocos de Caldas", null, "Brasil");
+  assert.equal(doLink.cidade, "Poços de Caldas");
+  assert.equal(doLink.parecidos[0].name, "Palace Hotel");
+});
+
+test("nome quase igual e palavras da cidade", () => {
+  assert.equal(quaseIgual("cassino", "casino"), true);
+  assert.equal(quaseIgual("palace", "praias"), false);
+  assert.equal(notaNoLugar("Thermas Poços de Caldas", "Hotel Fazenda Poços de Caldas", "Poços de Caldas"), 0);
 });
 
 test("nome do hotel junto do link compartilhado", () => {
