@@ -334,6 +334,9 @@ async function search(supabase: any, a: any, tp: string, marker?: string, maxDes
   const rm = ret0 ? ret0.slice(0, 7) : null;
   const tripDays = Number(a.trip_days ?? 0), tripFlex = Number(a.trip_days_flex ?? 1);
 
+  // Além de ~11 meses as companhias não vendem: nem consulta (mesmo limite em src/lib/antecedencia.ts).
+  const cedo = !!dep0 && dayDiff(today, dep0) > 350;
+
   // Coleta de candidatos
   const cands: { o: any; d: string; orig: string }[] = [];
   const counts: Record<string, number> = {};
@@ -407,7 +410,7 @@ async function search(supabase: any, a: any, tp: string, marker?: string, maxDes
   let serpStatus = "not_needed", serpActive = false;
   const take = () => [...liveOffers, ...pick()];
 
-  if (windowMonths.length) {
+  if (windowMonths.length && !cedo) {
     const self = async (d: string) => [d];
     const base = !wantRet;
     // 1) prices_for_dates, aeroporto pedido
@@ -564,15 +567,19 @@ async function search(supabase: any, a: any, tp: string, marker?: string, maxDes
   // nem dispara aviso). Ex.: SAO→MDZ sem preço em junho, com preço em abril.
   const otherDates: Offer[] = [];
   if (!scheduled && dep0 && dests[0] && !summary.best) {
-    const [y, m] = dep0.split("-").map(Number);
-    const meses = [-1, 1, -2, 2].map((d) => ymd(new Date(Date.UTC(y, m - 1 + d, 15))).slice(0, 7)).filter((k) => k >= today.slice(0, 7) && !windowMonths.includes(k));
-    const saidas = (await variants(a.origin, 6)).filter((c) => c === a.origin || c === origC || (NEARBY[a.origin] ?? []).includes(c)).slice(0, 3);
+    let [y, m] = dep0.split("-").map(Number);
+    // Cedo demais: a referência é a mesma época do ano mais próximo que já está à venda.
+    while (cedo && dayDiff(today, `${y}-${String(m).padStart(2, "0")}-01`) > 330) y--;
+    const regiao = a.destination_type === "region";
+    const alvos = regiao ? dests.slice(0, 4) : [dests[0]];
+    const meses = (cedo ? [0, -1, 1] : regiao ? [-1, 1] : [-1, 1, -2, 2]).map((d) => ymd(new Date(Date.UTC(y, m - 1 + d, 15))).slice(0, 7)).filter((k) => k >= today.slice(0, 7) && !windowMonths.includes(k));
+    const saidas = (await variants(a.origin, 6)).filter((c) => c === a.origin || c === origC || (NEARBY[a.origin] ?? []).includes(c)).slice(0, regiao ? 1 : 3);
     const dias = ret0 ? dayDiff(dep0, ret0) : tripDays;
-    await pool(meses, 2, async (mes) => {
+    await pool(alvos.flatMap((d) => meses.map((mes) => ({ d, mes }))), 4, async ({ d: alvo, mes }) => {
       const achados: { o: any; orig: string }[] = [];
       for (const ep of ["prices_for_dates", "latest", "latest_v3"]) {
         for (const orig of saidas) {
-          const rows = await ENDPOINTS[ep](tp, { orig, dq: dests[0], d: dests[0], m: mes, rm: null, oneWay: !wantRet, direct: a.max_stops === "0" });
+          const rows = await ENDPOINTS[ep](tp, { orig, dq: alvo, d: alvo, m: mes, rm: null, oneWay: !wantRet, direct: a.max_stops === "0" });
           for (const o of rows) {
             const dep = String(o.departure_at ?? "").slice(0, 10), r = o.return_at ? String(o.return_at).slice(0, 10) : "";
             if (dep < today || dep.slice(0, 7) !== mes || !(Number(o.price) > 0) || !stopsOk(o) || (wantRet && !(r > dep))) continue;
@@ -583,9 +590,10 @@ async function search(supabase: any, a: any, tp: string, marker?: string, maxDes
         if (achados.length) break;
       }
       const melhor = achados.sort((p, q) => Number(p.o.price) - Number(q.o.price))[0];
-      if (melhor) { const off = toOffer(melhor.o, melhor.orig, dests[0]); off.near_date = true; otherDates.push(off); }
+      if (melhor) { const off = toOffer(melhor.o, melhor.orig, alvo); off.near_date = true; otherDates.push(off); }
     });
-    otherDates.sort((p, q) => String(p.depart_at).localeCompare(String(q.depart_at)));
+    otherDates.sort((p, q) => p.price - q.price);
+    otherDates.splice(5);
   }
 
   await Promise.all([...new Set([...topSorted, ...byAirlineOffers, ...otherDates])].map((o) => enrich(o, marker)));
@@ -609,7 +617,7 @@ async function search(supabase: any, a: any, tp: string, marker?: string, maxDes
     best_link: cheapest?.primary_link ?? null, best_google_flights_url: cheapest?.google_flights_url ?? null,
     best_skyscanner_url: cheapest?.skyscanner_url ?? null, best_momondo_url: cheapest?.momondo_url ?? null,
     best_kayak_url: cheapest?.kayak_url ?? null, best_decolar_url: cheapest?.decolar_url ?? null, best_source: cheapest?.source ?? null,
-    other_dates: otherDates.map(clean),
+    other_dates: otherDates.map(clean), too_far: cedo,
     serpapi_active: serpActive, serpapi_status: serpStatus,
   };
 }

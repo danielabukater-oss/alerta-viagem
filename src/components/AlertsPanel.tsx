@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { cedoDemais, mesAno, quandoAbre } from "@/lib/antecedencia";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { hojeSP, periodoCurto } from "@/lib/datas";
@@ -30,6 +31,7 @@ import PeriodoDialog from "@/components/PeriodoDialog";
 
 type Offer = FlightOffer;
 type MonthStat = { month: string; avg: number; min: number; samples: number };
+const hojeLocal = () => new Date().toLocaleDateString("en-CA");
 type Alert = {
   id: string; origin: string; destination: string; departure_date: string | null; return_date: string | null;
   target_price: number; target_type?: string | null; passengers?: number | null; last_price: number | null; last_checked_at: string | null; status: string; frequency: string; notify_channel: string;
@@ -178,6 +180,9 @@ const AlertsPanel = ({ onOpenProfile }: { onOpenProfile?: () => void } = {}) => 
       t.update({ id: t.id, title: `Menor preço do grupo: ${brl(best.price)}`,
         description: `${best.a.origin} → ${destLabel(best.a)} · ${total} alerta(s) atualizado(s)${failTxt}`,
         action: <ToastAction altText={`Abrir no ${pref.label}`} onClick={() => window.open(pref.url, "_blank", "noopener,noreferrer")}>Abrir</ToastAction> });
+    } else if (!fails && g.alerts.every((a) => cedoDemais(a.search_mode === "flexible" ? a.depart_from : a.departure_date, hojeLocal()))) {
+      const ida = (g.alerts[0].search_mode === "flexible" ? g.alerts[0].depart_from : g.alerts[0].departure_date) ?? "";
+      t.update({ id: t.id, title: `${mesAno(ida)} ainda não está à venda`, description: `As companhias só vendem até cerca de 11 meses antes. Os preços devem aparecer a partir de ${quandoAbre(ida)}; o site avisa. Se o ano estiver errado, toque em Editar.` });
     } else {
       t.update({ id: t.id, title: fails === total ? "Não foi possível buscar agora" : "Ainda sem preço para essas datas",
         description: fails === total ? "Tente novamente em instantes." : `${outra ? `Em outra data: ${outra.a.origin} → ${destLabel(outra.a)} em ${fmtDate(outra.o.depart_at)} por ${brl(outra.o.price)}. ` : ""}${total} alerta(s) verificado(s); o site continua procurando${failTxt}`, variant: fails === total ? "destructive" : "default" });
@@ -403,7 +408,8 @@ const AlertsPanel = ({ onOpenProfile }: { onOpenProfile?: () => void } = {}) => 
           </div>
       </>
     );
-    const rotulo = a.status === "paused" ? "Pausado" : encerrado(a.monitor_until) ? "Encerrado" : COR_SITUACAO[sit].rotulo;
+    const cedo = cedoDemais(a.search_mode === "flexible" ? a.depart_from : a.departure_date, hojeLocal());
+    const rotulo = a.status === "paused" ? "Pausado" : encerrado(a.monitor_until) ? "Encerrado" : cedo && sit === "sem_preco" ? "Ainda não está à venda" : COR_SITUACAO[sit].rotulo;
     return (
       <CartaoAlerta key={a.id} aberto={aberto} onAlternar={() => setAbertos((o) => ({ ...o, [a.id]: !aberto }))} cor={COR_SITUACAO[sit]} rotulo={rotulo} apagado={sit === "pausado"}
         alvo={a.target_price ? { valor: rotuloAlvoVoo(a, brl), diferenca: diferencaAlvo(valorParaAlvoVoo(a, a.last_price), Number(a.target_price), brl) } : null}

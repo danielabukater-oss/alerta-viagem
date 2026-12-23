@@ -9,6 +9,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useProfile } from "@/hooks/useProfile";
 import { supabase } from "@/integrations/supabase/client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { anosParaVoltar, cedoDemais, mesAno, quandoAbre, voltarAnos } from "@/lib/antecedencia";
 import PlaceInput from "@/components/PlaceInput";
 import { REGIONS } from "@/lib/regions";
 import { dataValida, hojeSP, lerReais } from "@/lib/datas";
@@ -110,6 +111,10 @@ const AlertForm = ({ onRequireLogin, onOpenProfile, editar, onFechar }: { onRequ
     ? !!f.departureDate && f.departureDate >= todayStr() && (!f.returnDate || f.returnDate > f.departureDate)
     : !!f.departFrom && !!f.departTo && f.departFrom >= todayStr() && f.departTo >= f.departFrom && (new Date(f.departTo).getTime() - new Date(f.departFrom).getTime()) / 864e5 <= 62 && (!f.tripDays || (Number.isInteger(Number(f.tripDays)) && Number(f.tripDays) >= 1 && Number(f.tripDays) <= 60));
   const canPreview = /^[A-Z]{3}$/.test(f.origin) && (!!f.destRegion || /^[A-Z]{3}$/.test(f.destCode)) && f.origin !== destination && validDates;
+  const ida = f.searchMode === "exact" ? f.departureDate : f.departFrom;
+  const cedo = cedoDemais(ida, todayStr());
+  const voltar = cedo ? anosParaVoltar(ida, todayStr()) : null;
+  const trocarAno = (n: number) => setF((p) => ({ ...p, month: p.month ? voltarAnos(`${p.month}-01`, n).slice(0, 7) : "", departureDate: voltarAnos(p.departureDate, n), returnDate: voltarAnos(p.returnDate, n), departFrom: voltarAnos(p.departFrom, n), departTo: voltarAnos(p.departTo, n) }));
   const previewBody = {
     origin: f.origin, destination, destination_type: f.destRegion ? "region" : "airport", search_mode: f.searchMode,
     departure_date: f.searchMode === "exact" ? f.departureDate : f.departFrom,
@@ -323,6 +328,10 @@ const AlertForm = ({ onRequireLogin, onOpenProfile, editar, onFechar }: { onRequ
           )}
 
           <div className="space-y-3">
+          {cedo && <div className="space-y-2 rounded-[10px] border border-amber-300 bg-amber-100 p-3 text-sm text-amber-950" role="alert">
+            <p><b>{mesAno(ida).replace(/^./, (c) => c.toUpperCase())} ainda não está à venda.</b> As companhias aéreas só vendem até cerca de 11 meses antes; os preços devem aparecer a partir de {quandoAbre(ida)}. Você pode salvar o alerta agora: o site começa a buscar sozinho quando abrir.</p>
+            {voltar && <Button type="button" size="sm" onClick={() => trocarAno(voltar)}>Quis dizer {mesAno(voltarAnos(ida, voltar))}? Trocar</Button>}
+          </div>}
             <div className="space-y-2">
               <Label htmlFor="airlines">Companhias preferidas</Label>
               <AirlineMultiSelect id="airlines" options={AIRLINES} value={airlines} onChange={setAirlines} />
@@ -404,8 +413,8 @@ const AlertForm = ({ onRequireLogin, onOpenProfile, editar, onFechar }: { onRequ
                 {bestPrice != null && <div className="space-y-2 rounded-lg border border-accent/30 bg-accent/5 p-3"><p className="text-xl font-bold text-accent">Melhor preço: {brl(bestPrice)}</p><p className="text-sm font-medium">{bestOffer ? airlineText(bestOffer.airline_name, bestOffer.airline, bestOffer.flight_number_label) : `Companhia: ${preview.best_airline || "Não informada"}`}</p>{bestOffer?.near_date && <NearBadge />}<EngineLinks input={linkInput} size="default" mainLabel="Ver melhor preço" /></div>}
                 {preview.period_avg != null && <div className="space-y-2 text-sm"><p>Preço médio no período: <strong>{brl(preview.period_avg)}</strong> · Menor: {brl(preview.period_min ?? preview.period_avg)} ({preview.samples ?? 0} preços)</p><div className="flex flex-wrap gap-2"><Button type="button" size="sm" variant="outline" onClick={() => set("targetPrice", String(Math.round(preview.period_avg ?? 0)))}>Usar média ({brl(preview.period_avg)})</Button><Button type="button" size="sm" variant="outline" onClick={() => set("targetPrice", String(Math.round((preview.period_avg ?? 0) * .9)))}>Usar 10% abaixo da média</Button></div></div>}
                 {(preview.month_stats?.length ?? 0) > 1 && <div className="text-xs text-muted-foreground">{preview.month_stats?.map((m) => <p key={m.month}>{m.month}: média {brl(m.avg)} · menor {brl(m.min)} ({m.samples} preços)</p>)}</div>}
-                {options.length ? <><h4 className="font-semibold">3 melhores opções</h4><ul className="space-y-2">{options.map((o, i) => <OfferRow key={`${o.airline}-${o.depart_at}-${i}`} offer={o} origin={f.origin} />)}</ul></> : <div className="space-y-2 text-sm"><p><b>Ainda não há preço para essas datas.</b> A fonte gratuita só mostra o que outras pessoas pesquisaram há pouco; rotas menos procuradas ou datas distantes demoram a aparecer. Salve o alerta: o site continua procurando e avisa.</p>{preview.month_stats?.map((m) => <p key={m.month}>Média em {m.month}: {brl(m.avg)} (mín {brl(m.min)})</p>)}<p className="font-medium">Ver o preço de agora direto no buscador, já com as suas datas:</p><EngineLinks input={linkInput} /></div>}
-                {!airlines.length && !!preview.other_dates?.length && <><h4 className="font-semibold">Com preço em outras datas</h4><ul className="space-y-2">{preview.other_dates.map((o, i) => <OfferRow key={`od-${o.depart_at}-${i}`} offer={o} origin={f.origin} />)}</ul></>}
+                {options.length ? <><h4 className="font-semibold">3 melhores opções</h4><ul className="space-y-2">{options.map((o, i) => <OfferRow key={`${o.airline}-${o.depart_at}-${i}`} offer={o} origin={f.origin} />)}</ul></> : <div className="space-y-2 text-sm">{!cedo && <p><b>Ainda não há preço para essas datas.</b> A fonte gratuita só mostra o que outras pessoas pesquisaram há pouco; rotas menos procuradas ou datas distantes demoram a aparecer. Salve o alerta: o site continua procurando e avisa.</p>}{preview.month_stats?.map((m) => <p key={m.month}>Média em {m.month}: {brl(m.avg)} (mín {brl(m.min)})</p>)}{!cedo && <><p className="font-medium">Ver o preço de agora direto no buscador, já com as suas datas:</p><EngineLinks input={linkInput} /></>}</div>}
+                {!airlines.length && !!preview.other_dates?.length && <><h4 className="font-semibold">{cedo ? "Referência: preços da mesma época, um ano antes" : "Com preço em outras datas"}</h4><ul className="space-y-2">{preview.other_dates.map((o, i) => <OfferRow key={`od-${o.depart_at}-${i}`} offer={o} origin={f.origin} />)}</ul></>}
                 <Collapsible className="min-w-0"><CollapsibleTrigger className="group flex items-center gap-1 text-sm font-medium text-primary rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Ver mais opções<ChevronDown className="h-4 w-4 transition-transform group-data-[state=open]:rotate-180" aria-hidden /></CollapsibleTrigger>
                   <CollapsibleContent className="space-y-3 pt-3"><AirlineTable rows={rows} origin={f.origin} />{NOTES}</CollapsibleContent></Collapsible>
               </div>;
