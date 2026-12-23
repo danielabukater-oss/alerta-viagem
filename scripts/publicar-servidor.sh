@@ -79,6 +79,16 @@ if [ -n "${SERPAPI_KEY:-}" ]; then
     *) aviso "SERPAPI_KEY: não deu para conferir agora ($C).";;
   esac; rm -f "$TMP/serp"
 fi
+# Entra no SMTP do Brevo e sai, sem enviar nada: chave errada aqui deixaria todo mundo sem o e-mail de cadastro.
+if [ -n "${BREVO_SMTP_LOGIN:-}" ] && [ -n "${BREVO_SMTP_KEY:-}" ]; then
+  printf 'user = "%s:%s"\n' "$BREVO_SMTP_LOGIN" "$BREVO_SMTP_KEY" > "$TMP/smtp"
+  C=0; curl -s -o /dev/null --max-time 40 --retry 2 --ssl-reqd -K "$TMP/smtp" -X NOOP smtp://smtp-relay.brevo.com:587 || C=$?; rm -f "$TMP/smtp"
+  case "$C" in
+    0) echo "BREVO_SMTP: login e chave aceitos.";;
+    67) aviso "O Brevo recusou BREVO_SMTP_LOGIN ou BREVO_SMTP_KEY: os e-mails de cadastro não saem. Confira o Login e gere outra chave SMTP em app.brevo.com/settings/keys/smtp.";;
+    *) aviso "BREVO_SMTP: não deu para conferir agora (curl $C).";;
+  esac
+fi
 # Chave certa também dá 401 quando o Brevo bloqueia endereços (IP) desconhecidos; os do servidor mudam sempre.
 if [ -n "${BREVO_API_KEY:-}" ] && grep -qi "ip address" "$TMP/resposta" 2>/dev/null; then
   aviso "A chave do Brevo parece certa, mas o Brevo está bloqueando IPs desconhecidos: desligue o bloqueio para chaves de API em app.brevo.com/security/authorised_ips."; elif [ -n "${BREVO_API_KEY:-}" ]; then
