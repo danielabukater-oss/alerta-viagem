@@ -388,6 +388,24 @@ async function validar(admin: SupabaseClient, hotel: any, url: string, dominioOs
 
 // ---------- handler ----------
 
+/** Link do botão "Compartilhar" da Booking (booking.com/Share-…): segue só os redirecionamentos, dentro da Booking,
+ *  até o endereço do hotel. Não lê a página. null = não deu (a pessoa cola o endereço completo). */
+async function abrirLinkCurto(link: string): Promise<string | null> {
+  let url = link.match(/^https?:\/\/(?:www\.|m\.)?booking\.com\/Share-[A-Za-z0-9]+/i)?.[0] ?? null;
+  for (let i = 0; url && i < 5; i++) {
+    const hotel = url.match(/^https:\/\/(?:[a-z]+\.)?booking\.com\/hotel\/([a-z]{2})\/([^/?#.]+)/i);
+    if (hotel) return `https://www.booking.com/hotel/${hotel[1].toLowerCase()}/${hotel[2]}.html`;
+    try {
+      const r: Response = await fetch(url, { redirect: "manual", headers: { "User-Agent": UA }, signal: AbortSignal.timeout(8000) });
+      await r.body?.cancel();
+      const destino = r.headers.get("location");
+      const prox: URL | null = destino ? new URL(destino, url) : null;
+      url = prox && prox.protocol === "https:" && /^(?:[a-z]+\.)?booking\.com$/i.test(prox.hostname) ? prox.href : null;
+    } catch { return null; }
+  }
+  return null;
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
@@ -399,6 +417,7 @@ Deno.serve(async (req) => {
     const admin = createClient(SUPABASE_URL, CHAVE_SERVIDOR);
 
     const body = await req.json().catch(() => ({}));
+    if (body.link_curto) return json({ url: await abrirLinkCurto(String(body.link_curto)) });
     const hotelId = String(body.hotel_id || "");
     if (!hotelId) return json({ error: "hotel_id obrigatório" }, 400);
     const { data: hotel } = await admin.from("hotels").select("*").eq("id", hotelId).eq("user_id", u.user.id).maybeSingle();

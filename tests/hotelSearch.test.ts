@@ -12,6 +12,9 @@ import {
   extrairTripadvisorKey,
   formatarDistancia,
   linkGoogleMaps,
+  interpretarLink,
+  localizarHotelDoLink,
+  problemaLink,
 } from "../src/lib/hotelSearch";
 import { hoteisVisiveis } from "../src/lib/features";
 
@@ -171,4 +174,28 @@ test("Booking: ofertas do robô só para as mesmas datas e dos últimos 3 dias, 
   assert.equal(r.length, 1);
   assert.equal(r[0].price_total, 480);
   assert.equal(r[0].tipo, "ota_api");
+});
+
+test("link da Booking no meio de um texto, sem https ou com idioma e datas", () => {
+  for (const x of ["Olha que legal: https://www.booking.com/hotel/br/canto-da-riviera.pt-br.html?checkin=2027-01-10&aid=1 !", "booking.com/hotel/br/canto-da-riviera.html", "https://m.booking.com/hotel/br/canto-da-riviera.en-gb.html"]) {
+    const l = interpretarLink(x);
+    assert.equal(l?.booking_url, "https://www.booking.com/hotel/br/canto-da-riviera.html");
+    assert.equal(l?.nome, "Canto da Riviera");
+  }
+  assert.equal(interpretarLink("Veja https://www.booking.com/Share-AbC123")?.curto, "https://www.booking.com/Share-AbC123");
+  assert.equal(interpretarLink("https://www.tripadvisor.com.br/Hotel_Review-g303506-d299108")?.tripadvisor_key, "g303506-d299108");
+});
+
+test("explica o que há de errado com o link colado", () => {
+  assert.equal(problemaLink(""), null);
+  assert.equal(problemaLink("https://www.booking.com/hotel/br/x-y.html"), null);
+  assert.match(problemaLink("https://www.booking.com/searchresults.html?ss=ubatuba")!, /lista de resultados/);
+  assert.match(problemaLink("https://www.expedia.com/x")!, /Só funciona/);
+  assert.match(problemaLink("Hotel Teste")!, /opção Nome/);
+});
+
+test("localiza no mapa o hotel do link, só com nome parecido e no mesmo país", async () => {
+  const f = (id: number, name: string, country: string) => ({ geometry: { coordinates: [-46, -23.8] }, properties: { osm_type: "N", osm_id: id, osm_key: "tourism", osm_value: "hotel", name, city: "Bertioga", country } });
+  globalThis.fetch = (async (u: string) => new Response(JSON.stringify(String(u).includes("photon") ? { features: [f(1, "Canto da Riviera", "Brasil"), f(2, "Outro Lugar", "Brasil"), f(3, "Canto Riviera", "Italia")] } : []))) as unknown as typeof fetch;
+  assert.deepEqual((await localizarHotelDoLink("Canto da Riviera", null, "Brasil")).map((h) => h.osm_id), [1]);
 });

@@ -23,7 +23,7 @@ import SalvarAlerta, { NOVA_VIAGEM as NOVA_VIAGEM_SA, SEM_VIAGEM as SEM_VIAGEM_S
 import AuthDialog from "@/components/AuthDialog";
 import { supabase } from "@/integrations/supabase/client";
 import ConviteApp from "@/components/ConviteApp";
-import { AbasSecao, CabecalhoGrupo, CartaoAlerta, CartaoOferta, ChaveAgrupar, Chip, ChipsSituacao, MenuGrupo, Organizar, Segmentado, TXT_AVISADO, TituloGrupo, gravarPreferencia, lerPreferencia, type FiltroSituacao, type ModoAgrupar } from "@/components/PriceVisuals";
+import { ORDENS, diferencaAlvo, porSituacao, type OrdemAlertas, AbasSecao, CabecalhoGrupo, CartaoAlerta, CartaoOferta, ChaveAgrupar, Chip, ChipsSituacao, CORES, gravarPreferencia, lerPreferencia, MenuGrupo, Organizar, Segmentado, TituloGrupo, TXT_AVISADO, type FiltroSituacao, type ModoAgrupar } from "@/components/PriceVisuals";
 import { useAuth } from "@/hooks/useAuth";
 import { useLinksCruzeiros } from "@/lib/linksCruzeiros";
 import { AGRUPAMENTOS, COR_REGIAO, COR_SITUACAO, COR_TIPO, FILTROS_PADRAO, FILTROS_RAPIDOS, PORTOS_BRASIL, REGIOES, ROTULO_PAPEL, ROTULO_TIPO, agruparSaidas, compararAlvo, valorNaBase, rotuloUnidade, OPCOES_BASE_ALVO, rotuloBaseAlvo, filtrarPorPreco, filtrarSaidas, fmtData, fmtPreco, lerValor, linkCompraSaida, opcoesAgrupadas, type OpcaoCruzeiro, linksDaSaida, linksDeBusca, periodoSaida, melhorPreco, nomeMes, norm, ordenarPorPreco, resumoHistorico, situacaoAlerta, situacaoNavio, ultimoPreco, type Agrupamento, type FiltrosBusca, type LinkBusca, type Monitorado, type Navio, type Preco, type RegiaoId, type Saida } from "@/lib/cruzeiros";
@@ -316,7 +316,7 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
 }) {
   const [modo, setModoState] = useState<ModoAgrupar>(() => lerPreferencia("cruzeiros-agrupar-alertas", "viagem"));
   const setModo = (v: ModoAgrupar) => { setModoState(v); gravarPreferencia("cruzeiros-agrupar-alertas", v); };
-  const [ordem, setOrdem] = useState<"data" | "preco">("data");
+  const [ordem, setOrdem] = useState<OrdemAlertas>("situacao");
   const [filtro, setFiltro] = useState<string>("todas");
   const [fSit, setFSit] = useState<FiltroSituacao>("todos");
   const [fechados, setFechados] = useState<Record<string, boolean>>({});
@@ -350,6 +350,7 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
   const avaliado = useMemo(() => avaliarAlertas(itens, saidas, precos, hoje), [itens, precos, saidas, hoje]);
   const ativos = itens.filter((m) => m.status !== "pausado").length;
   const sitDe = (a: Avaliado) => (a.encerrado ? "sem_preco" : situacaoAlerta(a.preco, a.m.target_price, a.m.target_basis, a.m.currency, a.m.adults + a.m.children_ages.length, a.m.cabins, a.saida?.nights));
+  const sitChip = (a: Avaliado) => (a.m.status === "pausado" || a.encerrado ? "pausado" : sitDe(a));
   const nomeUsado = (n: string, exceto?: string | null) => viagens.some((v) => v.toLocaleLowerCase("pt-BR") === n.toLocaleLowerCase("pt-BR") && v !== exceto);
 
   const atualizar = async (ids: string[], campos: Record<string, unknown>, ok: string) => {
@@ -456,7 +457,7 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
   // Grupos conforme o modo (Viagem / Situação / Porto de saída / Lista).
   const ordenar = (l: Avaliado[]) => ordem === "preco"
     ? [...l].sort((x, y) => (x.preco ? 0 : 1) - (y.preco ? 0 : 1) || ordemReais(x.preco) - ordemReais(y.preco))
-    : [...l].sort((x, y) => (x.saida?.embark_date ?? "9").localeCompare(y.saida?.embark_date ?? "9"));
+    : ((porData) => (ordem === "situacao" ? porSituacao(porData, sitChip) : porData))([...l].sort((x, y) => (x.saida?.embark_date ?? "9").localeCompare(y.saida?.embark_date ?? "9")));
   const ordemSit = ["atingido", "perto", "acima", "sem_alvo", "nao_comparavel", "sem_preco"] as const;
   const portoDe = (a: Avaliado) => a.saida?.embark_port ?? "Sem saída encontrada";
   const grupos: Grupo[] = (
@@ -468,7 +469,6 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
   ).filter((g) => g.itens.length).map((g) => ({ ...g, itens: ordenar(g.itens) }));
   // Se a viagem filtrada sumiu (excluída, juntada, esvaziada), volta para "Todas".
   const filtroEf = grupos.some((g) => g.chave === filtro) ? filtro : "todas";
-  const sitChip = (a: Avaliado) => (a.m.status === "pausado" || a.encerrado ? "pausado" : sitDe(a));
   const visiveis = (modo === "viagem" && filtroEf !== "todas" ? grupos.filter((g) => g.chave === filtroEf) : grupos)
     .map((g) => ({ ...g, itens: fSit === "todos" ? g.itens : g.itens.filter((a) => sitChip(a) === fSit) })).filter((g) => g.itens.length);
   // "Buscar agora" (de qualquer grupo) busca TODOS os alertas da tela (sem filtro = todos), não só os daquele grupo.
@@ -499,7 +499,10 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
     const pausado = m.status === "pausado" || encerrado;
     return (
       <CartaoAlerta key={m.id} como="li" aberto={aberto} onAlternar={() => setAbertos((o) => ({ ...o, [m.id]: !aberto }))} apagado={pausado}
-        cor={pausado ? COR_SITUACAO.sem_preco : cor} rotulo={encerrado ? "Encerrado" : m.status === "pausado" ? "Pausado" : cor.rotulo} titulo={m.label}
+        cor={pausado ? CORES.pausado : cor} rotulo={encerrado ? "Encerrado" : m.status === "pausado" ? "Pausado" : cor.rotulo} titulo={m.label}
+        alvo={m.target_price ? { valor: `${fmtPreco(m.target_price, m.currency)} ${rotuloBaseAlvo(m.target_basis)}`, diferenca: cmp && cmp.comparavel ? diferencaAlvo(cmp.valor, Number(m.target_price), (v) => fmtPreco(v, m.currency)) : null } : null}
+        acoes={{ url: saida ? compra?.url ?? preco?.source_url : null, onEditar: () => setEditando(m), ativo: m.status === "ativo",
+          onPausar: () => void atualizar([m.id], { status: m.status !== "ativo" ? "ativo" : "pausado", ...(m.status !== "ativo" && encerrado ? { monitor_until: null } : {}) }, m.status !== "ativo" ? "Reativado" : "Pausado") }}
         sub={saida ? <>{saida.ship} · {saida.embark_port} · {periodoSaida(saida)}</> : "Ainda sem saída que combine"}
         preco={<PrecoPill preco={preco} grande verde={!pausado && sit === "atingido"} noites={saida?.nights} base={m.target_basis} pax={m.adults + m.children_ages.length} cabines={m.cabins} />}>
         {!pausado && (m.status === "atingido" || (cmp && cmp.comparavel)) && (
@@ -669,7 +672,7 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
         <Organizar ativos={filtroEf === "todas" ? 0 : 1}>
           <ChaveAgrupar modo={modo} onChange={setModo} rotuloDestino="Porto de saída" />
           <div className="space-y-1"><span className="text-xs font-semibold text-muted-foreground">Ordenar</span>
-            <Segmentado rotulo="Ordenar alertas" valor={ordem} onChange={(v) => setOrdem(v as "data" | "preco")} opcoes={[{ id: "data", nome: "Data de embarque" }, { id: "preco", nome: "Menor preço" }]} /></div>
+            <Segmentado rotulo="Ordenar alertas" valor={ordem} onChange={(v) => setOrdem(v as OrdemAlertas)} opcoes={ORDENS} /></div>
           {modo === "viagem" && grupos.length > 1 && (
             <div className="space-y-1.5"><span className="text-xs font-semibold text-muted-foreground">Mostrar só a viagem</span>
               <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filtrar por viagem">
@@ -962,11 +965,11 @@ function MelhoresOfertas({ logado, itens, saidas, precos, onBuscar, onEntrar, on
 function Temporada({ navios, saidas, precos }: { navios: Navio[]; saidas: Saida[]; precos: Preco[] }) {
   const hoje = hojeSP();
   const ordenados = [...navios].sort((a, b) => (a.season_start ?? "9").localeCompare(b.season_start ?? "9"));
-  return (
-    <div className="space-y-2">
-      <p className="text-xs text-muted-foreground">Temporada 2026/27 na costa brasileira: quando cada navio chega e vai embora. Datas e preços com fonte; o robô semanal atualiza.</p>
-      <ul className="space-y-2">
-        {ordenados.map((n) => {
+  // Sempre começa agrupado e fechado; só desagrupa se a pessoa escolher (Daniel, 23/12/2026).
+  const [agrupado, setAgrupado] = useState(true);
+  const [abertas, setAbertas] = useState<Record<string, boolean>>({});
+  const cias = [...new Set(ordenados.map((n) => n.line))].sort((a, b) => a.localeCompare(b, "pt-BR")).map((c) => [c, ordenados.filter((n) => n.line === c)] as const);
+  const cartao = (n) => {
           const sit = SELO_SITUACAO_NAVIO[situacaoNavio(n, hoje)];
           const proximas = saidas.filter((s) => s.ship === n.ship && s.kind !== "escala" && s.embark_date >= hoje);
           const melhor = melhorPreco(proximas, precos);
@@ -992,8 +995,21 @@ function Temporada({ navios, saidas, precos }: { navios: Navio[]; saidas: Saida[
               {n.source_url && <a className="text-xs text-primary underline" href={n.source_url} target="_blank" rel="noopener noreferrer">Fonte das datas</a>}
             </li>
           );
-        })}
-      </ul>
+        };
+  return (
+    <div className="space-y-2">
+      <p className="text-xs text-muted-foreground">Temporada 2026/27 na costa brasileira: quando cada navio chega e vai embora. Datas e preços com fonte; o robô semanal atualiza.</p>
+      <Segmentado rotulo="Agrupar navios" valor={agrupado ? "sim" : "nao"} onChange={(v) => setAgrupado(v === "sim")} opcoes={[{ id: "sim", nome: "Agrupar por companhia" }, { id: "nao", nome: "Desagrupar" }]} />
+      {agrupado ? cias.map(([cia, lista], i) => {
+        const melhor = melhorPreco(saidas.filter((s) => s.kind !== "escala" && s.embark_date >= hoje && lista.some((n) => n.ship === s.ship)), precos);
+        return (
+          <section key={cia}>
+            <CabecalhoGrupo titulo={cia} qtd={lista.length} unidade={["navio", "navios"]} indice={i} fechado={!abertas[cia]} onAlternar={() => setAbertas((x) => ({ ...x, [cia]: !x[cia] }))}
+              resumo={melhor ? `a partir de ${fmtPreco(melhor.preco.price, melhor.preco.currency)} por pessoa` : undefined} />
+            {abertas[cia] && <ul className="space-y-2 pb-2">{lista.map(cartao)}</ul>}
+          </section>
+        );
+      }) : <ul className="space-y-2">{ordenados.map(cartao)}</ul>}
     </div>
   );
 }
@@ -1149,6 +1165,18 @@ export default function Cruzeiros() {
           { id: "buscar", nome: "Novo alerta", Icone: Plus },
           { id: "alertas", nome: "Meus alertas", Icone: List, seloDestaque: atingidosCruzeiro },
         ]} />
+        {aba === "ofertas" && (
+          <section className="rounded-[14px] border bg-card shadow-sm">
+            <button type="button" aria-expanded={temporadaAberta} onClick={() => setTemporadaAberta((v) => !v)}
+              className="flex min-h-11 w-full items-center gap-2 rounded-xl px-3 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <Anchor className="h-5 w-5 shrink-0 text-primary" aria-hidden />
+              <span className="flex-1"><span className="block text-base font-bold">Temporada: navios no Brasil</span>
+                <span className="block text-xs text-muted-foreground">{naBr ? `${naBr} navio${naBr === 1 ? "" : "s"} na costa agora · ` : ""}quando chegam e quando vão embora</span></span>
+              <ChevronDown className={`h-5 w-5 shrink-0 transition-transform ${temporadaAberta ? "rotate-180" : ""}`} aria-hidden />
+            </button>
+            {temporadaAberta && <div className="border-t p-2 sm:p-3"><Temporada navios={navios.data ?? []} saidas={saidas} precos={precos} /></div>}
+          </section>
+        )}
         {aba === "ofertas" && <HeroSecao numeros={user ? [
           { valor: (meus.data ?? []).filter((m) => m.status === "ativo" && !(m.monitor_until && m.monitor_until < hoje)).length, rotulo: "alertas ativos" },
           { valor: atingidosCruzeiro, rotulo: "no alvo", cor: "ok" },
@@ -1247,7 +1275,7 @@ export default function Cruzeiros() {
                         </select></div>
                     </div>
                     <CriancasIdades id="c-criancas" idades={idades} onChange={setIdades} momento="no dia do embarque" />
-                    {adultos + idades.length > cabines * 4 && <p className="text-xs text-amber-700">Mais de 4 pessoas por cabine costuma não ser permitido; aumente as cabines.</p>}
+                    {adultos + idades.length > cabines * 4 && <p className="text-xs text-amber-800">Mais de 4 pessoas por cabine costuma não ser permitido; aumente as cabines.</p>}
                   </div>
                 </div>
               )}
@@ -1330,18 +1358,6 @@ export default function Cruzeiros() {
         ))}
 
         {aba === "ofertas" && <MelhoresOfertas logado={!!user} itens={meus.data ?? []} saidas={saidas} precos={precos} onBuscar={() => setAba("buscar")} onEntrar={() => setAuthOpen(true)} onAlertar={pedirAlerta} />}
-        {aba === "ofertas" && (
-          <section className="rounded-xl border bg-card/40">
-            <button type="button" aria-expanded={temporadaAberta} onClick={() => setTemporadaAberta((v) => !v)}
-              className="flex min-h-11 w-full items-center gap-2 rounded-xl px-3 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-              <Anchor className="h-5 w-5 shrink-0 text-teal-700" aria-hidden />
-              <span className="flex-1"><span className="block text-base font-bold">Temporada: navios no Brasil</span>
-                <span className="block text-xs text-muted-foreground">{naBr ? `${naBr} navio${naBr === 1 ? "" : "s"} na costa agora · ` : ""}quando chegam e quando vão embora</span></span>
-              <ChevronDown className={`h-5 w-5 shrink-0 transition-transform ${temporadaAberta ? "rotate-180" : ""}`} aria-hidden />
-            </button>
-            {temporadaAberta && <div className="border-t p-2 sm:p-3"><Temporada navios={navios.data ?? []} saidas={saidas} precos={precos} /></div>}
-          </section>
-        )}
 
       </main>
       {pedido && (

@@ -10,7 +10,7 @@ const COMO: { id: string; titulo: string; Icone: LucideIcon; passos: [string, st
     ["Receba o aviso", "Diga abaixo de quanto quer ser avisado. O site confere os preços sozinho e avisa por e-mail ou WhatsApp."],
   ] },
   { id: "hoteis", titulo: "Como funciona — Hotéis", Icone: BedDouble, passos: [
-    ["Cadastre o hotel em Meus hotéis", "Digite o nome, a cidade ou o bairro, ou cole o link do hotel na Booking/TripAdvisor. Também dá para tocar no mapa (raio de 300 m a 2 km)."],
+    ["Cadastre o hotel em Meus hotéis", "Copie o link do hotel na Booking, toque em Colar e confirme: o site localiza o hotel no mapa. No Android com o app instalado, dá para compartilhar da Booking direto para cá. Também dá pelo nome ou tocando no mapa."],
     ["Site oficial verificado", "O robô procura o site do próprio hotel e confere sinais (nome no site, domínio do OpenStreetMap, motor de reservas, Registro.br). Você pode corrigir o site a qualquer momento."],
     ["Fontes de preço", "1º o site oficial (link de reserva com suas datas e promoções publicadas); 2º preços por noite de agências via Xotelo, se você informar o link do hotel no TripAdvisor; 3º links de busca no Google Hotels, Booking, Decolar e Trivago (preço não confirmado)."],
     ["Avisos", "Quando o preço atinge o alvo você recebe e-mail ou WhatsApp (no máximo 1 aviso por dia por alerta)."],

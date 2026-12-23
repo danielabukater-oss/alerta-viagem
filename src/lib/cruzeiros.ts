@@ -590,14 +590,14 @@ export function situacaoAlerta(preco: Preco | null, alvo: number | null, base: B
   if (c.diferenca <= 0) return "atingido";
   return c.pct <= 10 ? "perto" : "acima";
 }
-const NEUTRO = { selo: "bg-slate-100 text-slate-600", texto: "text-slate-600" };
-export const COR_SITUACAO: Record<SituacaoAlerta, { selo: string; texto: string; rotulo: string }> = {
-  atingido: { selo: "bg-green-100 text-green-800", texto: "text-green-700", rotulo: "No alvo" },
-  perto: { selo: "bg-orange-100 text-orange-800", texto: "text-orange-800", rotulo: "Perto do alvo" },
-  acima: { ...NEUTRO, rotulo: "Acima do alvo" },
-  sem_preco: { ...NEUTRO, rotulo: "Aguardando preço" },
-  sem_alvo: { ...NEUTRO, rotulo: "Sem alvo" },
-  nao_comparavel: { ...NEUTRO, rotulo: "Moeda diferente do alvo" },
+// Mesmas cores de src/components/PriceVisuals.tsx (CORES); repetidas aqui porque este arquivo é puro (testes sem React).
+export const COR_SITUACAO: Record<SituacaoAlerta, { selo: string; texto: string; faixa: string; rotulo: string }> = {
+  atingido: { selo: "bg-green-700 text-white", texto: "text-green-800", faixa: "border-l-green-600", rotulo: "No alvo" },
+  perto: { selo: "bg-amber-300 text-amber-950", texto: "text-amber-800", faixa: "border-l-amber-400", rotulo: "Perto do alvo" },
+  acima: { selo: "bg-red-100 text-red-800", texto: "text-red-700", faixa: "border-l-red-400", rotulo: "Acima do alvo" },
+  sem_preco: { selo: "bg-slate-200 text-slate-800", texto: "text-slate-700", faixa: "border-l-slate-300", rotulo: "Aguardando preço" },
+  sem_alvo: { selo: "bg-blue-100 text-blue-900", texto: "text-blue-800", faixa: "border-l-blue-400", rotulo: "Sem alvo" },
+  nao_comparavel: { selo: "bg-slate-200 text-slate-800", texto: "text-slate-700", faixa: "border-l-slate-300", rotulo: "Moeda diferente do alvo" },
 };
 
 // ---------------- Melhores opções do alerta (agrupadas de forma inteligente) ----------------

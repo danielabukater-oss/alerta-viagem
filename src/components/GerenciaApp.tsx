@@ -79,7 +79,7 @@ const GerenciaApp = ({ dados, carregando, erro }: { dados: Dados | undefined; ca
         <ul className="space-y-1 text-sm">
           <li>Versão publicada agora: <b>{alvo ? lerBuild(alvo) : "—"}</b> <span className="text-xs text-muted-foreground">({alvo ?? "sem /version.json — publique o site"})</span></li>
           <li>Versão aberta neste aparelho: <b>{lerBuild(BUILD_ATUAL)}</b></li>
-          <li>Atualização obrigatória: {exigida ? <b className="text-amber-700">ligada — mínimo {lerBuild(exigida)}</b> : <b>desligada</b>}{controle?.mensagem ? ` · “${controle.mensagem}”` : ""}</li>
+          <li>Atualização obrigatória: {exigida ? <b className="text-amber-800">ligada — mínimo {lerBuild(exigida)}</b> : <b>desligada</b>}{controle?.mensagem ? ` · “${controle.mensagem}”` : ""}</li>
         </ul>
         <p className="text-xs text-muted-foreground">
           Toda publicação (automática a cada envio ao GitHub) vira uma versão nova: quem estiver com o app aberto vê “Nova versão do app disponível — Atualizar”.

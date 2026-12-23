@@ -450,12 +450,31 @@ export interface HotelDoLink {
   curto?: string;
 }
 
-const titulo = (s: string) => s.replace(/\s+/g, " ").trim().replace(/\b\p{L}/gu, (c) => c.toUpperCase());
+const titulo = (s: string) => s.replace(/\s+/g, " ").trim().replace(/(^|\s)\p{L}/gu, (c) => c.toUpperCase()).replace(/ (Da|De|Do|Das|Dos|E|Na|No)(?= )/g, (c) => c.toLowerCase());
+
+/** Tira o endereço de dentro de um texto ("Olha este hotel: https://… legal, né?"), com ou sem https://. */
+export function acharUrlHotel(texto: string): string | null {
+  const m = texto.match(/(?:https?:\/\/)?(?:[a-z0-9-]+\.)*(?:booking\.com|tripadvisor\.[a-z]{2,3}(?:\.[a-z]{2})?)\/[^\s"'<>]+/i);
+  if (!m) return null;
+  const u = m[0].replace(/[.,;!)]+$/, "");
+  return /^https?:\/\//i.test(u) ? u : `https://${u}`;
+}
+
+/** Por que um texto colado não serve como link de hotel (null = vazio ou link bom). */
+export function problemaLink(texto: string): string | null {
+  if (!texto.trim() || interpretarLink(texto)) return null;
+  const u = acharUrlHotel(texto);
+  if (u && /booking\.com/i.test(u)) return "Esse link é da lista de resultados da Booking, não de um hotel. Abra a página do hotel e copie o link de lá.";
+  if (u) return "Esse link do TripAdvisor não é da página de um hotel. Abra o hotel e copie o link de lá.";
+  if (/^https?:\/\/|^www\./i.test(texto.trim())) return "Só funciona com link da Booking ou do TripAdvisor. Para outros sites, use a opção Nome.";
+  return "Isso não é um link. Para procurar pelo nome, use a opção Nome.";
+}
 
 /** Reconhece o link de um hotel na Booking ou no TripAdvisor e tira dele o nome (e a cidade, no TripAdvisor). */
 export function interpretarLink(texto: string): HotelDoLink | null {
-  const t = texto.trim().replace(/[.,;]+$/, "");
-  const share = t.match(/^https?:\/\/(?:www\.)?booking\.com\/Share-[A-Za-z0-9]+/i);
+  const t = acharUrlHotel(texto);
+  if (!t) return null;
+  const share = t.match(/^https?:\/\/(?:www\.|m\.)?booking\.com\/Share-[A-Za-z0-9]+/i);
   if (share) return { fonte: "Booking.com", nome: "", cidade: null, pais: null, booking_url: null, tripadvisor_key: null, curto: share[0] };
   const bk = t.match(/^https?:\/\/(?:www\.|m\.)?booking\.com\/hotel\/([a-z]{2})\/([^/?#.]+)(?:\.[a-z-]+)?\.html/i);
   if (bk) {
@@ -465,14 +484,26 @@ export function interpretarLink(texto: string): HotelDoLink | null {
       booking_url: `https://www.booking.com/hotel/${pais}/${bk[2]}.html`, tripadvisor_key: null,
     };
   }
-  const ta = t.match(/^https?:\/\/(?:www\.)?tripadvisor\.[a-z.]+\/Hotel_Review-g(\d+)-d(\d+)-Reviews-(?:or\d+-)?([^.?#]+)\.html/i);
+  const ta = t.match(/^https?:\/\/(?:[a-z]+\.)?tripadvisor\.[a-z.]+\/Hotel_Review-g(\d+)-d(\d+)-Reviews-(?:or\d+-)?([^.?#]+)\.html/i);
   if (ta) {
     const [nomeSlug, ...resto] = ta[3].split("-");
     const lugar = resto.join(" ").replace(/_/g, " ");
     const cidade = lugar.replace(/\s+(State|Province|Region|District|County)\s+of\s+.*$/i, "").trim() || null;
     return { fonte: "TripAdvisor", nome: nomeSlug.replace(/_/g, " ").trim(), cidade, pais: null, booking_url: null, tripadvisor_key: `g${ta[1]}-d${ta[2]}` };
   }
+  const soCodigo = /tripadvisor\./i.test(t) && /Hotel_Review-g\d+-d\d+/i.test(t) ? extrairTripadvisorKey(t) : null;
+  if (soCodigo) return { fonte: "TripAdvisor", nome: "", cidade: null, pais: null, booking_url: null, tripadvisor_key: soCodigo };
   return null;
+}
+
+/** Procura no mapa gratuito o hotel de um link colado: até 3 hospedagens com nome parecido (e do mesmo país). */
+export async function localizarHotelDoLink(nome: string, cidade: string | null, pais: string | null, signal?: AbortSignal): Promise<OsmHotel[]> {
+  if (nome.trim().length < 3) return [];
+  const r = await buscarHotelInteligente([nome, cidade].filter(Boolean).join(" "), signal);
+  const nota = (h: OsmHotel) => Math.max(semelhanca(nome, h.name), palavrasChave(h.name).length ? semelhanca(h.name, nome) * 0.9 : 0);
+  return r.hoteis
+    .filter((h) => ehHospedagem(h) && nota(h) >= 0.5 && (semAcento(pais ?? "") !== "brasil" || !h.country || /^bra[sz]il$/i.test(h.country) || h.country === "BR"))
+    .sort((x, y) => nota(y) - nota(x)).slice(0, 3);
 }
 
 /** Coordenadas aproximadas de um lugar digitado (para hotel adicionado manualmente). */

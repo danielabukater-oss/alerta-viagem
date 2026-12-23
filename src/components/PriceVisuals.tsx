@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronRight, ExternalLink, MoreHorizontal, SlidersHorizontal, type LucideIcon } from "lucide-react";
+import { ChevronRight, ExternalLink, MoreHorizontal, Pause, Pencil, Play, SlidersHorizontal, type LucideIcon } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 // Peças visuais compartilhadas por Passagens, Hotéis (e o mesmo padrão de Cruzeiros):
 // situação do preço em relação ao alvo (com cores), preço em destaque, seletor segmentado e legenda.
@@ -21,17 +21,24 @@ export const paradoPorOutroMotivo = (a: { status: string; monitor_until?: string
 /** Complemento do rótulo quando o aviso já foi enviado e o alerta espera a pessoa reativar. */
 export const TXT_AVISADO = " · aviso enviado (parado até reativar)";
 
-// Nova estrutura: cartão sempre branco; quem mostra a situação é o selo (verde no alvo, laranja perto, cinza o resto).
-const OK = { selo: "bg-green-100 text-green-800", texto: "text-green-700" };
-const PERTO = { selo: "bg-orange-100 text-orange-800", texto: "text-orange-800" };
-const NEUTRO = { selo: "bg-slate-100 text-slate-600", texto: "text-slate-600" };
-export const COR_SITUACAO: Record<Situacao, { selo: string; texto: string; rotulo: string }> = {
-  atingido: { ...OK, rotulo: "No alvo" },
-  perto: { ...PERTO, rotulo: "Perto do alvo" },
-  acima: { ...NEUTRO, rotulo: "Acima do alvo" },
-  sem_preco: { ...NEUTRO, rotulo: "Aguardando preço" },
-  sem_alvo: { ...NEUTRO, rotulo: "Sem alvo" },
-  pausado: { ...NEUTRO, rotulo: "Pausado" },
+// Cartão branco com uma FAIXA colorida à esquerda e o selo da mesma família (Daniel, 23/12/2026: cores mais fáceis de ver).
+// Uma cor por situação: verde no alvo, amarelo perto, vermelho acima, azul sem alvo, cinza claro aguardando, cinza escuro pausado.
+export interface Cor { selo: string; texto: string; faixa: string }
+export const CORES: Record<Situacao, Cor> = {
+  atingido: { selo: "bg-green-700 text-white", texto: "text-green-800", faixa: "border-l-green-600" },
+  perto: { selo: "bg-amber-300 text-amber-950", texto: "text-amber-800", faixa: "border-l-amber-400" },
+  acima: { selo: "bg-red-100 text-red-800", texto: "text-red-700", faixa: "border-l-red-400" },
+  sem_alvo: { selo: "bg-blue-100 text-blue-900", texto: "text-blue-800", faixa: "border-l-blue-400" },
+  sem_preco: { selo: "bg-slate-200 text-slate-800", texto: "text-slate-700", faixa: "border-l-slate-300" },
+  pausado: { selo: "bg-slate-600 text-white", texto: "text-slate-700", faixa: "border-l-slate-500" },
+};
+export const COR_SITUACAO: Record<Situacao, Cor & { rotulo: string }> = {
+  atingido: { ...CORES.atingido, rotulo: "No alvo" },
+  perto: { ...CORES.perto, rotulo: "Perto do alvo" },
+  acima: { ...CORES.acima, rotulo: "Acima do alvo" },
+  sem_preco: { ...CORES.sem_preco, rotulo: "Aguardando preço" },
+  sem_alvo: { ...CORES.sem_alvo, rotulo: "Sem alvo" },
+  pausado: { ...CORES.pausado, rotulo: "Pausado" },
 };
 export const Selo = ({ cor, children }: { cor: { selo: string }; children: React.ReactNode }) => (
   <span className={`inline-flex min-h-[22px] items-center rounded-full px-2 text-[11px] font-bold ${cor.selo}`}>{children}</span>
@@ -64,11 +71,11 @@ export function PrecoDestaque({ valor, rotulo, situacao, detalhe, semPreco, verd
 
 /** Cartão da aba Ofertas (igual nas 3 seções): selo + fonte, título e preço, diferença do alvo e "Ver oferta". */
 export function CartaoOferta({ cor, rotulo, fonte, idade, titulo, sub, preco, diferenca, url, textoLink = "Ver oferta", children }: {
-  cor: { selo: string; texto: string }; rotulo: string; fonte?: React.ReactNode; idade?: React.ReactNode; titulo: React.ReactNode; sub?: React.ReactNode;
+  cor: { selo: string; texto: string; faixa?: string }; rotulo: string; fonte?: React.ReactNode; idade?: React.ReactNode; titulo: React.ReactNode; sub?: React.ReactNode;
   preco: React.ReactNode; diferenca?: string | null; url?: string | null; textoLink?: string; children?: React.ReactNode;
 }) {
   return (
-    <li className="space-y-2 rounded-[14px] border bg-card px-3.5 py-3">
+    <li className={`space-y-2 rounded-[14px] border border-l-[6px] bg-card px-3.5 py-3 shadow-sm ${cor.faixa ?? ""}`}>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1"><Selo cor={cor}>{rotulo}</Selo>{fonte && <span className="text-[11px] font-semibold text-muted-foreground">{fonte}</span>}</div>
       <div className="flex items-end justify-between gap-3">
         <div className="min-w-0"><h3 className="break-words text-[15px] font-bold leading-snug">{titulo}</h3>{sub && <p className="text-xs text-muted-foreground">{sub}</p>}</div>
@@ -89,22 +96,35 @@ export const BotaoOferta = ({ url, children, className = "" }: { url: string; ch
   </a>
 );
 
+const ACAO = "inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-[10px] border border-input bg-card px-2 text-[13px] font-semibold text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 /** Cartão da aba Meus alertas (igual nas 3 seções): resumo de uma linha; tocar abre os detalhes no mesmo cartão. */
-export function CartaoAlerta({ aberto, onAlternar, titulo, sub, cor, rotulo, preco, apagado = false, children, como: Como = "div" }: {
-  aberto: boolean; onAlternar: () => void; titulo: React.ReactNode; sub: React.ReactNode; cor: { selo: string }; rotulo: string; preco: React.ReactNode;
+/** Ações rápidas do cartão fechado: abrir a oferta, editar e pausar/reativar sem precisar abrir os detalhes. */
+export interface AcoesAlerta { url?: string | null; onEditar: () => void; onPausar?: () => void; ativo: boolean }
+export function CartaoAlerta({ aberto, onAlternar, titulo, sub, cor, rotulo, preco, alvo, acoes, apagado = false, children, como: Como = "div" }: {
+  aberto: boolean; onAlternar: () => void; titulo: React.ReactNode; sub: React.ReactNode; cor: { selo: string; texto: string; faixa?: string }; rotulo: string; preco: React.ReactNode;
+  /** Linha do alvo ("Alvo R$ 2.000 · R$ 500 acima do alvo"). */
+  alvo?: { valor: string; diferenca?: string | null } | null; acoes?: AcoesAlerta;
   apagado?: boolean; children?: React.ReactNode; como?: "div" | "li";
 }) {
   return (
-    <Como className={`min-w-0 list-none rounded-[14px] bg-card ${aberto ? "border-2 border-primary" : "border"}`}>
-      <button type="button" aria-expanded={aberto} onClick={onAlternar} className={`flex w-full items-center gap-2 rounded-[14px] px-3 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${apagado && !aberto ? "opacity-70" : ""}`}>
+    <Como className={`min-w-0 list-none rounded-[14px] bg-card shadow-sm ${aberto ? "border-2 border-primary" : "border"} border-l-[6px] ${cor.faixa ?? ""}`}>
+      <button type="button" aria-expanded={aberto} onClick={onAlternar} className={`flex w-full items-center gap-2 rounded-[14px] px-3 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${apagado && !aberto ? "opacity-80" : ""}`}>
         <span className="min-w-0 flex-1">
           <span className="block break-words text-sm font-bold leading-snug">{titulo}</span>
           <span className="block text-xs text-muted-foreground">{sub}</span>
-          <span className="mt-1 block"><Selo cor={cor}>{rotulo}</Selo></span>
+          <span className="mt-1.5 block"><Selo cor={cor}>{rotulo}</Selo></span>
         </span>
         {preco}
-        <ChevronRight className={`h-5 w-5 shrink-0 text-slate-500 transition-transform ${aberto ? "rotate-90" : ""}`} aria-hidden />
+        <ChevronRight className={`h-5 w-5 shrink-0 text-slate-600 transition-transform ${aberto ? "rotate-90" : ""}`} aria-hidden />
       </button>
+      {alvo && <p className="px-3 pb-2.5 text-xs">Alvo <b>{alvo.valor}</b>{alvo.diferenca && <> · <b className={cor.texto}>{alvo.diferenca.replace(/ do alvo$/, "")}</b></>}</p>}
+      {!aberto && acoes && (
+        <div className="flex gap-2 border-t px-3 py-2">
+          {acoes.url && <BotaoOferta url={acoes.url} className="min-h-10 flex-1 whitespace-nowrap !px-2">Ver oferta</BotaoOferta>}
+          <button type="button" onClick={acoes.onEditar} className={ACAO}><Pencil className="h-4 w-4" aria-hidden />Editar</button>
+          {acoes.onPausar && <button type="button" onClick={acoes.onPausar} className={ACAO}>{acoes.ativo ? <><Pause className="h-4 w-4" aria-hidden />Pausar</> : <><Play className="h-4 w-4" aria-hidden />Reativar</>}</button>}
+        </div>
+      )}
       {aberto && <div className="space-y-4 px-3 pb-3 text-sm">{children}</div>}
     </Como>
   );
@@ -113,33 +133,55 @@ export function CartaoAlerta({ aberto, onAlternar, titulo, sub, cor, rotulo, pre
 /** Pílula de filtro (Todas · Jan 27 · No alvo 2…). */
 export const Chip = ({ ligado, onClick, children }: { ligado: boolean; onClick: () => void; children: React.ReactNode }) => (
   <button type="button" aria-pressed={ligado} onClick={onClick}
-    className={`inline-flex min-h-8 max-w-full items-center gap-1 rounded-full border px-3 text-[13px] ${ligado ? "border-primary bg-suave font-semibold text-primary" : "border-input bg-card text-slate-700"}`}>{children}</button>
+    className={`inline-flex min-h-8 max-w-full items-center gap-1 rounded-full border px-3 text-[13px] ${ligado ? "border-primary bg-primary font-semibold text-primary-foreground" : "border-input bg-card text-slate-800"}`}>{children}</button>
 );
 
-export type FiltroSituacao = "todos" | "atingido" | "perto" | "pausado";
-/** Todos · No alvo · Perto · Pausados, com a contagem de cada um. `itens` = situação de cada alerta. */
+export type FiltroSituacao = "todos" | "atingido" | "perto" | "acima" | "pausado";
+const PAINEL: { id: FiltroSituacao; nome: string; cor: string; ligada: string }[] = [
+  { id: "todos", nome: "Todos", cor: "bg-card text-foreground border-input", ligada: "bg-primary text-primary-foreground border-primary" },
+  { id: "atingido", nome: "No alvo", cor: "bg-green-100 text-green-900 border-green-300", ligada: "bg-green-700 text-white border-green-700" },
+  { id: "perto", nome: "Perto", cor: "bg-amber-100 text-amber-950 border-amber-300", ligada: "bg-amber-400 text-amber-950 border-amber-600" },
+  { id: "acima", nome: "Acima", cor: "bg-red-50 text-red-800 border-red-200", ligada: "bg-red-700 text-white border-red-700" },
+  { id: "pausado", nome: "Pausados", cor: "bg-slate-200 text-slate-800 border-slate-300", ligada: "bg-slate-700 text-white border-slate-700" },
+];
+/** Painel de situação: um quadro por cor com a contagem; tocar filtra, tocar de novo volta para Todos. `itens` = situação de cada alerta. */
 export function ChipsSituacao({ itens, valor, onChange, children }: { itens: string[]; valor: FiltroSituacao; onChange: (v: FiltroSituacao) => void; children?: React.ReactNode }) {
-  const n = (k: string) => itens.filter((s) => s === k).length;
   return (
-    <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtrar alertas">
-      {([["todos", "Todos", itens.length], ["atingido", "No alvo", n("atingido")], ["perto", "Perto", n("perto")], ["pausado", "Pausados", n("pausado")]] as const).map(([k, nome, qtd]) => (
-        <Chip key={k} ligado={valor === k} onClick={() => onChange(k)}>{nome} {qtd}</Chip>
-      ))}
-      {children}
-    </div>
+    <>
+      <div className="grid grid-cols-5 gap-1.5" role="group" aria-label="Filtrar alertas">
+        {PAINEL.map(({ id, nome, cor, ligada }) => {
+          const qtd = id === "todos" ? itens.length : itens.filter((s) => s === id).length;
+          return (
+            <button key={id} type="button" aria-pressed={valor === id} disabled={!qtd && valor !== id} onClick={() => onChange(valor === id ? "todos" : id)}
+              className={`flex min-h-14 min-w-0 flex-col items-center justify-center rounded-[10px] border px-0.5 disabled:opacity-60 ${valor === id ? ligada : cor}`}>
+              <span className="text-lg font-extrabold leading-tight">{qtd}</span><span className="text-[11px] font-semibold leading-tight">{nome}</span>
+            </button>
+          );
+        })}
+      </div>
+      {children && <div className="flex flex-wrap items-center gap-1.5">{children}</div>}
+    </>
   );
 }
 
+export type OrdemAlertas = "situacao" | "data" | "preco";
+export const ORDENS: { id: OrdemAlertas; nome: string }[] = [{ id: "situacao", nome: "No alvo primeiro" }, { id: "data", nome: "Data" }, { id: "preco", nome: "Menor preço" }];
+/** No alvo → perto → acima → …; empates mantêm a ordem que já vinha (data). */
+export const porSituacao = <T,>(lista: T[], sit: (x: T) => string) => {
+  const pos = (x: T) => { const i = ORDEM_SITUACAO.indexOf(sit(x) as Situacao); return i < 0 ? 9 : i; };
+  return [...lista].sort((a, b) => pos(a) - pos(b));
+};
+
 const CORES_GRUPO = ["bg-violet-600", "bg-cyan-600", "bg-pink-600", "bg-amber-500", "bg-emerald-600", "bg-indigo-500"];
 /** Cabeçalho de grupo (viagem): quadradinho colorido, nome, quantidade e seta. `acoes` = botão "⋯" do grupo. */
-export function CabecalhoGrupo({ id, titulo, qtd, resumo, indice, fechado, onAlternar, acoes }: { id?: string; titulo: string; qtd: number; resumo?: React.ReactNode; indice: number; fechado: boolean; onAlternar: () => void; acoes?: React.ReactNode }) {
+export function CabecalhoGrupo({ id, titulo, qtd, unidade = ["alerta", "alertas"], resumo, indice, fechado, onAlternar, acoes }: { id?: string; titulo: string; qtd: number; unidade?: [string, string]; resumo?: React.ReactNode; indice: number; fechado: boolean; onAlternar: () => void; acoes?: React.ReactNode }) {
   return (
     <div className="flex items-center gap-1">
       <button type="button" aria-expanded={!fechado} onClick={onAlternar} className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
         <span className={`h-2.5 w-2.5 shrink-0 rounded-[3px] ${CORES_GRUPO[indice % CORES_GRUPO.length]}`} aria-hidden />
         <span className="min-w-0 flex-1"><h3 id={id} className="break-words text-[15px] font-bold leading-tight">{titulo}</h3>{resumo && <span className="block text-xs text-muted-foreground">{resumo}</span>}</span>
-        <span className="shrink-0 text-xs text-muted-foreground">{qtd} alerta{qtd === 1 ? "" : "s"}</span>
-        <ChevronRight className={`h-5 w-5 shrink-0 text-slate-500 transition-transform ${fechado ? "" : "rotate-90"}`} aria-hidden />
+        <span className="shrink-0 text-xs text-muted-foreground">{qtd} {unidade[qtd === 1 ? 0 : 1]}</span>
+        <ChevronRight className={`h-5 w-5 shrink-0 text-slate-600 transition-transform ${fechado ? "" : "rotate-90"}`} aria-hidden />
       </button>
       {acoes}
     </div>
@@ -170,7 +212,7 @@ export function Organizar({ titulo = "Organizar", ativos = 0, children }: { titu
   const [aberto, setAberto] = useState(false);
   return (
     <>
-      <button type="button" aria-expanded={aberto} onClick={() => setAberto(!aberto)} className={`inline-flex min-h-8 items-center gap-1 rounded-full border px-3 text-[13px] ${ativos ? "border-primary bg-suave font-semibold text-primary" : "border-input bg-card text-slate-700"}`}>
+      <button type="button" aria-expanded={aberto} onClick={() => setAberto(!aberto)} className={`inline-flex min-h-8 items-center gap-1 rounded-full border px-3 text-[13px] ${ativos ? "border-primary bg-primary font-semibold text-primary-foreground" : "border-input bg-card text-slate-800"}`}>
         <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden />{titulo}{ativos ? ` (${ativos})` : ""}
       </button>
       {aberto && <div className="w-full space-y-3 rounded-[14px] border bg-card p-3">{children}</div>}

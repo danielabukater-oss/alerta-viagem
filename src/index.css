@@ -8,7 +8,7 @@ All colors MUST be HSL.
 
 @layer base {
   :root {
-    --background: 210 40% 98%;
+    --background: 214 42% 95%;
     --foreground: 222 47% 11%;
 
     --card: 0 0% 100%;
@@ -23,8 +23,8 @@ All colors MUST be HSL.
     --secondary: 270 60% 65%;
     --secondary-foreground: 0 0% 100%;
 
-    --muted: 210 40% 94%;
-    --muted-foreground: 215 19% 35%;
+    --muted: 214 34% 91%;
+    --muted-foreground: 215 28% 27%;
 
     --accent: 142 72% 29%;
     --accent-foreground: 0 0% 100%;
@@ -32,13 +32,13 @@ All colors MUST be HSL.
     --destructive: 0 72% 45%;
     --destructive-foreground: 0 0% 100%;
 
-    --border: 214 32% 91%;
-    --input: 213 27% 84%;
+    --border: 214 26% 81%;
+    --input: 215 20% 64%;
     --ring: 224 76% 48%;
 
     --radius: 0.75rem;
     /* Fundo claro da cor da seção (chips ligados, ícone do topo). */
-    --suave: 214 100% 97%;
+    --suave: 217 92% 93%;
 
     --gradient-sky: linear-gradient(135deg, hsl(217 91% 60%) 0%, hsl(270 60% 65%) 100%);
     --gradient-success: linear-gradient(135deg, hsl(142 76% 36%) 0%, hsl(142 76% 46%) 100%);
@@ -97,14 +97,14 @@ All colors MUST be HSL.
 
   /* Cada seção tem a sua cor (nova estrutura, 17/12/2026). data-secao vem de src/components/TemaSecao.tsx. */
   [data-secao="hoteis"] {
-    --primary: 26 90% 37%;
-    --ring: 26 90% 37%;
-    --suave: 48 100% 96%;
+    --primary: 17 88% 40%;
+    --ring: 17 88% 40%;
+    --suave: 27 96% 91%;
   }
   [data-secao="cruzeiros"] {
     --primary: 175 77% 26%;
     --ring: 175 77% 26%;
-    --suave: 166 76% 97%;
+    --suave: 168 60% 88%;
   }
 }
 

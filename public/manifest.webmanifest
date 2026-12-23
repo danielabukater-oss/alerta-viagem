@@ -5,10 +5,15 @@
   "start_url": "./?app=1",
   "scope": "./",
   "display": "standalone",
+  "share_target": {
+    "action": "./hoteis",
+    "method": "GET",
+    "params": { "title": "titulo", "text": "texto", "url": "link" }
+  },
   "orientation": "portrait",
   "lang": "pt-BR",
-  "background_color": "#f8fafc",
-  "theme_color": "#f8fafc",
+  "background_color": "#edf2f8",
+  "theme_color": "#edf2f8",
   "categories": [
     "travel",
     "utilities"

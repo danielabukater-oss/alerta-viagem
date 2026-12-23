@@ -22,8 +22,8 @@ export default function BarraApp() {
           const ativo = to === "/" ? pathname === "/" : pathname.startsWith(to);
           return (
             <Link key={to} to={to} aria-current={ativo ? "page" : undefined}
-              className={`flex min-h-[3.75rem] flex-col items-center justify-center gap-1 text-[11px] ${ativo ? "font-bold text-primary" : "font-medium text-slate-500"}`}>
-              <Icone className="h-[22px] w-[22px]" aria-hidden />{rotulo}
+              className={`flex min-h-[3.75rem] flex-col items-center justify-center gap-0.5 text-[11px] ${ativo ? "font-bold text-primary" : "font-medium text-slate-600"}`}>
+              <span className={`flex h-7 w-14 items-center justify-center rounded-full ${ativo ? "bg-suave" : ""}`}><Icone className="h-[22px] w-[22px]" aria-hidden /></span>{rotulo}
             </Link>
           );
         })}

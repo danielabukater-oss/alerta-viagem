@@ -13,7 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ToastAction } from "@/components/ui/toast";
-import { CabecalhoGrupo, CartaoAlerta, ChaveAgrupar, Chip, ChipsSituacao, COR_SITUACAO, MenuGrupo, ORDEM_SITUACAO, Organizar, PrecoDestaque, Segmentado, TXT_AVISADO, encerrado, gravarPreferencia, lerPreferencia, paradoPorOutroMotivo, pctAlvo, situacaoPreco, type FiltroSituacao, type ModoAgrupar } from "@/components/PriceVisuals";
+import { CabecalhoGrupo, CartaoAlerta, ChaveAgrupar, Chip, ChipsSituacao, COR_SITUACAO, MenuGrupo, ORDEM_SITUACAO, Organizar, PrecoDestaque, Segmentado, TXT_AVISADO, encerrado, ORDENS, diferencaAlvo, porSituacao, type OrdemAlertas, gravarPreferencia, lerPreferencia, paradoPorOutroMotivo, pctAlvo, situacaoPreco, type FiltroSituacao, type ModoAgrupar } from "@/components/PriceVisuals";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
@@ -151,9 +151,9 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
   const [newSel, setNewSel] = useState<Record<string, boolean>>({});
   const [edit, setEdit] = useState<EditState>(null);
   const [modo, setModoState] = useState<ModoAgrupar>(() => lerPreferencia("hoteis-agrupar", "viagem"));
-  const [ordem, setOrdemState] = useState<"data" | "preco">(() => lerPreferencia("hoteis-ordem", "data"));
+  const [ordem, setOrdemState] = useState<OrdemAlertas>(() => lerPreferencia<OrdemAlertas>("hoteis-ordem-2", "situacao"));
   const setModo = (v: ModoAgrupar) => { setModoState(v); gravarPreferencia("hoteis-agrupar", v); };
-  const setOrdem = (v: "data" | "preco") => { setOrdemState(v); gravarPreferencia("hoteis-ordem", v); };
+  const setOrdem = (v: OrdemAlertas) => { setOrdemState(v); gravarPreferencia("hoteis-ordem-2", v); };
 
   if (!user) return null;
 
@@ -181,7 +181,7 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
   const sitOf = (a: HotelAlert) => situacaoPreco(precoComparavel(a), a.target_price == null ? null : Number(a.target_price), paradoPorOutroMotivo(a));
   const ordenar = (lista: HotelAlert[]) => ordem === "preco"
     ? [...lista].sort((x, y) => (menorDiaria(x) == null ? 1 : 0) - (menorDiaria(y) == null ? 1 : 0) || (menorDiaria(x) ?? 0) - (menorDiaria(y) ?? 0))
-    : lista;
+    : ordem === "situacao" ? porSituacao(lista, sitOf) : lista;
   const lugar = (a: HotelAlert) => a.hotels?.city || a.hotels?.name || "Sem cidade";
   const viewGroups: Group[] = (modo === "viagem" ? groups
     : modo === "lista" ? [{ key: "__todos", name: null, label: "Todos os alertas", alerts, nextDate: "" }]
@@ -471,7 +471,7 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
           )}
           {a.hotels && !a.hotels.tripadvisor_key && (
             <p className="text-xs rounded bg-amber-50 p-2 text-amber-900">
-              Sem preço automático: falta o link do TripAdvisor deste hotel. Em Buscar → Meus hotéis, toque em "Achar no TripAdvisor" e cole o link.
+              Sem preço automático: falta o link do TripAdvisor deste hotel. Em Novo alerta → Meus hotéis, toque em "Achar no TripAdvisor" e cole o link.
             </p>
           )}
           {a.last_promo_text && <p className="text-xs rounded bg-amber-100 text-amber-900 p-2 dark:bg-amber-900/30 dark:text-amber-100">Promoção no site oficial: {a.last_promo_text}</p>}
@@ -524,6 +524,8 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
     const total = a.target_type === "total";
     return (
       <CartaoAlerta key={a.id} aberto={aberto} onAlternar={() => setAbertos((o) => ({ ...o, [a.id]: !aberto }))} cor={COR_SITUACAO[sit]} rotulo={rotulo} apagado={sit === "pausado"}
+        alvo={a.target_price ? { valor: `${brl(a.target_price)}${total ? " no total" : " por noite"}`, diferenca: diferencaAlvo(comparavel, Number(a.target_price), brl) } : null}
+        acoes={{ url: melhor?.url, onEditar: () => openEdit(a), onPausar: a.status === "expired" ? undefined : () => void toggle(a), ativo: a.status === "active" }}
         titulo={a.hotels?.name ?? "Hotel"}
         sub={<>{a.hotels?.city ? `${a.hotels.city} · ` : ""}{melhor ? periodoCurto(melhor.check_in, melhor.check_out) : datasTxt(a)} · {a.adults + a.children_ages.length} hóspede{a.adults + a.children_ages.length > 1 ? "s" : ""}</>}
         preco={<PrecoDestaque situacao={sit} verde valor={total ? (a.last_price != null ? brl(Number(a.last_price)) : null) : diariaMin != null ? brl(diariaMin) : null}
@@ -566,7 +568,7 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
         <ChipsSituacao itens={alerts.map(sitOf)} valor={fSit} onChange={setFSit}>
           <Organizar ativos={filter === "all" ? 0 : 1}>
             <ChaveAgrupar modo={modo} onChange={setModo} rotuloDestino="Cidade" />
-            <div className="space-y-1"><span className="text-xs font-semibold text-muted-foreground">Ordenar</span><Segmentado rotulo="Ordenar alertas" opcoes={[{ id: "data", nome: "Data do check-in" }, { id: "preco", nome: "Menor preço" }]} valor={ordem} onChange={(v) => setOrdem(v as "data" | "preco")} /></div>
+            <div className="space-y-1"><span className="text-xs font-semibold text-muted-foreground">Ordenar</span><Segmentado rotulo="Ordenar alertas" opcoes={ORDENS} valor={ordem} onChange={setOrdem} /></div>
             {modo === "viagem" && groups.length > 1 && (
               <div className="space-y-1.5"><span className="text-xs font-semibold text-muted-foreground">Mostrar só a viagem</span>
                 <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filtrar por viagem">

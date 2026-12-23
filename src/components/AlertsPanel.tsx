@@ -22,7 +22,7 @@ import { alvoPorPessoaVoo, atingiuAlvoVoo, rotuloAlvoVoo, valorParaAlvoVoo } fro
 import { salesMayNotBeOpen } from "@/lib/alertAvailability";
 import { ToastAction } from "@/components/ui/toast";
 import { Checkbox } from "@/components/ui/checkbox";
-import { CabecalhoGrupo, CartaoAlerta, ChaveAgrupar, Chip, ChipsSituacao, COR_SITUACAO, MenuGrupo, ORDEM_SITUACAO, Organizar, PrecoDestaque, Segmentado, TXT_AVISADO, encerrado, gravarPreferencia, lerPreferencia, paradoPorOutroMotivo, pctAlvo, situacaoPreco, type FiltroSituacao, type ModoAgrupar } from "@/components/PriceVisuals";
+import { CabecalhoGrupo, CartaoAlerta, ChaveAgrupar, Chip, ChipsSituacao, COR_SITUACAO, MenuGrupo, ORDEM_SITUACAO, Organizar, PrecoDestaque, Segmentado, TXT_AVISADO, encerrado, ORDENS, diferencaAlvo, porSituacao, type OrdemAlertas, gravarPreferencia, lerPreferencia, paradoPorOutroMotivo, pctAlvo, situacaoPreco, type FiltroSituacao, type ModoAgrupar } from "@/components/PriceVisuals";
 import { periodoVoo, precoAlternativoVoo } from "@/lib/agruparAlertas";
 import { passageirosDe } from "@/lib/alvo";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
@@ -121,9 +121,9 @@ const AlertsPanel = ({ onOpenProfile }: { onOpenProfile?: () => void } = {}) => 
   const [newName, setNewName] = useState("");
   const [newSel, setNewSel] = useState<Record<string, boolean>>({});
   const [modo, setModoState] = useState<ModoAgrupar>(() => lerPreferencia("passagens-agrupar", "viagem"));
-  const [ordem, setOrdemState] = useState<"data" | "preco">(() => lerPreferencia("passagens-ordem", "data"));
+  const [ordem, setOrdemState] = useState<OrdemAlertas>(() => lerPreferencia<OrdemAlertas>("passagens-ordem-2", "situacao"));
   const setModo = (v: ModoAgrupar) => { setModoState(v); gravarPreferencia("passagens-agrupar", v); };
-  const setOrdem = (v: "data" | "preco") => { setOrdemState(v); gravarPreferencia("passagens-ordem", v); };
+  const setOrdem = (v: OrdemAlertas) => { setOrdemState(v); gravarPreferencia("passagens-ordem-2", v); };
 
   if (!user) return null;
 
@@ -135,7 +135,7 @@ const AlertsPanel = ({ onOpenProfile }: { onOpenProfile?: () => void } = {}) => 
   const sitOf = (a: Alert) => situacaoPreco(valorParaAlvoVoo(a, a.last_price), Number(a.target_price), paradoPorOutroMotivo(a));
   const ordenar = (lista: Alert[]) => ordem === "preco"
     ? [...lista].sort((x, y) => (x.last_price == null ? 1 : 0) - (y.last_price == null ? 1 : 0) || Number(x.last_price ?? 0) - Number(y.last_price ?? 0))
-    : lista;
+    : ordem === "situacao" ? porSituacao(lista, sitOf) : lista;
   const viewGroups: Group[] = (modo === "viagem" ? groups
     : modo === "lista" ? [{ key: "__todos", name: null, label: "Todos os alertas", alerts, nextDate: "" }]
     : modo === "situacao" ? ORDEM_SITUACAO.map((k) => ({ key: `__sit_${k}`, name: null, label: COR_SITUACAO[k].rotulo, alerts: alerts.filter((a) => sitOf(a) === k), nextDate: "" })).filter((g) => g.alerts.length)
@@ -404,6 +404,8 @@ const AlertsPanel = ({ onOpenProfile }: { onOpenProfile?: () => void } = {}) => 
     const rotulo = a.status === "paused" ? "Pausado" : encerrado(a.monitor_until) ? "Encerrado" : COR_SITUACAO[sit].rotulo;
     return (
       <CartaoAlerta key={a.id} aberto={aberto} onAlternar={() => setAbertos((o) => ({ ...o, [a.id]: !aberto }))} cor={COR_SITUACAO[sit]} rotulo={rotulo} apagado={sit === "pausado"}
+        alvo={a.target_price ? { valor: rotuloAlvoVoo(a, brl), diferenca: diferencaAlvo(valorParaAlvoVoo(a, a.last_price), Number(a.target_price), brl) } : null}
+        acoes={{ url: best ? getPreferredLink(offerLinkInput(best, a.origin), engine).url : null, onEditar: () => setEditando(a), onPausar: () => void toggle(a), ativo: a.status === "active" }}
         titulo={<>{a.origin} → {best?.city || destLabel(a)}{a.destination_type === "region" ? <span className="font-normal text-muted-foreground"> ({destLabel(a)})</span> : null}</>}
         sub={<>{best ? periodoCurto(best.depart_at, best.return_at) : periodoVoo(a)} · {pax} pessoa{pax > 1 ? "s" : ""}{a.search_mode === "flexible" ? " · flexível" : ""}</>}
         preco={<PrecoDestaque valor={a.last_price != null ? brl(Number(a.last_price) * pax) : null} situacao={sit} verde rotulo={pax > 1 ? `total · ${pax} pessoas` : "por pessoa"}
@@ -448,7 +450,7 @@ const AlertsPanel = ({ onOpenProfile }: { onOpenProfile?: () => void } = {}) => 
         <ChipsSituacao itens={alerts.map(sitOf)} valor={fSit} onChange={setFSit}>
           <Organizar ativos={filter === "all" ? 0 : 1}>
             <ChaveAgrupar modo={modo} onChange={setModo} rotuloDestino="Destino" />
-            <div className="space-y-1"><span className="text-xs font-semibold text-muted-foreground">Ordenar</span><Segmentado rotulo="Ordenar alertas" opcoes={[{ id: "data", nome: "Data da viagem" }, { id: "preco", nome: "Menor preço" }]} valor={ordem} onChange={(v) => setOrdem(v as "data" | "preco")} /></div>
+            <div className="space-y-1"><span className="text-xs font-semibold text-muted-foreground">Ordenar</span><Segmentado rotulo="Ordenar alertas" opcoes={ORDENS} valor={ordem} onChange={setOrdem} /></div>
             {modo === "viagem" && groups.length > 1 && (
               <div className="space-y-1.5"><span className="text-xs font-semibold text-muted-foreground">Mostrar só a viagem</span>
                 <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filtrar por viagem">

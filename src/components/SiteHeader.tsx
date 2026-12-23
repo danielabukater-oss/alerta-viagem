@@ -27,7 +27,7 @@ const SiteHeader = ({ onLogin }: Props) => {
     const active = to === "/" ? pathname === "/" : pathname.startsWith(to);
     return (
       <Link to={to} aria-current={active ? "page" : undefined}
-        className={`flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm transition-colors ${active ? "bg-suave font-semibold text-primary" : "text-muted-foreground hover:text-foreground"}`}>
+        className={`flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm transition-colors ${active ? "bg-primary font-semibold text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}>
         <Icon className="h-4 w-4" aria-hidden /><span>{label}</span>
       </Link>
     );
@@ -37,9 +37,9 @@ const SiteHeader = ({ onLogin }: Props) => {
     <>
       <header className="app-topo mx-auto flex w-full max-w-3xl items-center justify-between gap-2 px-4 pb-2 pt-4">
         <div className="flex min-w-0 items-center gap-2.5">
-          <Link to={pagina.to} aria-label={pagina.titulo} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-suave text-primary"><pagina.Icone className="h-5 w-5" aria-hidden /></Link>
+          <Link to={pagina.to} aria-label={pagina.titulo} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-primary text-primary-foreground shadow-sm"><pagina.Icone className="h-5 w-5" aria-hidden /></Link>
           <div className="min-w-0">
-            <p className="text-[11px] font-semibold leading-tight text-slate-500">Alerta de Viagem</p>
+            <p className="text-[11px] font-semibold leading-tight text-slate-600">Alerta de Viagem</p>
             <h1 className="truncate text-xl font-extrabold leading-tight">{pagina.titulo}</h1>
           </div>
         </div>
