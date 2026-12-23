@@ -569,7 +569,7 @@ async function search(supabase: any, a: any, tp: string, marker?: string, maxDes
     const saidas = (await variants(a.origin, 6)).filter((c) => c === a.origin || c === origC || (NEARBY[a.origin] ?? []).includes(c)).slice(0, 3);
     const dias = ret0 ? dayDiff(dep0, ret0) : tripDays;
     await pool(meses, 2, async (mes) => {
-      let melhor: { o: any; orig: string } | null = null;
+      const achados: { o: any; orig: string }[] = [];
       for (const ep of ["prices_for_dates", "latest", "latest_v3"]) {
         for (const orig of saidas) {
           const rows = await ENDPOINTS[ep](tp, { orig, dq: dests[0], d: dests[0], m: mes, rm: null, oneWay: !wantRet, direct: a.max_stops === "0" });
@@ -577,11 +577,12 @@ async function search(supabase: any, a: any, tp: string, marker?: string, maxDes
             const dep = String(o.departure_at ?? "").slice(0, 10), r = o.return_at ? String(o.return_at).slice(0, 10) : "";
             if (dep < today || dep.slice(0, 7) !== mes || !(Number(o.price) > 0) || !stopsOk(o) || (wantRet && !(r > dep))) continue;
             if (wantRet && dias && Math.abs(dayDiff(dep, r) - dias) > 5) continue;
-            if (!melhor || Number(o.price) < Number(melhor.o.price)) melhor = { o, orig };
+            achados.push({ o, orig });
           }
         }
-        if (melhor) break;
+        if (achados.length) break;
       }
+      const melhor = achados.sort((p, q) => Number(p.o.price) - Number(q.o.price))[0];
       if (melhor) { const off = toOffer(melhor.o, melhor.orig, dests[0]); off.near_date = true; otherDates.push(off); }
     });
     otherDates.sort((p, q) => String(p.depart_at).localeCompare(String(q.depart_at)));
