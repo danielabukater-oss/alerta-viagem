@@ -29,7 +29,7 @@ Cada envio para a `main` testa e publica tudo. Sem o secret `SUPABASE_ACCESS_TOK
 | `BREVO_SMTP_LOGIN` e `BREVO_SMTP_KEY` | Brevo → SMTP & API → SMTP | outras pessoas não recebem o e-mail de cadastro e de senha |
 | `ALERT_SENDER_EMAIL` | e-mail remetente validado no Brevo | nenhum e-mail sai |
 | `GEMINI_API_KEY` | aistudio.google.com → Get API key | preços de cruzeiros não se atualizam |
-| `SERPAPI_KEY` | opcional (adiado) | nada muda |
+| `SERPAPI_KEY` | serpapi.com/manage-api-key (grátis, 250 buscas/mês) | sem a reserva do Google Voos quando a Travelpayouts não tem preço |
 
 As chaves ficam só nos Secrets do GitHub e no Supabase. O repositório é público: nunca coloque chave ou dado de usuário em arquivo.
 

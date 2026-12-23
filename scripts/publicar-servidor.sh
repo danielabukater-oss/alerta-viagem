@@ -67,6 +67,18 @@ confere() { # confere NOME CABEÇALHO ENDEREÇO DICA
 confere TRAVELPAYOUTS_TOKEN X-Access-Token "https://api.travelpayouts.com/aviasales/v3/prices_for_dates?origin=SAO&destination=RIO&currency=brl&limit=1" "Copie de novo o API token no perfil do Travelpayouts (não é o marker nem a senha)."
 confere GEMINI_API_KEY x-goog-api-key "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1" "Gere outra em aistudio.google.com/apikey."
 confere BREVO_API_KEY api-key "https://api.brevo.com/v3/senders" "Gere outra em Brevo, SMTP e API, aba API Keys (começa com xkeysib)."
+# SerpApi só aceita a chave no endereço: vai por arquivo, sem aparecer na linha de comando. Esta consulta não gasta busca.
+if [ -n "${SERPAPI_KEY:-}" ]; then
+  printf '%s' "$SERPAPI_KEY" > "$TMP/chave"
+  C=$(curl -s -G -o "$TMP/serp" -w '%{http_code}' --max-time 30 --retry 2 --data-urlencode "api_key@$TMP/chave" https://serpapi.com/account.json || true); rm -f "$TMP/chave"
+  case "$C" in
+    200) echo "SERPAPI_KEY: aceita. Restam $(jq -r '.total_searches_left // "?"' "$TMP/serp") buscas neste mês."
+      # Chave errada bloqueia a reserva até o mês seguinte; com uma chave aceita, libera.
+      $SB db query --remote="$REF" --yes "update public.api_usage set blocked_until = null, block_reason = null where provider = 'serpapi' and block_reason = 'unauthorized'" > /dev/null;;
+    401|403) aviso "SERPAPI_KEY foi recusada ($C). Copie de novo em serpapi.com/manage-api-key.";;
+    *) aviso "SERPAPI_KEY: não deu para conferir agora ($C).";;
+  esac; rm -f "$TMP/serp"
+fi
 # Chave certa também dá 401 quando o Brevo bloqueia endereços (IP) desconhecidos; os do servidor mudam sempre.
 if [ -n "${BREVO_API_KEY:-}" ] && grep -qi "ip address" "$TMP/resposta" 2>/dev/null; then
   aviso "A chave do Brevo parece certa, mas o Brevo está bloqueando IPs desconhecidos: desligue o bloqueio para chaves de API em app.brevo.com/security/authorised_ips."; elif [ -n "${BREVO_API_KEY:-}" ]; then

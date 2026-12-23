@@ -434,7 +434,7 @@ async function search(supabase: any, a: any, tp: string, marker?: string, maxDes
     serpStatus = reserve.status;
     for (const o of reserve.rows) {
       if (!stopsOk(o)) continue;
-      const off = toOffer(o, a.origin, dests[0], flex ? null : dep0, ret0);
+      const off = toOffer(o, o._from ?? a.origin, dests[0], flex ? null : dep0, ret0);
       off.source = "google_live"; off.near_date = !!o._near;
       off.out_arrive = o._arrive ?? off.out_arrive; off.stops_out = o._layovers; off.dd = 0;
       liveOffers.push(off);

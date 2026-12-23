@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { accountLow, createSerpReserve, providerBlock, reserveDates, SERP_LIMITS } from "./serpReserve.ts";
+import { accountLow, airportsFor, createSerpReserve, providerBlock, reserveDates, SERP_LIMITS } from "./serpReserve.ts";
 const now = new Date("2026-11-08T05:16:00Z");
 const trip = { origin: "GRU", destination: "MIA", departure_date: "2027-02-26", return_date: "2027-03-05" };
 const flight = { price: 1983, flights: [{ flight_number: "LA 123", departure_airport: { time: "2027-02-26 10:00" }, arrival_airport: { time: "2027-02-26 20:00" } }] };
@@ -28,6 +28,10 @@ function fixture(overrides: { missing?: boolean; account?: object; status?: numb
   return { db, fetcher, clock: () => now.getTime(), calls, setMonth: (n: number) => { month = n; }, nextDay: () => { day = 0; checked = false; attempts = new Set(); } };
 }
 describe("SerpApi reservation rules", () => {
+  test("city codes become airport codes", () => {
+    expect(airportsFor("SAO")).toBe("GRU,CGH,VCP");
+    expect(airportsFor("MDZ")).toBe("MDZ");
+  });
   test("8 searches daily", async () => {
     const f = fixture(), run = createSerpReserve({ ...f, key: "test-only" });
     for (let n = 0; n < 8; n++) expect((await run({ ...trip, origin: `A${n}` })).status).toBe("searched");
