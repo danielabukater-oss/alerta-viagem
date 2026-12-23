@@ -25,7 +25,7 @@ api GET /projects > "$TMP/projetos" || erro "O Supabase recusou o SUPABASE_ACCES
 REF=$(jq -r --arg n "$NOME" '[.[] | select((.name | ascii_downcase) == $n)] | if length > 1 then "VARIOS" else (.[0].ref // .[0].id // "") end' "$TMP/projetos")
 [ "$REF" != "VARIOS" ] || erro "Há mais de um projeto chamado $NOME no Supabase. Renomeie ou apague o que não usa."
 if [ -z "$REF" ]; then
-  api GET /organizations > "$TMP/orgs"
+  api GET /organizations > "$TMP/orgs" || erro "O SUPABASE_ACCESS_TOKEN não enxerga o projeto $NOME. Gere outro com acesso (Full access) ao projeto $NOME."
   [ "$(jq length "$TMP/orgs")" = "1" ] || erro "Crie à mão, no Supabase, um projeto chamado $NOME (região São Paulo) e rode de novo: não dá para escolher a organização sozinho."
   ORG=$(jq -r '.[0].slug // .[0].id' "$TMP/orgs")
   SENHA=$(openssl rand -hex 24); echo "::add-mask::$SENHA" # não fica guardada: dá para trocar no painel do Supabase
