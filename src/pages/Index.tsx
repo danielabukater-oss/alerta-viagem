@@ -19,12 +19,11 @@ const Index = () => {
   const { user, loading } = useAuth();
   const [authOpen, setAuthOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
-  // Nova estrutura (igual nas 3 seções): Ofertas · Novo alerta · Meus alertas. Abre em Ofertas;
-  // quem não entrou na conta abre em Novo alerta (Ofertas e Meus alertas pedem login).
+  // Nova estrutura (igual nas 3 seções): Novo alerta · Meus alertas · Ofertas. Abre na primeira (Novo alerta).
   const [escolhida, setAba] = useState<"buscar" | "alertas" | "ofertas" | null>(() => {
     try { return (sessionStorage.getItem("passagens-aba") as "buscar" | "alertas" | "ofertas" | null) || null; } catch { return null; }
   });
-  const aba = escolhida ?? (!loading && !user ? "buscar" : "ofertas");
+  const aba = escolhida ?? "buscar";
   const irPara = (v: "buscar" | "alertas" | "ofertas") => {
     setAba(v);
     try { sessionStorage.setItem("passagens-aba", v); } catch { /* ignora */ }
@@ -44,9 +43,9 @@ const Index = () => {
         <div className="mb-3 space-y-3">
           <ConviteApp />
           <AbasSecao rotulo="Seções de passagens" ativa={aba} onChange={irPara} abas={[
-            { id: "ofertas", nome: "Ofertas", Icone: Tag },
             { id: "buscar", nome: "Novo alerta", Icone: Plus },
             { id: "alertas", nome: "Meus alertas", Icone: List, seloDestaque: atingidos },
+            { id: "ofertas", nome: "Ofertas", Icone: Tag },
           ]} />
           {user ? aba === "ofertas" && <HeroSecao numeros={[
             { valor: alertasAtivos.length, rotulo: "alertas ativos" },

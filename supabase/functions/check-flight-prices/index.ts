@@ -251,7 +251,9 @@ function serpLive(db: any, a: any, scheduled: boolean) {
 }
 
 // ---------- Variações de aeroporto/cidade ----------
-const NEARBY: Record<string, string[]> = { SAO: ["VCP"], GRU: ["VCP"], CGH: ["VCP"], VCP: ["SAO"], MIA: ["FLL"], FLL: ["MIA"] };
+const NEARBY: Record<string, string[]> = { SAO: ["VCP"], GRU: ["VCP"], CGH: ["VCP"], VCP: ["SAO"], MIA: ["FLL"], FLL: ["MIA"],
+  // Cidades sem voo comercial regular: procura nos aeroportos que atendem a região.
+  SOD: ["VCP", "SAO"], QSC: ["VCP", "SAO"], SJK: ["SAO"], SSZ: ["SAO"], GUJ: ["SAO"] };
 async function variants(code: string, max = 6) {
   const c = await cityOf(code);
   const { airports } = await places();
@@ -545,7 +547,34 @@ async function search(supabase: any, a: any, tp: string, marker?: string, maxDes
   for (const o of [...all].sort((x, y) => Number(!!x.one_way_fallback) - Number(!!y.one_way_fallback) || x.price - y.price)) { const k = o.airline ?? "?"; if (!byAir.has(k)) byAir.set(k, o); }
   const byAirlineOffers = [...byAir.values()].slice(0, 15);
 
-  await Promise.all([...new Set([...topSorted, ...byAirlineOffers])].map((o) => enrich(o, marker)));
+  // Nada para o período pedido: mostra o mais barato de até 4 meses vizinhos (só informação: não vira "melhor preço"
+  // nem dispara aviso). Ex.: SAO→MDZ sem preço em junho, com preço em abril.
+  const otherDates: Offer[] = [];
+  if (!scheduled && dep0 && dests[0] && !summary.best) {
+    const [y, m] = dep0.split("-").map(Number);
+    const meses = [-1, 1, -2, 2].map((d) => ymd(new Date(Date.UTC(y, m - 1 + d, 15))).slice(0, 7)).filter((k) => k >= today.slice(0, 7) && !windowMonths.includes(k));
+    const saidas = (await variants(a.origin, 6)).filter((c) => c === a.origin || c === origC || (NEARBY[a.origin] ?? []).includes(c)).slice(0, 3);
+    const dias = ret0 ? dayDiff(dep0, ret0) : tripDays;
+    await pool(meses, 2, async (mes) => {
+      let melhor: { o: any; orig: string } | null = null;
+      for (const ep of ["prices_for_dates", "latest"]) {
+        for (const orig of saidas) {
+          const rows = await ENDPOINTS[ep](tp, { orig, dq: dests[0], d: dests[0], m: mes, rm: null, oneWay: !wantRet, direct: a.max_stops === "0" });
+          for (const o of rows) {
+            const dep = String(o.departure_at ?? "").slice(0, 10), r = o.return_at ? String(o.return_at).slice(0, 10) : "";
+            if (dep < today || dep.slice(0, 7) !== mes || !(Number(o.price) > 0) || !stopsOk(o) || (wantRet && !(r > dep))) continue;
+            if (wantRet && dias && Math.abs(dayDiff(dep, r) - dias) > 5) continue;
+            if (!melhor || Number(o.price) < Number(melhor.o.price)) melhor = { o, orig };
+          }
+        }
+        if (melhor) break;
+      }
+      if (melhor) { const off = toOffer(melhor.o, melhor.orig, dests[0]); off.near_date = true; otherDates.push(off); }
+    });
+    otherDates.sort((p, q) => String(p.depart_at).localeCompare(String(q.depart_at)));
+  }
+
+  await Promise.all([...new Set([...topSorted, ...byAirlineOffers, ...otherDates])].map((o) => enrich(o, marker)));
   await Promise.all(topSorted.map(async (o) => {
     const ys = await yearStats(supabase, tp, a.origin, o.query_dest, (o.depart_at ?? windowMonths[0] ?? "").slice(0, 7));
     Object.assign(o, ys);
@@ -566,6 +595,7 @@ async function search(supabase: any, a: any, tp: string, marker?: string, maxDes
     best_link: cheapest?.primary_link ?? null, best_google_flights_url: cheapest?.google_flights_url ?? null,
     best_skyscanner_url: cheapest?.skyscanner_url ?? null, best_momondo_url: cheapest?.momondo_url ?? null,
     best_kayak_url: cheapest?.kayak_url ?? null, best_decolar_url: cheapest?.decolar_url ?? null, best_source: cheapest?.source ?? null,
+    other_dates: otherDates.map(clean),
     serpapi_active: serpActive, serpapi_status: serpStatus,
   };
 }

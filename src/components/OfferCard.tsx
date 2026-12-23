@@ -30,7 +30,7 @@ export const offerLinkInput = (o: FlightOffer, origin: string): FlightLinksInput
   kayak_url: o.kayak_url, decolar_url: o.decolar_url, airline_site: o.airline_site,
 });
 /** Entrada de links para o melhor preço de uma resposta da busca (oferta mais barata ou links best_*). */
-export type SearchResult = { offers?: FlightOffer[] | null; best_price?: number | null; best_link?: string | null; best_google_flights_url?: string | null;
+export type SearchResult = { offers?: FlightOffer[] | null; other_dates?: FlightOffer[] | null; best_price?: number | null; best_link?: string | null; best_google_flights_url?: string | null;
   best_skyscanner_url?: string | null; best_momondo_url?: string | null; best_kayak_url?: string | null; best_decolar_url?: string | null };
 export const resultLinkInput = (r: SearchResult, origin: string, destination: string): FlightLinksInput => {
   const cheapest = [...(r.offers ?? [])].filter((o) => !o.one_way_fallback && (r.best_price == null || o.price === r.best_price)).sort((x, y) => x.price - y.price)[0];
@@ -128,7 +128,7 @@ export function OfferRow({ offer: o, origin }: { offer: FlightOffer; origin: str
       <summary className="flex flex-wrap items-center gap-x-3 gap-y-1 p-3 cursor-pointer list-none [&::-webkit-details-marker]:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-md">
         <span className="text-lg font-bold text-accent shrink-0">{brl(o.price)}</span>
         <span className="min-w-0 flex-1 text-sm"><span className="font-medium break-words">{o.airline_name || o.airline || "Companhia não informada"}{o.airline_name && o.airline ? ` (${o.airline})` : ""}</span>
-          <span className="block text-xs text-muted-foreground">{flightNumberText(o.flight_number_label)} · {shortDate(o.depart_at)}{o.return_at ? ` – ${shortDate(o.return_at)}` : ""} · {stops ? `${stops} parada${stops === 1 ? "" : "s"}` : "Direto"}</span></span>
+          <span className="block text-xs text-muted-foreground">{flightNumberText(o.flight_number_label)} · {shortDate(o.depart_at)}{o.return_at ? ` – ${shortDate(o.return_at)}` : ""} · {stops ? `${stops} parada${stops === 1 ? "" : "s"}` : "Direto"}{o.origin && o.origin !== origin ? ` · saindo de ${o.origin}` : ""}</span></span>
         {o.source === "google_live" && <GoogleLiveBadge />}{o.source === "combo_one_way" && <ComboBadge />}{o.one_way_fallback && <OneWayBadge />}{o.near_date && <NearBadge />}
         {/* No celular os botões vão para a linha de baixo: ao lado, o nome da companhia quebrava no meio. */}
         <span className="flex w-full items-center justify-between gap-2 sm:ml-auto sm:w-auto">

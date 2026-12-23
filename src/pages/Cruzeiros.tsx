@@ -1023,10 +1023,10 @@ export default function Cruzeiros() {
   const qc = useQueryClient();
   const [authOpen, setAuthOpen] = useState(false);
   // Vindo de "Meus alertas", abre direto na aba pedida (uma vez).
-  // Nova estrutura (igual nas 3 seções): Ofertas · Novo alerta · Meus alertas. A antiga aba Temporada fica
+  // Nova estrutura (igual nas 3 seções): Novo alerta · Meus alertas · Ofertas. A antiga aba Temporada fica
   // dentro de Ofertas ("Temporada: navios no Brasil", recolhível); pedido antigo de "temporada" abre Ofertas com ela aberta.
   const [abaInicial] = useState<Aba>(() => {
-    try { const v = sessionStorage.getItem("cruzeiros-aba") as Aba | null; sessionStorage.removeItem("cruzeiros-aba"); return v ?? "ofertas"; } catch { return "ofertas"; }
+    try { const v = sessionStorage.getItem("cruzeiros-aba") as Aba | null; sessionStorage.removeItem("cruzeiros-aba"); return v ?? "buscar"; } catch { return "buscar"; }
   });
   const [aba, setAbaBruta] = useState<Aba>(abaInicial === "temporada" ? "ofertas" : abaInicial);
   const [temporadaAberta, setTemporadaAberta] = useState(abaInicial === "temporada");
@@ -1161,9 +1161,9 @@ export default function Cruzeiros() {
       <main className="mx-auto max-w-3xl space-y-3 px-4 pb-16">
         <ConviteApp />
         <AbasSecao<Aba> rotulo="Seções de cruzeiros" ativa={aba} onChange={setAba} abas={[
-          { id: "ofertas", nome: "Ofertas", Icone: Tag },
           { id: "buscar", nome: "Novo alerta", Icone: Plus },
           { id: "alertas", nome: "Meus alertas", Icone: List, seloDestaque: atingidosCruzeiro },
+          { id: "ofertas", nome: "Ofertas", Icone: Tag },
         ]} />
         {aba === "ofertas" && (
           <section className="rounded-[14px] border bg-card shadow-sm">

@@ -161,12 +161,14 @@ const AlertsPanel = ({ onOpenProfile }: { onOpenProfile?: () => void } = {}) => 
     const t = toast({ title: `Atualizando 1 de ${total}…` });
     let best: { price: number; r: SearchResult; a: Alert } | null = null;
     let fails = 0;
+    let outra: { o: NonNullable<SearchResult["other_dates"]>[number]; a: Alert } | null = null;
     for (let i = 0; i < total; i++) {
       const a = g.alerts[i];
       t.update({ id: t.id, title: `Atualizando ${i + 1} de ${total}…`, description: `${a.origin} → ${destLabel(a)}` });
       const { data: r, error } = await supabase.functions.invoke("check-flight-prices", { body: { alert_id: a.id } });
       if (error || r?.error) { fails++; continue; }
       if (r?.best_price != null && (!best || r.best_price < best.price)) best = { price: Number(r.best_price), r, a };
+      for (const o of (r?.other_dates ?? []) as NonNullable<SearchResult["other_dates"]>) if (!outra || o.price < outra.o.price) outra = { o, a };
     }
     setBusyGroup(null);
     refresh();
@@ -177,8 +179,8 @@ const AlertsPanel = ({ onOpenProfile }: { onOpenProfile?: () => void } = {}) => 
         description: `${best.a.origin} → ${destLabel(best.a)} · ${total} alerta(s) atualizado(s)${failTxt}`,
         action: <ToastAction altText={`Abrir no ${pref.label}`} onClick={() => window.open(pref.url, "_blank", "noopener,noreferrer")}>Abrir</ToastAction> });
     } else {
-      t.update({ id: t.id, title: fails === total ? "Não foi possível buscar agora" : "Nenhuma passagem encontrada com esses filtros.",
-        description: fails === total ? "Tente novamente em instantes." : `${total} alerta(s) verificado(s)${failTxt}`, variant: fails === total ? "destructive" : "default" });
+      t.update({ id: t.id, title: fails === total ? "Não foi possível buscar agora" : "Ainda sem preço para essas datas",
+        description: fails === total ? "Tente novamente em instantes." : `${outra ? `Em outra data: ${outra.a.origin} → ${destLabel(outra.a)} em ${fmtDate(outra.o.depart_at)} por ${brl(outra.o.price)}. ` : ""}${total} alerta(s) verificado(s); o site continua procurando${failTxt}`, variant: fails === total ? "destructive" : "default" });
     }
   };
 

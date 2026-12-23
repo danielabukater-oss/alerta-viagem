@@ -685,11 +685,11 @@ export default function Hoteis() {
   // Android com o app instalado: "Compartilhar" na Booking → Alerta de Viagem abre /hoteis?texto=…&link=… (manifest share_target).
   const [compartilhado] = useState(() => { const q = new URLSearchParams(window.location.search); return ["link", "texto", "titulo"].map((k) => q.get(k)).filter(Boolean).join(" "); });
   useEffect(() => { if (compartilhado) window.history.replaceState(window.history.state, "", window.location.pathname); }, [compartilhado]);
-  // Nova estrutura (igual nas 3 seções): Ofertas · Novo alerta · Meus alertas. "Meus hotéis" (cadastro) não é
+  // Nova estrutura (igual nas 3 seções): Novo alerta · Meus alertas · Ofertas. "Meus hotéis" (cadastro) não é
   // mais aba: abre pelo botão "Meus hotéis (N)" dentro de Novo alerta e tem "Voltar".
   const [aba, setAba] = useState<AbaHotel>(() => {
     if (compartilhado) return "cadastro";
-    try { const v = sessionStorage.getItem("hoteis-aba") as AbaHotel | null; return v && ABAS_HOTEL.includes(v) ? v : "ofertas"; } catch { return "ofertas"; }
+    try { const v = sessionStorage.getItem("hoteis-aba") as AbaHotel | null; return v && ABAS_HOTEL.includes(v) ? v : "buscar"; } catch { return "buscar"; }
   });
   const irPara = (v: AbaHotel) => { setAba(v); try { sessionStorage.setItem("hoteis-aba", v); } catch { /* ignora */ } };
   const { data: dadosAlertas } = useHotelAlerts();
@@ -878,9 +878,9 @@ export default function Hoteis() {
         ) : (
           <>
             <AbasSecao<AbaHotel> rotulo="Seções de hotéis" ativa={aba === "cadastro" ? "buscar" : aba} onChange={irPara} abas={[
-              { id: "ofertas", nome: "Ofertas", Icone: Tag },
               { id: "buscar", nome: "Novo alerta", Icone: Plus },
               { id: "alertas", nome: "Meus alertas", Icone: List, seloDestaque: atingidosHotel },
+              { id: "ofertas", nome: "Ofertas", Icone: Tag },
             ]} />
             {aba === "ofertas" && <HeroSecao numeros={[
               { valor: alertasHotel.filter((a) => a.status === "active").length, rotulo: "alertas ativos" },
