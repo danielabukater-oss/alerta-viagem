@@ -183,6 +183,10 @@ export const OPCOES_BASE_ALVO: { id: BaseAlvo; nome: string }[] = [
   { id: "cabine", nome: "Por cabine" },
   { id: "total", nome: "Total (todos)" },
 ];
+/** Opções do alvo com a quantidade de pessoas escrita: "Total · 2 pessoas". */
+export function opcoesBaseAlvo(pax: number, cabines: number): { id: BaseAlvo; nome: string }[] {
+  return OPCOES_BASE_ALVO.map((o) => (o.id === "total" || o.id === "cabine" ? { ...o, nome: rotuloUnidade(o.id, pax, cabines).replace(/^./, (c) => c.toUpperCase()) } : o));
+}
 export function rotuloBaseAlvo(base: string): string {
   return base === "dia_pessoa" ? "por dia / pessoa" : base === "pessoa" ? "por pessoa" : base === "cabine" ? "por cabine" : "total (todos)";
 }

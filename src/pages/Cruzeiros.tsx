@@ -5,10 +5,9 @@ import IdadePreco from "@/components/IdadePreco";
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Anchor, Bell, Tag, ChevronDown, ExternalLink, FolderInput, FolderPlus, List, Pause, Pencil, Play, Plus, Search, Ship, SlidersHorizontal, Trash2, Ungroup, Users, X } from "lucide-react";
+import { Anchor, Bell, Tag, ChevronDown, ExternalLink, FolderInput, FolderPlus, List, Pause, Pencil, Play, Plus, Search, Ship, SlidersHorizontal, Trash2, Ungroup, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import CampoNumero from "@/components/CampoNumero";
-import CriancasIdades, { idadesOk } from "@/components/CriancasIdades";
+import { idadesOk } from "@/components/CriancasIdades";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -26,7 +25,8 @@ import ConviteApp from "@/components/ConviteApp";
 import { ORDENS, diferencaAlvo, porSituacao, type OrdemAlertas, AbasSecao, CabecalhoGrupo, CartaoAlerta, CartaoOferta, ChaveAgrupar, Chip, ChipsSituacao, CORES, gravarPreferencia, lerPreferencia, MenuGrupo, Organizar, Segmentado, TituloGrupo, TXT_AVISADO, type FiltroSituacao, type ModoAgrupar } from "@/components/PriceVisuals";
 import { useAuth } from "@/hooks/useAuth";
 import { useLinksCruzeiros } from "@/lib/linksCruzeiros";
-import { AGRUPAMENTOS, COR_REGIAO, COR_SITUACAO, COR_TIPO, FILTROS_PADRAO, FILTROS_RAPIDOS, PORTOS_BRASIL, REGIOES, ROTULO_PAPEL, ROTULO_TIPO, agruparSaidas, compararAlvo, valorNaBase, rotuloUnidade, OPCOES_BASE_ALVO, rotuloBaseAlvo, filtrarPorPreco, filtrarSaidas, fmtData, fmtPreco, lerValor, linkCompraSaida, opcoesAgrupadas, type OpcaoCruzeiro, linksDaSaida, linksDeBusca, periodoSaida, melhorPreco, nomeMes, norm, ordenarPorPreco, resumoHistorico, situacaoAlerta, situacaoNavio, ultimoPreco, type Agrupamento, type FiltrosBusca, type LinkBusca, type Monitorado, type Navio, type Preco, type RegiaoId, type Saida } from "@/lib/cruzeiros";
+import PassageirosCruzeiro, { type Passageiros } from "@/components/PassageirosCruzeiro";
+import { AGRUPAMENTOS, COR_REGIAO, COR_SITUACAO, COR_TIPO, FILTROS_PADRAO, FILTROS_RAPIDOS, PORTOS_BRASIL, REGIOES, ROTULO_PAPEL, ROTULO_TIPO, agruparSaidas, compararAlvo, valorNaBase, rotuloUnidade, opcoesBaseAlvo, rotuloBaseAlvo, filtrarPorPreco, filtrarSaidas, fmtData, fmtPreco, lerValor, linkCompraSaida, opcoesAgrupadas, type OpcaoCruzeiro, linksDaSaida, linksDeBusca, periodoSaida, melhorPreco, nomeMes, norm, ordenarPorPreco, resumoHistorico, situacaoAlerta, situacaoNavio, ultimoPreco, type Agrupamento, type FiltrosBusca, type LinkBusca, type Monitorado, type Navio, type Preco, type RegiaoId, type Saida } from "@/lib/cruzeiros";
 
 // As tabelas de cruzeiros ainda não estão tipadas em src/integrations/supabase/types.ts.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -148,12 +148,13 @@ function CartaoSaida({ s, precos, pax, onAlertar }: { s: Saida; precos: Preco[];
 
 interface PedidoAlerta { saida: Saida | null; filtros: FiltrosBusca | null }
 
-function DialogoAlerta({ pedido, viagens, pax, precoAtual, alvoSugerido, onFechar, onSalvar }: {
+function DialogoAlerta({ pedido, viagens, pax, onPax, precoAtual, alvoSugerido, onFechar, onSalvar }: {
   pedido: PedidoAlerta;
   /** "Preço até (por pessoa)" digitado na busca: já vem preenchido como alvo (não pede de novo). */
   alvoSugerido?: { valor: number; moeda: string } | null;
   viagens: string[];
-  pax: { adultos: number; idades: number[]; cabines: number; tipo: Monitorado["cabin_type"] };
+  pax: Passageiros;
+  onPax: (v: Passageiros) => void;
   precoAtual: Preco | null;
   onFechar: () => void;
   onSalvar: (d: { alvo: number | null; base: Monitorado["target_basis"]; moeda: string; viagem: string | null; ate: string | null; nome: string; canal: string }) => Promise<void>;
@@ -179,10 +180,12 @@ function DialogoAlerta({ pedido, viagens, pax, precoAtual, alvoSugerido, onFecha
   const salvar = async () => {
     const valor = alvo.trim() ? lerValor(alvo) : null;
     if (alvo.trim() && valor === null) return void toast.error("Preço-alvo inválido. Ex.: 1.500 ou 1500,00");
+    if (!idadesOk(pax.idades)) return void toast.error("Escolha a idade de cada criança.");
     setSalvando(true);
     await onSalvar({ alvo: valor, base, moeda, viagem: viagemEscolhida(viagemSel, novaViagem) || null, ate: ate || null, nome: nome.trim() || nomePadrao, canal });
     setSalvando(false);
   };
+  const total = pax.adultos + pax.idades.length;
   return (
     <Dialog open onOpenChange={(o) => !o && onFechar()}>
       <DialogContent className="max-h-[92vh] max-w-md overflow-y-auto">
@@ -190,13 +193,14 @@ function DialogoAlerta({ pedido, viagens, pax, precoAtual, alvoSugerido, onFecha
         <div className="space-y-3 text-sm">
           <div className="rounded-md bg-muted p-2 text-xs">
             {s ? <>Monitorar <b>esta saída</b>.</> : <>Monitorar <b>todas as saídas que combinam com a busca</b> (destino flexível). O alerta mostra sempre o melhor preço encontrado.</>}
-            {precoAtual && <> Hoje: <b>{fmtPreco(precoAtual.price, precoAtual.currency)}</b> por pessoa ({precoAtual.source}).</>}
+            {precoAtual && <> Hoje: <b>{fmtPreco(precoAtual.price, precoAtual.currency)}</b> por pessoa{total > 1 && <> · <b>{fmtPreco(precoAtual.price * total, precoAtual.currency)}</b> para {total} pessoas</>} ({precoAtual.source}).</>}
           </div>
           <div><Label htmlFor="a-nome">Nome do alerta</Label><Input id="a-nome" value={nome} onChange={(e) => setNome(e.target.value)} /></div>
+          <PassageirosCruzeiro id="a-pax" valor={pax} onChange={onPax} />
           <SalvarAlerta
             alvo={{ valor: alvo, setValor: setAlvo, tipo: base, setTipo: (v) => setBase(v as Monitorado["target_basis"]), simbolo: SIMBOLO[moeda],
-              opcoesTipo: OPCOES_BASE_ALVO,
-              dica: `${pax.adultos} adulto(s)${pax.idades.length ? ` + crianças de ${pax.idades.join(", ")} anos` : ""} · ${pax.cabines} cabine(s). As fontes publicam "a partir de, por pessoa em cabine dupla"; por dia/pessoa dividimos pelas noites; por cabine e total multiplicamos pelos passageiros.` }}
+              opcoesTipo: opcoesBaseAlvo(total, pax.cabines),
+              dica: `As fontes publicam "a partir de, por pessoa em cabine dupla"; por dia/pessoa dividimos pelas noites; por cabine e total multiplicamos pelos passageiros.` }}
             canal={{ valor: canal, setValor: setCanal }}
             viagem={{ opcoes: viagens, sel: viagemSel, setSel: setViagemSel, nova: novaViagem, setNova: setNovaViagem }}
             monitorAte={{ valor: ate, setValor: setAte, min: hojeSP(), dica: "Depois dessa data o alerta fica como encerrado (não some)." }}
@@ -835,22 +839,12 @@ function EditarAlertaCruzeiro({ m, viagens, onFechar, onSalvar }: {
             <p className="rounded-md bg-muted/50 p-2 text-xs text-muted-foreground">Alerta de uma saída fixa (navio e data). Para outra data ou navio, crie um alerta novo na busca.</p>
           )}
 
-          <div className="space-y-3 rounded-lg border bg-muted/30 p-3">
-            <div className="grid grid-cols-2 gap-3">
-              <div><Label htmlFor="e-ad" className="text-xs">Adultos</Label><CampoNumero id="e-ad" min={1} max={12} value={adultos} onChange={setAdultos} /></div>
-              <div><Label htmlFor="e-cab" className="text-xs">Cabines</Label><CampoNumero id="e-cab" min={1} max={6} value={cabines} onChange={setCabines} /></div>
-              <div className="col-span-2"><Label htmlFor="e-tipo" className="text-xs">Tipo de cabine</Label>
-                <select id="e-tipo" className={sel} value={tipoCabine} onChange={(e) => setTipoCabine(e.target.value as Monitorado["cabin_type"])}>
-                  <option value="qualquer">Qualquer</option><option value="interna">Interna</option><option value="externa">Externa (janela)</option><option value="varanda">Com varanda</option><option value="suite">Suíte</option>
-                </select></div>
-            </div>
-            <CriancasIdades id="e-criancas" idades={idades} onChange={setIdades} momento="no dia do embarque" />
-          </div>
+          <PassageirosCruzeiro id="e-pax" valor={{ adultos, cabines, idades, tipo: tipoCabine }} onChange={(v) => { setAdultos(v.adultos); setCabines(v.cabines); setIdades(v.idades); setTipoCabine(v.tipo); }} />
 
           <SalvarAlerta
             titulo="Alerta"
             alvo={{ valor: alvo, setValor: setAlvo, tipo: base, setTipo: setBase, simbolo: SIMBOLO[moeda] ?? moeda,
-              opcoesTipo: OPCOES_BASE_ALVO }}
+              opcoesTipo: opcoesBaseAlvo(adultos + idades.length, cabines) }}
             canal={{ valor: canal, setValor: setCanal }}
             viagem={{ opcoes: opcoesViagem, sel: viagemSel, setSel: setViagemSel, nova: novaViagem, setNova: setNovaViagem }}
             monitorAte={{ valor: ate, setValor: setAte, min: hojeSP() }}
@@ -1069,6 +1063,8 @@ export default function Cruzeiros() {
   const [cabines, setCabines] = useState(1);
   const [idades, setIdades] = useState<number[]>([]);
   const [tipoCabine, setTipoCabine] = useState<Monitorado["cabin_type"]>("qualquer");
+  const passageiros: Passageiros = { adultos, cabines, idades, tipo: tipoCabine };
+  const mudarPassageiros = (v: Passageiros) => { setAdultos(v.adultos); setCabines(v.cabines); setIdades(v.idades); setTipoCabine(v.tipo); };
   const [pedido, setPedido] = useState<PedidoAlerta | null>(null);
   const set = <K extends keyof FiltrosBusca>(k: K, v: FiltrosBusca[K]) => setF((x) => ({ ...x, [k]: v }));
 
@@ -1126,7 +1122,6 @@ export default function Cruzeiros() {
 
   const pedirAlerta = (s: Saida | null) => {
     if (!user) return setAuthOpen(true);
-    if (!idadesOk(idades)) return void toast.error("Escolha a idade de cada criança em Passageiros e cabines.");
     const ff = s ? null : montarFiltros(); // sempre o que está na tela agora
     if (!s && !ff) return;
     setPedido({ saida: s, filtros: ff });
@@ -1246,8 +1241,10 @@ export default function Cruzeiros() {
                 {(f.companhia || f.navio) && <button type="button" className="text-xs text-primary underline" onClick={() => setF((x) => ({ ...x, companhia: "", navio: "" }))}>Limpar companhia e navio</button>}
               </div>
 
+              <PassageirosCruzeiro id="c-pax" valor={passageiros} onChange={mudarPassageiros} />
+
               <button type="button" className="flex w-full items-center justify-between rounded-md bg-muted px-3 py-2 text-sm" aria-expanded={maisFiltros} onClick={() => setMaisFiltros(!maisFiltros)}>
-                <span className="flex items-center gap-1"><SlidersHorizontal className="h-4 w-4" aria-hidden />Mais filtros: porto, roteiro, passageiros</span>
+                <span className="flex items-center gap-1"><SlidersHorizontal className="h-4 w-4" aria-hidden />Mais filtros: porto e roteiro</span>
                 <ChevronDown className={`h-4 w-4 transition-transform ${maisFiltros ? "rotate-180" : ""}`} aria-hidden />
               </button>
               {maisFiltros && (
@@ -1263,19 +1260,6 @@ export default function Cruzeiros() {
                       <button key={r.id} type="button" aria-pressed={f.rapido === r.id} onClick={() => set("rapido", r.id)}
                         className={`rounded-full border px-2.5 py-1 text-xs ${f.rapido === r.id ? "border-primary bg-primary text-primary-foreground" : "bg-background"}`}>{r.nome}</button>
                     ))}
-                  </div>
-                  <div className="space-y-2 rounded-md bg-muted/50 p-2">
-                    <p className="flex items-center gap-1 text-sm font-medium"><Users className="h-4 w-4" aria-hidden />Passageiros e cabines</p>
-                    <div className="grid grid-cols-2 gap-3">
-                      <div><Label htmlFor="c-ad" className="text-xs">Adultos</Label><CampoNumero id="c-ad" min={1} max={12} value={adultos} onChange={setAdultos} /></div>
-                      <div><Label htmlFor="c-cab" className="text-xs">Cabines</Label><CampoNumero id="c-cab" min={1} max={6} value={cabines} onChange={setCabines} /></div>
-                      <div className="col-span-2"><Label htmlFor="c-tipo" className="text-xs">Tipo de cabine</Label>
-                        <select id="c-tipo" className="h-11 w-full rounded-[10px] border border-input bg-card px-2.5 text-sm" value={tipoCabine} onChange={(e) => setTipoCabine(e.target.value as Monitorado["cabin_type"])}>
-                          <option value="qualquer">Qualquer</option><option value="interna">Interna</option><option value="externa">Externa (janela)</option><option value="varanda">Com varanda</option><option value="suite">Suíte</option>
-                        </select></div>
-                    </div>
-                    <CriancasIdades id="c-criancas" idades={idades} onChange={setIdades} momento="no dia do embarque" />
-                    {adultos + idades.length > cabines * 4 && <p className="text-xs text-amber-800">Mais de 4 pessoas por cabine costuma não ser permitido; aumente as cabines.</p>}
                   </div>
                 </div>
               )}
@@ -1362,7 +1346,7 @@ export default function Cruzeiros() {
       </main>
       {pedido && (
         <DialogoAlerta key={pedido.saida?.id ?? "busca"} pedido={pedido} viagens={[...new Set((meus.data ?? []).map((m) => m.trip_name).filter(Boolean) as string[])]}
-          pax={{ adultos, idades, cabines, tipo: tipoCabine }} precoAtual={pedido.saida ? ultimoPreco(precos, pedido.saida.id)
+          pax={passageiros} onPax={mudarPassageiros} precoAtual={pedido.saida ? ultimoPreco(precos, pedido.saida.id)
             : pedido.filtros ? melhorPreco(filtrarPorPreco(filtrarSaidas(saidas, pedido.filtros, hoje).filter((x) => x.kind !== "escala"), precos, pedido.filtros.precoMax, pedido.filtros.moedaMax), precos)?.preco ?? null : null}
           alvoSugerido={(() => { const f = pedido.filtros ?? aplicado?.f; return f?.precoMax ? { valor: f.precoMax, moeda: f.moedaMax ?? "BRL" } : null; })()}
           onFechar={() => setPedido(null)} onSalvar={salvarAlerta} />
