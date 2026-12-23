@@ -249,13 +249,13 @@ const AlertForm = ({ onRequireLogin, onOpenProfile, editar, onFechar }: { onRequ
           <div className="grid sm:grid-cols-2 gap-4">
             <div className="space-y-2 min-w-0">
               <Label htmlFor="origin">De (cidade ou aeroporto)</Label>
-              <PlaceInput id="origin" placeholder="Ex: São Paulo ou GRU" text={f.originText}
+              <PlaceInput id="origin" escolhido={/^[A-Z]{3}$/.test(f.origin)} placeholder="Ex: São Paulo ou GRU" text={f.originText}
                 onText={(t) => set("originText", t)}
                 onPick={(p, label) => setF((prev) => ({ ...prev, origin: p?.code ?? "", originText: label }))} />
             </div>
             <div className="space-y-2 min-w-0">
               <Label htmlFor="destination">Para (cidade, aeroporto ou região)</Label>
-              <PlaceInput id="destination" withRegions placeholder="Ex: Lisboa, Orlando ou Europa" text={f.destInput}
+              <PlaceInput id="destination" escolhido={!!f.destRegion || /^[A-Z]{3}$/.test(f.destCode)} withRegions placeholder="Ex: Lisboa, Orlando ou Europa" text={f.destInput}
                 onText={(t) => set("destInput", t)}
                 onPick={(p, label) => setF((prev) => ({ ...prev, destInput: label,
                   destRegion: p?.kind === "region" ? p.code : "", destCode: p && p.kind !== "region" ? p.code : "" }))} />
@@ -382,6 +382,9 @@ const AlertForm = ({ onRequireLogin, onOpenProfile, editar, onFechar }: { onRequ
               {previewLoading ? <Loader2 className="mr-1 h-4 w-4 animate-spin" aria-hidden /> : <Search className="mr-1 h-4 w-4" aria-hidden />}Ver preços agora</Button>}
             botao={{ texto: editar ? "Salvar alterações" : user ? "Salvar alerta" : "Entrar e salvar", salvando: saving, submit: true }}
           />
+          {!canPreview && (f.originText || f.destInput || f.departureDate || f.departFrom) && <p className="text-sm text-muted-foreground">Para ver os preços, falta: <b>{[
+            !/^[A-Z]{3}$/.test(f.origin) && "escolher a origem", !f.destRegion && !/^[A-Z]{3}$/.test(f.destCode) && "escolher o destino", !validDates && "conferir as datas", !!destination && f.origin === destination && "trocar a origem ou o destino (estão iguais)",
+          ].filter(Boolean).join(", ")}</b>.</p>}
           {previewError && <p role="alert" className="text-sm text-destructive">{previewError}</p>}
           {(previewLoading || preview) && <section className="space-y-4 border-t pt-5 min-w-0 max-w-full" aria-label="Resultado da busca" aria-live="polite">
             <h3 className="text-lg font-bold">Resultado da busca</h3>
