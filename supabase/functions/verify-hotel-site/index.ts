@@ -388,42 +388,40 @@ async function validar(admin: SupabaseClient, hotel: any, url: string, dominioOs
 
 // ---------- handler ----------
 
-/** Link do botão "Compartilhar" da Booking (booking.com/Share-…, do app ou do site): segue só os redirecionamentos,
- *  dentro da Booking, até o endereço do hotel. Não lê a página. url null = não deu; `motivo` diz em que ponto parou. */
-const LINK_CURTO = /^https?:\/\/(?:www\.|m\.)?booking\.com\/(?:Share-[\w-]+|(?:s|share|app_link|dl)\/[\w/-]+)/i;
-async function abrirLinkCurto(link: string): Promise<{ url: string | null; motivo?: string }> {
-  let url = link.match(LINK_CURTO)?.[0]?.replace(/^http:/i, "https:") ?? null;
-  if (!url) return { url: null, motivo: "formato" };
-  for (let i = 0; i < 6; i++) {
-    const hotel = url.match(/^https:\/\/(?:[a-z]+\.)?booking\.com\/hotel\/([a-z]{2})\/([^/?#.]+)/i);
-    if (hotel) return { url: `https://www.booking.com/hotel/${hotel[1].toLowerCase()}/${hotel[2]}.html` };
-    let r: Response;
-    try {
-      r = await fetch(url, { redirect: "manual", headers: { "User-Agent": UA, "Accept-Language": "pt-BR" }, signal: AbortSignal.timeout(8000) });
-      await r.body?.cancel();
-    } catch { return { url: null, motivo: "sem resposta" }; }
-    const destino = r.headers.get("location");
-    if (!destino) return { url: null, motivo: `resposta ${r.status}` };
-    const prox: URL = new URL(destino, url);
-    if (!/^(?:[a-z]+\.)?booking\.com$/i.test(prox.hostname)) return { url: null, motivo: "saiu da Booking" };
-    prox.protocol = "https:";
-    url = prox.href;
-  }
-  return { url: null, motivo: "voltas demais" };
+/** Hotéis do Google (SerpApi, autocompletar) pelo nome digitado. Só com login e dentro da cota própria (serpapi_hotel_reserve). */
+const cacheNomes = new Map<string, { nome: string; endereco: string | null }[]>();
+async function hoteisPeloNome(admin: SupabaseClient, termo: string) {
+  const chave = Deno.env.get("SERPAPI_KEY"), q = termo.replace(/\s+/g, " ").trim().slice(0, 120), ck = normalizar(q);
+  if (!chave || ck.length < 3) return { hoteis: [], motivo: "indisponivel" };
+  const guardado = cacheNomes.get(ck);
+  if (guardado) return { hoteis: guardado };
+  const { data: vaga, error } = await admin.rpc("serpapi_hotel_reserve");
+  if (error || !vaga?.allowed) return { hoteis: [], motivo: vaga?.reason ?? "indisponivel" };
+  try {
+    const r = await fetch(`https://serpapi.com/search.json?${new URLSearchParams({ engine: "google_hotels_autocomplete", q, gl: "br", hl: "pt-br", api_key: chave })}`, { signal: AbortSignal.timeout(12000) });
+    const j = await r.json();
+    // O erro da SerpApi nunca volta para a tela (poderia trazer a chave).
+    if (!r.ok || (j?.error && !j?.suggestions)) return { hoteis: [], motivo: `resposta ${r.status}` };
+    const hoteis = (j?.suggestions ?? []).filter((s: any) => s?.type === "accommodation" && s.value)
+      .map((s: any) => ({ nome: String(s.value).slice(0, 150), endereco: s.location ? String(s.location).slice(0, 200) : null })).slice(0, 8);
+    if (cacheNomes.size > 200) cacheNomes.clear();
+    cacheNomes.set(ck, hoteis);
+    return { hoteis };
+  } catch { return { hoteis: [], motivo: "sem resposta" }; }
 }
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
     const body = await req.json().catch(() => ({}));
-    // Sem login de propósito: só aceita link curto da Booking e só devolve o endereço público do hotel.
-    if (body.link_curto) return json(await abrirLinkCurto(String(body.link_curto).slice(0, 300)));
     const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
     const authHeader = req.headers.get("Authorization") || "";
     const userClient = createClient(SUPABASE_URL, CHAVE_PUBLICA, { global: { headers: { Authorization: authHeader } } });
     const { data: u } = await userClient.auth.getUser((req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, ""));
     if (!u?.user) return json({ error: "Faça login." }, 401);
     const admin = createClient(SUPABASE_URL, CHAVE_SERVIDOR);
+
+    if (body.buscar_hotel) return json(await hoteisPeloNome(admin, String(body.buscar_hotel)));
 
     const hotelId = String(body.hotel_id || "");
     if (!hotelId) return json({ error: "hotel_id obrigatório" }, 400);

@@ -810,7 +810,7 @@ export default function Hoteis() {
     const o = h.osm ?? null;
     const c = o ?? (await coordenadasDoLugar([h.nome, h.cidade].filter(Boolean).join(" "))) ?? (h.cidade ? await coordenadasDoLugar(h.cidade) : null);
     const { data, error } = await db.from("hotels").insert({
-      user_id: user.id, name: h.nome, address: o?.address ?? null, city: h.cidade, country: h.pais ?? o?.country ?? null, lat: c?.lat ?? null, lon: c?.lon ?? null,
+      user_id: user.id, name: h.nome, address: o?.address ?? h.endereco ?? null, city: h.cidade, country: h.pais ?? o?.country ?? null, lat: c?.lat ?? null, lon: c?.lon ?? null,
       osm_id: o?.osm_id ?? null, osm_type: o?.osm_type ?? null, official_url: o?.website ?? null, official_source: o?.website ? "osm" : null, booking_url: h.booking_url, tripadvisor_key: h.tripadvisor_key,
     }).select("id").single();
     if (error) return toast.error("Não foi possível cadastrar. Tente novamente.");
@@ -911,7 +911,7 @@ export default function Hoteis() {
 
             <h3 className="pt-1 text-[15px] font-bold">Cadastrados ({hoteis.length})</h3>
               {!hoteis.length ? (
-                <p className="text-sm text-muted-foreground">Nenhum hotel cadastrado ainda. Comece colando um link acima.</p>
+                <p className="text-sm text-muted-foreground">Nenhum hotel cadastrado ainda. Escreva o nome do hotel acima.</p>
               ) : (
                 <ul className="space-y-2">
                   {hoteis.map((h) => (

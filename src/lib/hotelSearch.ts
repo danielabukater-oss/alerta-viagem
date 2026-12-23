@@ -468,14 +468,22 @@ export function nomeDoTexto(texto: string): string {
   return palavrasChave(n).length && n.length >= 4 && n.length <= 110 ? n : "";
 }
 
+/** Cidade no fim de um endereço ("Av. X, 10 - Centro, Poços de Caldas - MG, 37701-000, Brasil" → "Poços de Caldas"). */
+export function cidadeDoEndereco(endereco: string | null): string | null {
+  const p = (endereco ?? "").split(",").map((x) => x.trim()).filter((x) => x && !/^(?:brasil|brazil)$/i.test(x) && !/^[\d.\s-]+$/.test(x) && !/^[A-Z]{2}$/.test(x));
+  if (!p.length) return null;
+  const c = p[p.length - 1].replace(/\s*-\s*[A-Z]{2}$/, "").replace(/\s+\d{5}-?\d{3}$/, "").trim();
+  return c && !/\d/.test(c) && !/^(?:r\.|rua|av\.?|avenida|al\.|alameda|estr\.?|estrada|rod\.?|rodovia|pra[çc]a)\s/i.test(c) ? c : null;
+}
+
 /** Por que um texto colado não serve como link de hotel (null = vazio ou link bom). */
 export function problemaLink(texto: string): string | null {
   if (!texto.trim() || interpretarLink(texto)) return null;
   const u = acharUrlHotel(texto);
-  if (u && /booking\.com/i.test(u)) return "Esse link é da lista de resultados da Booking, não de um hotel. Abra a página do hotel e copie o link de lá.";
+  if (u && /booking\.com/i.test(u)) return "Esse link é da lista de resultados da Booking, não de um hotel. Escreva o nome do hotel aqui no lugar do link.";
   if (u) return "Esse link do TripAdvisor não é da página de um hotel. Abra o hotel e copie o link de lá.";
-  if (/^https?:\/\/|^www\./i.test(texto.trim())) return "Só funciona com link da Booking ou do TripAdvisor. Para outros sites, use a opção Nome.";
-  return "Isso não é um link. Para procurar pelo nome, use a opção Nome.";
+  if (/^https?:\/\/|^www\./i.test(texto.trim())) return "Só funciona com link da Booking ou do TripAdvisor. Escreva o nome do hotel aqui no lugar do link.";
+  return null; // é um nome
 }
 
 /** Reconhece o link de um hotel na Booking ou no TripAdvisor e tira dele o nome (e a cidade, no TripAdvisor). */
@@ -488,6 +496,9 @@ export function interpretarLink(texto: string): HotelDoLink | null {
   }
   const share = t.match(/^https?:\/\/(?:www\.|m\.)?booking\.com\/(?:Share-[\w-]+|(?:s|share|app_link|dl)\/[\w/-]+)/i);
   if (share) return { fonte: "Booking.com", nome: "", cidade: null, pais: null, booking_url: null, tripadvisor_key: null, curto: share[0] };
+  // No computador o link curto vira a lista da cidade com o hotel em destaque: guarda só o destaque, sem datas nem rastreio.
+  const destaque = /^https?:\/\/(?:www\.|m\.)?booking\.com\/searchresults/i.test(t) ? t.match(/[?&;]highlighted_hotels=(\d+)/i) : null;
+  if (destaque) return { fonte: "Booking.com", nome: "", cidade: null, pais: null, booking_url: null, tripadvisor_key: null, curto: `https://www.booking.com/searchresults.html?highlighted_hotels=${destaque[1]}${(t.match(/[?&;]city=-?\d+/i)?.[0] ?? "").replace(/^./, "&")}` };
   const bk = t.match(/^https?:\/\/(?:www\.|m\.)?booking\.com\/hotel\/([a-z]{2})\/([^/?#.]+)(?:\.[a-z-]+)?\.html/i);
   if (bk) {
     const pais = bk[1].toLowerCase();
