@@ -263,7 +263,7 @@ async function variants(code: string, max = 6) {
 }
 
 // ---------- Endpoints (normalizados para o formato do prices_for_dates) ----------
-type Q = { orig: string; dq: string; d: string; m: string; rm: string | null; oneWay: boolean | null; direct: boolean };
+type Q = { orig: string; dq: string; d: string; m: string; rm: string | null; oneWay: boolean | null; direct: boolean; dep?: string | null; ret?: string | null };
 const objVals = (x: any) => (x && typeof x === "object" ? (Array.isArray(x) ? x : Object.values(x)) : []) as any[];
 const fromMatrix = (o: any, src: string) => ({
   departure_at: o.depart_date, return_at: o.return_date || null, price: Number(o.value ?? o.price), transfers: o.number_of_changes ?? 0,
@@ -300,6 +300,19 @@ const ENDPOINTS: Record<string, (tp: string, q: Q) => Promise<any[]>> = {
   month_matrix: async (tp, q) => {
     const b = await getJson(`${TP}/v2/prices/month-matrix?${new URLSearchParams({ currency: "brl", origin: q.orig, destination: q.dq, month: `${q.m}-01`, show_to_affiliates: "true", token: tp })}`);
     return objVals(b?.data).map((o: any) => fromMatrix(o, "month_matrix"));
+  },
+  // Versão nova do "latest": agrupa por data e traz combinações que as outras consultas não trazem.
+  latest_v3: async (tp, q) => {
+    const p: Record<string, string> = { origin: q.orig, destination: q.dq, beginning_of_period: `${q.m}-01`, period_type: "month", group_by: "dates", currency: "brl", sorting: "price", limit: "100", page: "1", token: tp };
+    if (q.oneWay != null) p.one_way = String(q.oneWay);
+    const b = await getJson(`${TP}/aviasales/v3/get_latest_prices?${new URLSearchParams(p)}`);
+    return objVals(b?.data).map((o: any) => fromMatrix(o, "latest_v3"));
+  },
+  // Semana ao redor das datas pedidas (só com ida e volta exatas).
+  week_matrix: async (tp, q) => {
+    if (!q.dep || !q.ret) return [];
+    const b = await getJson(`${TP}/v2/prices/week-matrix?${new URLSearchParams({ currency: "brl", origin: q.orig, destination: q.dq, depart_date: q.dep, return_date: q.ret, show_to_affiliates: "true", token: tp })}`);
+    return objVals(b?.data).map((o: any) => fromMatrix(o, "week_matrix"));
   },
 };
 
@@ -342,7 +355,7 @@ async function search(supabase: any, a: any, tp: string, marker?: string, maxDes
   const build = async (origs: string[], destVar: (d: string) => Promise<string[]>, oneWays: (boolean | null)[], dl: string[]) => {
     const qs: Q[] = [];
     for (const orig of origs) for (const d of dl) for (const dq of await destVar(d)) for (const m of windowMonths) for (const ow of oneWays)
-      qs.push({ orig, dq, d, m, rm, oneWay: ow, direct: a.max_stops === "0" });
+      qs.push({ orig, dq, d, m, rm, oneWay: ow, direct: a.max_stops === "0", dep: flex ? null : dep0, ret: ret0 });
     return qs.slice(0, 120);
   };
 
@@ -408,9 +421,9 @@ async function search(supabase: any, a: any, tp: string, marker?: string, maxDes
     const dl = dests.slice(0, a.destination_type === "region" ? 5 : 1);
     if (compatibleOffers(all, wantRet).length < 5) { await pool(await build(ov, dv, [base, null], dl), 6, (q) => run("prices_for_dates", q)); all = take(); }
     // 4) outros endpoints
-    for (const ep of ["grouped_prices", "calendar", "latest", "month_matrix"]) {
+    for (const ep of ["grouped_prices", "calendar", "latest", "latest_v3", "week_matrix", "month_matrix"]) {
       if (compatibleOffers(all, wantRet).length >= 5) break;
-      await pool(await build(ov, dv, [ep === "latest" ? base : null], dl), 6, (q) => run(ep, q));
+      await pool(await build(ov, dv, [ep.startsWith("latest") ? base : null], dl), 6, (q) => run(ep, q));
       all = take();
     }
   }
@@ -557,7 +570,7 @@ async function search(supabase: any, a: any, tp: string, marker?: string, maxDes
     const dias = ret0 ? dayDiff(dep0, ret0) : tripDays;
     await pool(meses, 2, async (mes) => {
       let melhor: { o: any; orig: string } | null = null;
-      for (const ep of ["prices_for_dates", "latest"]) {
+      for (const ep of ["prices_for_dates", "latest", "latest_v3"]) {
         for (const orig of saidas) {
           const rows = await ENDPOINTS[ep](tp, { orig, dq: dests[0], d: dests[0], m: mes, rm: null, oneWay: !wantRet, direct: a.max_stops === "0" });
           for (const o of rows) {
