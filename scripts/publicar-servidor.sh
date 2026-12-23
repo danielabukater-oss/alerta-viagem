@@ -49,6 +49,30 @@ $SB db push --remote="$REF" --include-all --yes
 $SB db query --remote="$REF" --yes "insert into public.segredos_internos (chave, valor) values ('url_funcoes', '$URL/functions/v1') on conflict (chave) do update set valor = excluded.valor" > /dev/null
 
 echo "== 3. Chaves das funções"
+# Espaço, quebra de linha ou aspas coladas junto com a chave: tira.
+for V in TRAVELPAYOUTS_TOKEN TRAVELPAYOUTS_MARKER BREVO_API_KEY BREVO_SMTP_LOGIN BREVO_SMTP_KEY ALERT_SENDER_EMAIL GEMINI_API_KEY SERPAPI_KEY; do
+  if [ -n "${!V:-}" ]; then
+    LIMPA=$(printf '%s' "${!V}" | tr -d '[:space:]"'"'")
+    [ -z "$LIMPA" ] || [ "$LIMPA" = "${!V}" ] || echo "::add-mask::$LIMPA"
+    export "$V=$LIMPA"
+  fi
+done
+# Confere cada chave no serviço dela (só o código da resposta; nada da chave aparece aqui).
+confere() { # confere NOME CABEÇALHO ENDEREÇO DICA
+  [ -n "${!1:-}" ] || return 0
+  local c; printf '%s: %s' "$2" "${!1}" > "$TMP/chave"
+  c=$(curl -s -o "$TMP/resposta" -w '%{http_code}' --max-time 30 --retry 2 -H @"$TMP/chave" "$3" || true); rm -f "$TMP/chave"
+  case "$c" in 200) echo "$1: aceita.";; 400|401|403) aviso "$1 foi recusada pelo serviço ($c). $4";; *) aviso "$1: não deu para conferir agora ($c).";; esac
+}
+confere TRAVELPAYOUTS_TOKEN X-Access-Token "https://api.travelpayouts.com/aviasales/v3/prices_for_dates?origin=SAO&destination=RIO&currency=brl&limit=1" "Copie de novo o API token no perfil do Travelpayouts (não é o marker nem a senha)."
+confere GEMINI_API_KEY x-goog-api-key "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1" "Gere outra em aistudio.google.com/apikey."
+confere BREVO_API_KEY api-key "https://api.brevo.com/v3/senders" "Gere outra em Brevo, SMTP e API, aba API Keys (começa com xkeysib)."
+if [ -n "${BREVO_API_KEY:-}" ] && jq -e .senders "$TMP/resposta" > /dev/null 2>&1; then
+  echo "Brevo: $(jq '[.senders[] | select(.active)] | length' "$TMP/resposta") remetente(s) validado(s)."
+  if [ -n "${ALERT_SENDER_EMAIL:-}" ] && ! jq -e '[.senders[] | select(.active) | .email | ascii_downcase] | index(env.ALERT_SENDER_EMAIL | ascii_downcase)' "$TMP/resposta" > /dev/null; then
+    aviso "ALERT_SENDER_EMAIL não é um remetente validado no Brevo: os e-mails não saem."; fi
+fi
+rm -f "$TMP/resposta"
 printf 'SITE_URL="%s"\n' "$SITE_URL" > "$TMP/env"
 for V in TRAVELPAYOUTS_TOKEN TRAVELPAYOUTS_MARKER BREVO_API_KEY ALERT_SENDER_EMAIL GEMINI_API_KEY SERPAPI_KEY; do
   if [ -n "${!V:-}" ]; then printf '%s="%s"\n' "$V" "${!V}" >> "$TMP/env"; else

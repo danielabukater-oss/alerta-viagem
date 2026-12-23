@@ -7,6 +7,8 @@ import { createSerpReserve } from "./serpReserve.ts";
 const FREQ_MS: Record<string, number> = { "6h": 6 * 3600e3, "12h": 12 * 3600e3, "24h": 24 * 3600e3 };
 const DAY = 24 * 3600e3;
 const TP = "https://api.travelpayouts.com";
+/** O Travelpayouts recusou a chave: sem isto a tela diria "nenhum voo encontrado". */
+let chaveRecusada = false;
 
 const REGIONS: Record<string, string[]> = {
   EUROPA: ["LIS", "OPO", "MAD", "BCN", "PAR", "ROM", "MIL", "VCE", "LON", "DUB", "AMS", "BRU", "FRA", "MUC", "BER", "ZRH", "VIE", "PRG", "BUD", "ATH"],
@@ -87,7 +89,7 @@ function monthsBetween(from: string, to: string) {
   return out;
 }
 async function getJson(u: string) {
-  try { const r = await fetch(u); if (!r.ok) { console.error(`HTTP ${r.status} ${u.split("?")[0]}`); return null; } return await r.json(); }
+  try { const r = await fetch(u); if (r.status === 401 && u.startsWith(TP)) chaveRecusada = true; if (!r.ok) { console.error(`HTTP ${r.status} ${u.split("?")[0]}`); return null; } return await r.json(); }
   catch (e) { console.error("fetch erro:", e instanceof Error ? e.message : e); return null; }
 }
 
@@ -701,7 +703,12 @@ Deno.serve(async (req) => {
       depart_from: p.depart_from ?? null, depart_to: p.depart_to ?? null, trip_days: p.trip_days ?? null, trip_days_flex: Number(p.trip_days_flex ?? 1),
       max_stops: p.max_stops ?? "any",
     };
-    try { return json(await search(supabase, a, tp, marker, 10)); }
+    try {
+      chaveRecusada = false;
+      const r = await search(supabase, a, tp, marker, 10);
+      if (!r.offers.length && chaveRecusada) return json({ error: "TRAVELPAYOUTS_TOKEN recusado pelo Travelpayouts" }, 503);
+      return json(r);
+    }
     catch (e) { console.error("preview:", e instanceof Error ? e.message : e); return json({ error: "Falha ao buscar" }, 500); }
   }
 
