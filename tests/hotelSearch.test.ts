@@ -16,6 +16,7 @@ import {
   localizarHotelDoLink,
   problemaLink,
   cidadeDoEndereco,
+  hoteisDoServidor,
   nomeDoTexto,
   notaNoLugar,
   quaseIgual,
@@ -201,6 +202,7 @@ test("explica o que há de errado com o link colado", () => {
   assert.equal(cidadeDoEndereco("Rua A, 5, Campos do Jordão"), "Campos do Jordão");
   assert.equal(cidadeDoEndereco("Rua das Flores"), null);
   assert.equal(cidadeDoEndereco(null), null);
+  assert.equal(hoteisDoServidor([{ nome: "X", endereco: "Poços de Caldas, State of Minas Gerais", ta: "g1-d2" }])[0].cidade, "Poços de Caldas");
 });
 
 test("localiza o hotel do link só na cidade informada; nome que não bate vira lista da cidade", async () => {

@@ -10,7 +10,7 @@ import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
 import { hoteisVisiveis } from "@/lib/features";
 import { buscarPrecosLocal, combinacoes, linkBookingHotel, ofertasBooking, type ObsBooking } from "@/lib/hotelBuscaLocal";
-import CadastrarHotel, { CampoLink, type HotelManual, type LinkConfirmado } from "@/components/CadastrarHotel";
+import CadastrarHotel, { CampoLink, buscarHotelPeloNome, type HotelManual, type LinkConfirmado } from "@/components/CadastrarHotel";
 import CampoNumero from "@/components/CampoNumero";
 import { hojeSP, lerReais } from "@/lib/datas";
 import { normalizarBooking, type LinksAuto } from "@/lib/linksAuto";
@@ -41,6 +41,7 @@ import {
   semelhanca,
   type FiltrosHotel,
   type HotelDoLink,
+  type HotelPeloNome,
   type OsmHotel,
   type ResultadoBusca,
 } from "@/lib/hotelSearch";
@@ -315,25 +316,49 @@ function CardHotel({ hotel, ativo, onAtivar, onAtualizar, onRemover, onBuscar }:
   );
 }
 
-/** Falta o TripAdvisor: é dele que vem o preço automático de várias lojas. Um botão acha, o outro cola; salva ao colar. */
+/** Falta o TripAdvisor: é dele que vem o preço automático de várias lojas. Um toque procura; outro escolhe o hotel. Colar o link é o plano B. */
 function LigarPrecos({ hotel, onAtualizar }: { hotel: HotelRow; onAtualizar: () => Promise<unknown> }) {
   const [texto, setTexto] = useState("");
-  const mudar = async (v: string) => {
-    setTexto(v);
-    const key = /tripadvisor\./i.test(v) ? extrairTripadvisorKey(v) : null;
-    if (!key) return;
+  const [achados, setAchados] = useState<HotelPeloNome[] | null>(null);
+  const [procurando, setProcurando] = useState(false);
+  const ligar = async (key: string) => {
     const { error } = await db.from("hotels").update({ tripadvisor_key: key, links_auto: { ...(hotel.links_auto ?? {}), status: "usuario", conferido_em: new Date().toISOString() } }).eq("id", hotel.id);
     if (error) return toast.error("Não foi possível salvar. Tente de novo.");
     toast.success("Preços ligados: Booking, Agoda, Trip.com e outras lojas.");
     await onAtualizar();
   };
+  const mudar = (v: string) => {
+    setTexto(v);
+    const key = /tripadvisor\./i.test(v) ? extrairTripadvisorKey(v) : null;
+    if (key) void ligar(key);
+  };
+  const procurar = async () => {
+    setProcurando(true);
+    const q = hotel.city && !semAcento(hotel.name).includes(semAcento(hotel.city)) ? `${hotel.name} ${hotel.city}` : hotel.name;
+    setAchados((await buscarHotelPeloNome(q).catch(() => [])).filter((h) => h.ta).slice(0, 4));
+    setProcurando(false);
+  };
   const errado = texto.trim().length > 12 && !(/tripadvisor\./i.test(texto) && extrairTripadvisorKey(texto));
   return (
     <div className="space-y-2 rounded-[10px] bg-amber-50 p-3 text-amber-950">
-      <p className="text-sm"><b>Falta 1 passo para o preço automático.</b> A Booking não deixa ler o preço pelo link dela; ele vem pelo TripAdvisor, que compara várias lojas.</p>
-      <Button size="sm" variant="outline" asChild><a target="_blank" rel="noreferrer" href={`https://www.google.com/search?q=${encodeURIComponent(`${hotel.name} ${hotel.city ?? ""} tripadvisor Hotel_Review`)}`}>Achar no TripAdvisor <ExternalLink className="ml-1 h-3.5 w-3.5" aria-hidden /></a></Button>
-      <CampoLink id={`lp-${hotel.id}`} rotulo="Cole o link do TripAdvisor" valor={texto} onChange={(v) => void mudar(v)} placeholder="tripadvisor.com.br/Hotel_Review…" />
-      {errado && <p className="text-xs font-semibold" role="alert">Esse não é o link da página do hotel no TripAdvisor.</p>}
+      <p className="text-sm font-bold">Falta ligar os preços deste hotel.</p>
+      {!achados && <Button className="w-full" disabled={procurando} onClick={() => void procurar()}><Search className="mr-2 h-4 w-4" aria-hidden />{procurando ? "Procurando…" : "Ligar preços"}</Button>}
+      {!!achados?.length && (
+        <>
+          <p className="text-sm">Toque no hotel certo:</p>
+          {achados.map((h) => <Button key={h.ta} variant="outline" className="h-auto min-h-11 w-full justify-start whitespace-normal py-2 text-left" onClick={() => void ligar(h.ta!)}><span><b className="block">{h.nome}</b><span className="block text-xs font-normal">{h.endereco}</span></span></Button>)}
+        </>
+      )}
+      {achados && (
+        <details open={!achados.length}>
+          <summary className="flex min-h-9 cursor-pointer items-center text-sm font-semibold underline">{achados.length ? "Não é nenhum destes" : "Não achei. Colar o link do TripAdvisor"}</summary>
+          <div className="space-y-2 pt-1">
+            <Button size="sm" variant="outline" asChild><a target="_blank" rel="noreferrer" href={`https://www.google.com/search?q=${encodeURIComponent(`${hotel.name} ${hotel.city ?? ""} tripadvisor Hotel_Review`)}`}>Procurar no Google <ExternalLink className="ml-1 h-3.5 w-3.5" aria-hidden /></a></Button>
+            <CampoLink id={`lp-${hotel.id}`} rotulo="Link do TripAdvisor" valor={texto} onChange={mudar} placeholder="tripadvisor.com.br/Hotel_Review…" />
+            {errado && <p className="text-xs font-semibold" role="alert">Esse não é o link da página do hotel no TripAdvisor.</p>}
+          </div>
+        </details>
+      )}
     </div>
   );
 }
@@ -789,11 +814,11 @@ export default function Hoteis() {
 
   const salvarPorLink = async (h: LinkConfirmado) => {
     if (!user) return setAuthOpen(true);
-    // 1) hotel que a pessoa mandou ligar; 2) mesmo link; 3) mesmo ponto do mapa; 4) sem link: mesmo nome.
+    // 1) hotel que a pessoa mandou ligar; 2) mesmo link; 3) mesmo ponto do mapa; 4) mesmo nome na mesma cidade.
     const igual = (x: HotelRow) => (h.juntarA ? x.id === h.juntarA
       : (!!h.booking_url && x.booking_url === h.booking_url) || (!!h.tripadvisor_key && x.tripadvisor_key === h.tripadvisor_key)
         || (!!h.osm && x.osm_id != null && Number(x.osm_id) === h.osm.osm_id && x.osm_type === h.osm.osm_type)
-        || (!h.booking_url && !h.tripadvisor_key && semAcento(x.name) === semAcento(h.nome)));
+        || (semAcento(x.name) === semAcento(h.nome) && (!x.city || !h.cidade || semAcento(x.city) === semAcento(h.cidade)) && (!x.tripadvisor_key || !h.tripadvisor_key)));
     const existente = hoteis.find(igual);
     if (existente) {
       // Link curto não troca um endereço completo que já estava lá.

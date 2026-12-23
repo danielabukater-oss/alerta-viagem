@@ -1,4 +1,4 @@
-// Cadastro de hotel (Daniel, 23/12/2026): um campo só, para o nome ou o link; os hotéis vêm do Google Hotéis (SerpApi,
+// Cadastro de hotel (Daniel, 23/12/2026): um campo só, para o nome ou o link; os hotéis vêm do TripAdvisor/Google (SerpApi,
 // no servidor) e do mapa gratuito, e a pessoa toca em Cadastrar no hotel certo.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -10,8 +10,8 @@ import HotelMap from "@/components/HotelMap";
 import { supabase } from "@/integrations/supabase/client";
 import { semelhancaNome } from "@/lib/linksAuto";
 import {
-  ESTADOS_BR, PAISES, RAIOS, buscarComFiltros, buscarHoteisNoRaio, cidadeDoEndereco, coordenadasDoLugar, formatarDistancia, interpretarLink, linksBuscaExterna, localizarHotelDoLink,
-  nomeDoTexto, notaNoLugar, problemaLink, semAcento, semelhanca, type FiltrosHotel, type HotelDoLink, type OsmHotel, type ResultadoBusca,
+  ESTADOS_BR, PAISES, RAIOS, buscarComFiltros, buscarHoteisNoRaio, cidadeDoEndereco, coordenadasDoLugar, formatarDistancia, hoteisDoServidor, interpretarLink, linksBuscaExterna, localizarHotelDoLink,
+  nomeDoTexto, notaNoLugar, problemaLink, semAcento, semelhanca, type FiltrosHotel, type HotelDoLink, type HotelPeloNome, type OsmHotel, type ResultadoBusca,
 } from "@/lib/hotelSearch";
 
 const ROTULO_TIPO_HOSPEDAGEM: Record<string, string> = {
@@ -46,7 +46,12 @@ export function CampoLink({ id, rotulo, valor, onChange, placeholder, modo = "ur
   );
 }
 
-interface Achado { nome: string; endereco: string | null; cidade: string | null; pais: string | null; osm: OsmHotel | null }
+interface Achado { nome: string; endereco: string | null; cidade: string | null; pais: string | null; osm: OsmHotel | null; ta: string | null }
+/** Hotéis com esse nome, pelo servidor (TripAdvisor, com o código dos preços; Google se lá não houver). Lista vazia se falhar. */
+export const buscarHotelPeloNome = async (q: string): Promise<HotelPeloNome[]> => {
+  const { data } = await supabase.functions.invoke("verify-hotel-site", { body: { buscar_hotel: q } });
+  return hoteisDoServidor(data?.hoteis ?? []);
+};
 const espera = <T,>(p: Promise<T>, ms: number, padrao: T) => Promise.race([p.catch(() => padrao), new Promise<T>((r) => setTimeout(() => r(padrao), ms))]);
 
 /** Um campo só (Daniel, 23/12/2026: "está muito difícil"): nome OU link; o site lista os hotéis e cada um tem o botão Cadastrar. */
@@ -66,17 +71,17 @@ function CampoUnico({ texto, setTexto, hoteis, onSalvarLink }: { texto: string; 
     if (termo.trim().length < 3) return void toast.error("Escreva o nome do hotel.");
     const meu = ++pedido.current;
     setBuscando(true); setBusca(null);
-    // Google Hotéis (quase todos) e o mapa gratuito ao mesmo tempo; se o Google já achou o hotel, não espera o mapa.
+    // Servidor (TripAdvisor/Google) e mapa gratuito ao mesmo tempo; se o servidor já achou o hotel, não espera o mapa.
     const consulta = l?.cidade && !semAcento(termo).includes(semAcento(l.cidade)) ? `${termo} ${l.cidade}` : termo;
     const mapa = espera(localizarHotelDoLink(termo, l?.cidade ?? null, l?.pais ?? null), 12000, { parecidos: [], daCidade: [], cidade: null });
-    const g = await espera(supabase.functions.invoke("verify-hotel-site", { body: { buscar_hotel: consulta } }).then((r) => (r.data?.hoteis ?? []) as { nome: string; endereco: string | null }[]), 12000, []);
-    let itens: Achado[] = g.map((h) => ({ nome: h.nome, endereco: h.endereco, cidade: cidadeDoEndereco(h.endereco), pais: null, osm: null }));
+    const g = await espera(buscarHotelPeloNome(consulta), 26000, []);
+    let itens: Achado[] = g.map((h) => ({ ...h, pais: null, osm: null }));
     const nota = (x: Achado) => notaNoLugar(termo, x.nome, x.cidade);
     let cidade = l?.cidade ?? null;
     if (!itens.some((x) => nota(x) >= 0.7)) {
       const m = await mapa;
       cidade = cidade ?? m.cidade;
-      itens = [...itens, ...m.parecidos.filter((h) => !itens.some((x) => semAcento(x.nome) === semAcento(h.name))).map((h) => ({ nome: h.name, endereco: h.address, cidade: h.city, pais: h.country, osm: h }))];
+      itens = [...itens, ...m.parecidos.filter((h) => !itens.some((x) => semAcento(x.nome) === semAcento(h.name))).map((h) => ({ nome: h.name, endereco: h.address, cidade: h.city, pais: h.country, osm: h, ta: null }))];
     }
     if (meu !== pedido.current) return;
     setBusca({ termo: termo.trim(), cidade, itens: itens.sort((a, b) => nota(b) - nota(a)).slice(0, 6) });
@@ -89,12 +94,12 @@ function CampoUnico({ texto, setTexto, hoteis, onSalvarLink }: { texto: string; 
     if (link && nomeDoLink) void buscar(nomeDoLink, link);
   }, [chaveLink, nomeDoLink]); // eslint-disable-line react-hooks/exhaustive-deps -- só quando o link muda
 
-  const salvar = async (x: { nome: string; cidade: string | null; pais?: string | null; endereco?: string | null; osm?: OsmHotel | null }, juntarA?: string) => {
+  const salvar = async (x: { nome: string; cidade: string | null; pais?: string | null; endereco?: string | null; osm?: OsmHotel | null; ta?: string | null }, juntarA?: string) => {
     if (salvando) return;
     setSalvando(true);
     const base: HotelDoLink = link ?? { fonte: "Booking.com", nome: "", cidade: null, pais: null, booking_url: null, tripadvisor_key: null };
     try {
-      await onSalvarLink({ ...base, booking_url: base.booking_url ?? base.curto ?? null, nome: x.nome, cidade: x.cidade, pais: base.pais ?? x.pais ?? null, endereco: x.endereco ?? null, osm: x.osm ?? null, juntarA });
+      await onSalvarLink({ ...base, booking_url: base.booking_url ?? base.curto ?? null, tripadvisor_key: base.tripadvisor_key ?? x.ta ?? null, nome: x.nome, cidade: x.cidade, pais: base.pais ?? x.pais ?? null, endereco: x.endereco ?? null, osm: x.osm ?? null, juntarA });
       setTexto(""); setNome(""); setBusca(null);
     } finally { setSalvando(false); }
   };

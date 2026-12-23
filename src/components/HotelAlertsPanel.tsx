@@ -471,7 +471,7 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
           )}
           {a.hotels && !a.hotels.tripadvisor_key && (
             <p className="text-xs rounded bg-amber-50 p-2 text-amber-900">
-              Sem preço automático: falta o link do TripAdvisor deste hotel. Em Novo alerta → Meus hotéis, toque em "Achar no TripAdvisor" e cole o link.
+              Sem preço automático: em Novo alerta → Meus hotéis, toque em "Ligar preços" neste hotel.
             </p>
           )}
           {a.last_promo_text && <p className="text-xs rounded bg-amber-100 text-amber-900 p-2 dark:bg-amber-900/30 dark:text-amber-100">Promoção no site oficial: {a.last_promo_text}</p>}

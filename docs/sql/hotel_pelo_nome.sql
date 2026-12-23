@@ -1,4 +1,4 @@
--- Cadastro de hotel pelo nome (Google Hotéis via SerpApi): cota própria de 6 por dia e 60 por mês,
+-- Cadastro de hotel pelo nome (TripAdvisor e Google Hotéis via SerpApi): cota própria de 12 por dia e 90 por mês,
 -- dentro do mesmo limite mensal de 240 das buscas de voo.
 CREATE OR REPLACE FUNCTION public.serpapi_reserve(p_action text, p_alert_id uuid DEFAULT NULL, p_daily_alert boolean DEFAULT false, p_reason text DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
@@ -59,7 +59,7 @@ BEGIN
   IF EXISTS (SELECT 1 FROM public.api_usage WHERE provider='serpapi' AND blocked_until > d) THEN RETURN jsonb_build_object('allowed',false,'reason','blocked'); END IF;
   SELECT coalesce(sum(count) FILTER (WHERE provider='serpapi_hotel' AND day=d),0), coalesce(sum(count) FILTER (WHERE provider='serpapi_hotel'),0), coalesce(sum(count),0)
     INTO hoje, mes, total FROM public.api_usage WHERE provider IN ('serpapi','serpapi_hotel') AND day >= m;
-  IF hoje >= 6 OR mes >= 60 OR total >= 240 THEN RETURN jsonb_build_object('allowed',false,'reason','limit'); END IF;
+  IF hoje >= 12 OR mes >= 90 OR total >= 240 THEN RETURN jsonb_build_object('allowed',false,'reason','limit'); END IF;
   INSERT INTO public.api_usage(provider, day, count) VALUES ('serpapi_hotel', d, 1) ON CONFLICT (provider, day) DO UPDATE SET count = api_usage.count + 1;
   RETURN jsonb_build_object('allowed',true);
 END;
