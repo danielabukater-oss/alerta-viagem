@@ -33,7 +33,7 @@ const empty = (email = "", channel = "email") => ({
   origin: "", originText: "", destInput: "", destRegion: "", destCode: "", searchMode: "exact",
   departureDate: "", returnDate: "", departFrom: "", departTo: "", month: "",
   tripDays: "", tripFlex: "1", targetPrice: "", targetType: "pessoa", passengers: 1,
-  email, frequency: "6h", maxStops: "any", checkedBaggage: "any", notifyChannel: channel, monitorUntil: "",
+  email, frequency: "24h", maxStops: "any", checkedBaggage: "any", notifyChannel: channel, monitorUntil: "",
 });
 
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;

@@ -455,7 +455,7 @@ function BuscarPrecos({ hotel, userId, viagens, onSalvou }: { hotel: HotelRow; u
   const [viagemSel, setViagemSel] = useState<string>(NENHUMA);
   const [novaViagem, setNovaViagem] = useState("");
   const [canal, setCanal] = useState("");
-  const [freq, setFreq] = useState<"6h" | "12h" | "24h">("12h");
+  const [freq, setFreq] = useState<"6h" | "12h" | "24h">("24h");
   const [monitorAte, setMonitorAte] = useState("");
   const [buscando, setBuscando] = useState(false);
   const [res, setRes] = useState<RespostaBusca | null>(null);

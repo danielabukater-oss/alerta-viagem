@@ -710,7 +710,7 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
                   <Label className="text-xs">Frequência</Label>
                   <Select value={edit.frequency} onValueChange={(v: string) => setEdit({ ...edit, frequency: v as "6h" | "12h" | "24h" })}>
                     <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent><SelectItem value="6h">6h</SelectItem><SelectItem value="12h">12h</SelectItem><SelectItem value="24h">24h</SelectItem></SelectContent>
+                    <SelectContent><SelectItem value="24h">1 vez por dia</SelectItem><SelectItem value="12h">A cada 12 horas</SelectItem><SelectItem value="6h">A cada 6 horas</SelectItem></SelectContent>
                   </Select>
                 </div>
               </div>

@@ -84,9 +84,9 @@ export default function SalvarAlerta(p: PropsSalvarAlerta) {
           <div className="space-y-1">
             <label htmlFor="sa-freq" className="text-xs font-semibold text-muted-foreground">Verificar</label>
             <select id="sa-freq" className={sel} value={p.frequencia.valor} onChange={(e) => p.frequencia!.setValor(e.target.value)}>
-              <option value="6h">A cada 6 horas</option>
-              <option value="12h">A cada 12 horas</option>
               <option value="24h">1 vez por dia</option>
+              <option value="12h">A cada 12 horas</option>
+              <option value="6h">A cada 6 horas</option>
             </select>
           </div>
         )}
