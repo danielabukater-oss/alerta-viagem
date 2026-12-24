@@ -344,7 +344,7 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
     queryKey: ["cruise-alert-history", itens.map((i) => i.id).join(",")], enabled: itens.length > 0,
     queryFn: async () => {
       const { data, error } = await db.from("cruise_alert_history")
-        .select("alert_id, dia, checked_at, sailing_id, price, currency, source, source_url, cruise_sailings(ship, line, embark_port, embark_country, embark_date, disembark_port, disembark_date, nights, official_url, source_url)")
+        .select("alert_id, dia, checked_at, sailing_id, price, currency, source, source_url, cruise_sailings(ship, line, embark_port, embark_country, embark_date, disembark_port, disembark_date, nights, kind, official_url, source_url)")
         .in("alert_id", itens.map((i) => i.id)).order("dia").limit(5000);
       if (error) return [] as HistAlerta[];
       return (data ?? []) as HistAlerta[];

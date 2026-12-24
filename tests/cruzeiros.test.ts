@@ -228,14 +228,14 @@ test("links da saída: companhia → promoção → busca, Google sempre por úl
   const pax = { adultos: 2, criancas: 0 };
   const costa = { line: "Costa", ship: "Costa Diadema", embark_port: "Santos", embark_country: "Brasil", embark_date: "2026-12-20", nights: 7, official_url: null, source_url: "https://www.cruisemapper.com/x" };
   const l = linksOrdenadosSaida(costa, pax, new Set());
-  assert.equal(l[0].url, "https://www.costacruzeiros.com/");
+  assert.match(l[0].url, /costacruzeiros\.com\/cruises\.html\?page=1#.*exactDates=\d{4}-\d\d-\d\d,.*,DATE,3.*shipId=DI$/);
   assert.equal(l[0].grupo, "companhia");
   const ordem = l.map((x) => x.grupo);
   assert.deepEqual(ordem, [...ordem].sort((a, b) => ["companhia", "promocao", "busca"].indexOf(a) - ["companhia", "promocao", "busca"].indexOf(b)));
   assert.ok(l.findIndex((x) => x.tipo === "google") > l.findIndex((x) => x.grupo === "promocao"));
-  const q = linksOrdenadosSaida(costa, pax, new Set(["https://www.costacruzeiros.com/"]));
-  assert.notEqual(q[0].url, "https://www.costacruzeiros.com/");
-  assert.equal(q[q.length - 1].url, "https://www.costacruzeiros.com/");
+  const q = linksOrdenadosSaida(costa, pax, new Set(["https://www.costacruzeiros.com/cruises.html"]));
+  assert.doesNotMatch(q[0].url, /costacruzeiros/);
+  assert.match(q[q.length - 1].url, /costacruzeiros/);
   const msc = linksOrdenadosSaida({ ...costa, line: "MSC", ship: "MSC Divina" }, pax, new Set());
   assert.match(msc[0].url, /^https:\/\/www\.msccruzeiros\.com\.br\/Search-Result\?/);
 });
@@ -259,4 +259,15 @@ test("melhores opções: junta datas do mesmo cruzeiro com o mesmo preço e comp
   assert.equal(ops[0].menorJa, 434);
   assert.equal(ops[0].maiorJa, 459);
   assert.equal(ops[1].anterior, null);
+});
+
+test("link da saída na companhia: navio, data e noites; escala procura a viagem de dias antes", async () => {
+  const { linkDaSaidaNaCompanhia: f } = await import("../supabase/functions/_shared/linkCruzeiro");
+  const u = new URL(f({ line: "MSC", ship: "MSC Divina", embark_date: "2027-03-14", nights: 3 }, 2, 1)!);
+  assert.deepEqual(["ships", "nights", "departureDateFrom", "departureDateTo", "passengers", "area"].map((k) => u.searchParams.get(k)), ["DI", "2,3,4", "14/03/2027", "14/03/2027", "2|1|0|0", null]);
+  assert.equal(new URL(f({ line: "MSC", ship: "MSC Música", embark_date: "2027-03-14", nights: 1 })!).searchParams.get("nights"), "1,2");
+  const e = new URL(f({ line: "MSC", ship: "MSC Musica", embark_date: "2027-03-14", nights: null, kind: "escala" })!);
+  assert.equal(e.searchParams.get("departureDateFrom"), "04/03/2027");
+  assert.match(f({ line: "Costa", ship: "Costa Serena", embark_date: "2027-04-05", nights: null, kind: "escala" })!, /2027-04-01,2027-04-01,MONTH,0/);
+  assert.equal(f({ line: "Viking", ship: "Viking Sea", embark_date: "2027-04-05", nights: 7 }), null);
 });

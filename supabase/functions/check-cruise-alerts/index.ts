@@ -9,6 +9,7 @@
 //    também pausa alertas de saídas que já partiram.
 // Regras: nunca inventa preço (usa o último cruise_prices da saída, com fonte e data); alvo por pessoa, por cabine
 // ou total (preço por pessoa × passageiros); outra moeda é convertida pela PTAX do Banco Central.
+import { linkDaSaidaNaCompanhia } from "../_shared/linkCruzeiro.ts";
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { CHAVE_SERVIDOR, SITE } from "../_shared/ambiente.ts";
 import { FILTRO_PADRAO, filtrarSaidas } from "../_shared/buscaCruzeiro.ts";
@@ -45,10 +46,8 @@ function linkCompra(s: any, a: any): string {
   if (s.official_url) return s.official_url;
   const dmy = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
   const linha = String(s.line ?? "").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-  if (linha === "msc") {
-    const p = new URLSearchParams({ area: "SOA", departureDateFrom: dmy(s.embark_date), departureDateTo: dmy(s.embark_date), passengers: `${Math.max(1, Number(a.adults) || 1)}|${a.children_ages?.length ?? 0}|0|0`, page: "1" });
-    return `https://www.msccruzeiros.com.br/Search-Result?${p.toString()}`;
-  }
+  const direto = linkDaSaidaNaCompanhia(s, Number(a.adults) || 2, a.children_ages?.length ?? 0);
+  if (direto) return direto;
   const l = LINHAS.find(([k]) => linha.startsWith(k));
   if (l) return l[1];
   if (linha.startsWith("corazul")) return "https://www.melhoresdestinos.com.br/corazul-cruzeiros-brasil-valores.html";

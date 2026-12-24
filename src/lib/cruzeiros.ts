@@ -2,6 +2,7 @@
 // Regras: nunca inventar preço/itinerário; preço sempre com fonte, moeda, data e base de cálculo.
 // Links: só usamos parâmetros de URL vistos nos sites (docs/cruzeiros/cruzeiros_links.json);
 // quando não verificados, vai a página base da companhia + busca no Google, marcados como "busca".
+import { linkDaSaidaNaCompanhia } from "../../supabase/functions/_shared/linkCruzeiro";
 import { converter, fmtExibir, fmtMoeda, paraBRL } from "./cambio";
 
 export interface Navio {
@@ -399,12 +400,12 @@ export const PROMOCOES = {
 let QUEBRADOS: ReadonlySet<string> = new Set();
 export function definirLinksQuebrados(urls: Iterable<string>) { QUEBRADOS = new Set(urls); }
 
-type SaidaLink = Pick<Saida, "line" | "ship" | "embark_port" | "embark_date" | "nights" | "official_url"> & Partial<Pick<Saida, "embark_country" | "source_url">>;
+type SaidaLink = Pick<Saida, "line" | "ship" | "embark_port" | "embark_date" | "nights" | "official_url"> & Partial<Pick<Saida, "embark_country" | "source_url" | "kind">>;
 
 /**
  * Links de uma saída, SEMPRE nesta ordem (Daniel, 10/12/2026), sem IA — só regras fixas:
- *  1) companhia: página oficial da saída (quando a pesquisa achou) → MSC filtrada na data de embarque e
- *     passageiros (parâmetros conferidos) → página da companhia;
+ *  1) companhia: página oficial da saída (quando a pesquisa achou) → busca da companhia já filtrada nesta saída
+ *     (navio + data + noites: supabase/functions/_shared/linkCruzeiro.ts) → página da companhia;
  *  2) promoção: Melhores Destinos (temporada Brasil / página da companhia), Vacations To Go, CVC;
  *  3) busca: Google desta saída e a fonte das datas (CruiseMapper).
  * O botão principal ("Ver esta saída" / "Ver oferta" / "Reservar") usa o 1º da lista. Links que o
@@ -416,9 +417,9 @@ export function linksOrdenadosSaida(s: SaidaLink, pax: { adultos: number; crianc
   const brasil = s.embark_country == null || ehBrasil(s.embark_country);
   // 1) Companhia
   if (s.official_url) out.push({ fonte: `${s.line} — página oficial desta saída`, url: s.official_url, tipo: "pagina", grupo: "companhia" });
-  if (linha === "msc") {
-    const p = new URLSearchParams({ area: "SOA", departureDateFrom: ddmmyyyy(s.embark_date, "/"), departureDateTo: ddmmyyyy(s.embark_date, "/"), passengers: `${Math.max(1, pax.adultos)}|${pax.criancas}|0|0`, page: "1" });
-    out.push({ fonte: "MSC Cruzeiros (mesma data)", url: `https://www.msccruzeiros.com.br/Search-Result?${p.toString()}`, tipo: "filtrado", grupo: "companhia" });
+  const direto = linkDaSaidaNaCompanhia({ line: s.line, ship: s.ship, embark_date: s.embark_date, nights: s.nights, kind: s.kind }, pax.adultos, pax.criancas);
+  if (direto) {
+    out.push({ fonte: `${linha === "msc" ? "MSC Cruzeiros" : LINHAS.find((x) => linha.startsWith(x.chave))?.nome ?? s.line} (mesma data)`, url: direto, tipo: "filtrado", grupo: "companhia" });
   } else {
     const l = LINHAS.find((x) => linha.startsWith(x.chave));
     if (l) out.push({ fonte: l.verificado ? l.nome : `${l.nome} (página da companhia)`, url: l.url, tipo: "pagina", grupo: "companhia" });
