@@ -5,7 +5,10 @@ on:
     inputs:
       hoteis:
         description: "Hotéis separados por ponto e vírgula (gasta 1 a 2 buscas da SerpApi cada)"
-        required: true
+        required: false
+      links:
+        description: "Achar links: nome|cidade; nome|cidade (1 busca cada)"
+        required: false
 permissions:
   contents: read
 jobs:
@@ -19,5 +22,6 @@ jobs:
       - run: npx --yes tsx@4 scripts/testar-hoteis.ts
         env:
           HOTEIS: ${{ inputs.hoteis }}
+          LINKS: ${{ inputs.links }}
           SERPAPI_KEY: ${{ secrets.SERPAPI_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
