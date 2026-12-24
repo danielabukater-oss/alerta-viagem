@@ -228,7 +228,7 @@ test("links da saída: companhia → promoção → busca, Google sempre por úl
   const pax = { adultos: 2, criancas: 0 };
   const costa = { line: "Costa", ship: "Costa Diadema", embark_port: "Santos", embark_country: "Brasil", embark_date: "2026-12-20", nights: 7, official_url: null, source_url: "https://www.cruisemapper.com/x" };
   const l = linksOrdenadosSaida(costa, pax, new Set());
-  assert.match(l[0].url, /costacruzeiros\.com\/cruises\.html\?page=1#.*exactDates=\d{4}-\d\d-\d\d,.*,DATE,3.*shipId=DI$/);
+  assert.match(l[0].url, /costacruzeiros\.com\/cruises\.html\?page=1#.*exactDates=\d{4}-\d\d-01,.*,MONTH,0.*shipId=DI/);
   assert.equal(l[0].grupo, "companhia");
   const ordem = l.map((x) => x.grupo);
   assert.deepEqual(ordem, [...ordem].sort((a, b) => ["companhia", "promocao", "busca"].indexOf(a) - ["companhia", "promocao", "busca"].indexOf(b)));
@@ -269,5 +269,7 @@ test("link da saída na companhia: navio, data e noites; escala procura a viagem
   const e = new URL(f({ line: "MSC", ship: "MSC Musica", embark_date: "2027-03-14", nights: null, kind: "escala" })!);
   assert.equal(e.searchParams.get("departureDateFrom"), "04/03/2027");
   assert.match(f({ line: "Costa", ship: "Costa Serena", embark_date: "2027-04-05", nights: null, kind: "escala" })!, /2027-04-01,2027-04-01,MONTH,0/);
+  assert.match(f({ line: "Costa", ship: "Costa Serena", embark_port: "Buenos Aires", embark_date: "2027-04-05", nights: 3 })!, /shipId=SE&%7B!tag=embarkTag%7DembarkPortCode=BUE&%7B!tag=durationTag%7Dduration=2-7$/);
+  assert.match(f({ line: "Costa", ship: "Costa Diadema", embark_port: "Santos", embark_date: "2027-02-21", nights: 7 })!, /duration=8-8$/);
   assert.equal(f({ line: "Viking", ship: "Viking Sea", embark_date: "2027-04-05", nights: 7 }), null);
 });

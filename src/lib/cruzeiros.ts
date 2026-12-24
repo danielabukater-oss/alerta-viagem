@@ -417,7 +417,7 @@ export function linksOrdenadosSaida(s: SaidaLink, pax: { adultos: number; crianc
   const brasil = s.embark_country == null || ehBrasil(s.embark_country);
   // 1) Companhia
   if (s.official_url) out.push({ fonte: `${s.line} — página oficial desta saída`, url: s.official_url, tipo: "pagina", grupo: "companhia" });
-  const direto = linkDaSaidaNaCompanhia({ line: s.line, ship: s.ship, embark_date: s.embark_date, nights: s.nights, kind: s.kind }, pax.adultos, pax.criancas);
+  const direto = linkDaSaidaNaCompanhia({ line: s.line, ship: s.ship, embark_date: s.embark_date, nights: s.nights, kind: s.kind, embark_port: s.embark_port }, pax.adultos, pax.criancas);
   if (direto) {
     out.push({ fonte: `${linha === "msc" ? "MSC Cruzeiros" : LINHAS.find((x) => linha.startsWith(x.chave))?.nome ?? s.line} (mesma data)`, url: direto, tipo: "filtrado", grupo: "companhia" });
   } else {
