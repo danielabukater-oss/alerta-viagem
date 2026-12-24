@@ -121,7 +121,7 @@ function CampoUnico({ texto, setTexto, hoteis, onSalvarLink }: { texto: string; 
       {!link && !problema && <Button type="button" className="w-full" disabled={buscando || texto.trim().length < 3} onClick={pelaCaixa}><Search className="mr-2 h-4 w-4" aria-hidden />Buscar hotel</Button>}
 
       {faltaNome && (
-        <div className="space-y-2 rounded-[10px] bg-suave p-3" onKeyDown={enter(peloNome)}>
+        <div className="space-y-2 rounded-[10px] bg-muted p-3" onKeyDown={enter(peloNome)}>
           <p className="text-sm">Esse link curto da Booking <b>não mostra qual é o hotel</b>. Ele já ficou guardado; agora diga o hotel:</p>
           <Label htmlFor="hl-nome">Nome do hotel e cidade</Label>
           <Input id="hl-nome" autoFocus placeholder="Ex.: Cassino Poços de Caldas" value={nome} onChange={(e) => setNome(e.target.value)} />

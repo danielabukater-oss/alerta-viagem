@@ -25,6 +25,7 @@ import ConviteApp from "@/components/ConviteApp";
 import { ORDENS, diferencaAlvo, porSituacao, type OrdemAlertas, AbasSecao, CabecalhoGrupo, CartaoAlerta, CartaoOferta, ChaveAgrupar, Chip, ChipsSituacao, CORES, gravarPreferencia, lerPreferencia, MenuGrupo, Organizar, Segmentado, TituloGrupo, TXT_AVISADO, type FiltroSituacao, type ModoAgrupar } from "@/components/PriceVisuals";
 import { useAuth } from "@/hooks/useAuth";
 import { useLinksCruzeiros } from "@/lib/linksCruzeiros";
+import BlocoRecolhivel from "@/components/BlocoRecolhivel";
 import PassageirosCruzeiro, { type Passageiros } from "@/components/PassageirosCruzeiro";
 import { AGRUPAMENTOS, COR_REGIAO, COR_SITUACAO, COR_TIPO, FILTROS_PADRAO, FILTROS_RAPIDOS, PORTOS_BRASIL, REGIOES, ROTULO_PAPEL, ROTULO_TIPO, agruparSaidas, compararAlvo, valorNaBase, rotuloUnidade, opcoesBaseAlvo, rotuloBaseAlvo, filtrarPorPreco, filtrarSaidas, fmtData, fmtPreco, lerValor, linkCompraSaida, opcoesAgrupadas, type OpcaoCruzeiro, linksDaSaida, linksDeBusca, periodoSaida, melhorPreco, nomeMes, norm, ordenarPorPreco, resumoHistorico, situacaoAlerta, situacaoNavio, ultimoPreco, type Agrupamento, type FiltrosBusca, type LinkBusca, type Monitorado, type Navio, type Preco, type RegiaoId, type Saida } from "@/lib/cruzeiros";
 
@@ -1055,7 +1056,6 @@ export default function Cruzeiros() {
 
   const [f, setF] = useState<FiltrosBusca>({ ...FILTROS_PADRAO, regioes: ["brasil"] });
   const [noites, setNoites] = useState<(typeof NOITES)[number]["id"]>("todas");
-  const [maisFiltros, setMaisFiltros] = useState(false);
   const [aplicado, setAplicado] = useState<{ f: FiltrosBusca; em: string } | null>(null);
   const [agrupar, setAgrupar] = useState<Agrupamento>("mes");
   const [ordem, setOrdem] = useState<"data" | "preco">("data");
@@ -1243,11 +1243,7 @@ export default function Cruzeiros() {
 
               <PassageirosCruzeiro id="c-pax" valor={passageiros} onChange={mudarPassageiros} />
 
-              <button type="button" className="flex w-full items-center justify-between rounded-md bg-muted px-3 py-2 text-sm" aria-expanded={maisFiltros} onClick={() => setMaisFiltros(!maisFiltros)}>
-                <span className="flex items-center gap-1"><SlidersHorizontal className="h-4 w-4" aria-hidden />Mais filtros: porto e roteiro</span>
-                <ChevronDown className={`h-4 w-4 transition-transform ${maisFiltros ? "rotate-180" : ""}`} aria-hidden />
-              </button>
-              {maisFiltros && (
+              <BlocoRecolhivel id="c-mais" rotulo="Mais filtros" Icone={SlidersHorizontal} resumo="Mais filtros: porto e roteiro">
                 <div className="space-y-3">
                   <div className="grid gap-2 sm:grid-cols-2">
                     <div><Label htmlFor="c-porto" className="text-xs">Porto de embarque (qualquer do mundo)</Label><Input id="c-porto" list="c-portos" placeholder="Ex.: Santos, Miami, Barcelona" value={f.porto} onChange={(e) => set("porto", e.target.value)} /></div>
@@ -1262,7 +1258,7 @@ export default function Cruzeiros() {
                     ))}
                   </div>
                 </div>
-              )}
+              </BlocoRecolhivel>
 
               <div className="grid grid-cols-2 gap-2">
                 <Button variant="outline" className="h-12 rounded-xl border-primary px-2 text-[15px] font-bold text-primary hover:text-primary" onClick={buscar}><Search className="mr-1 h-4 w-4" aria-hidden />Ver preços agora</Button>

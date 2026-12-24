@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { AlertTriangle, BedDouble, BookmarkPlus, Check, ChevronDown, ChevronLeft, ChevronRight, ExternalLink, Hotel, List, MapPin, Pencil, Plus, Search, Tag, Trash2 } from "lucide-react";
+import { AlertTriangle, BedDouble, BookmarkPlus, Check, ChevronDown, ChevronLeft, ChevronRight, ExternalLink, Hotel, List, MapPin, Pencil, Plus, Search, Tag, Trash2, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import SalvarAlerta, { NOVA_VIAGEM, SEM_VIAGEM } from "@/components/SalvarAlerta";
@@ -11,6 +11,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { hoteisVisiveis } from "@/lib/features";
 import { buscarPrecosLocal, combinacoes, linkBookingHotel, ofertasBooking, type ObsBooking } from "@/lib/hotelBuscaLocal";
 import CadastrarHotel, { CampoLink, buscarHotelPeloNome, type HotelManual, type LinkConfirmado } from "@/components/CadastrarHotel";
+import BlocoRecolhivel from "@/components/BlocoRecolhivel";
 import CampoNumero from "@/components/CampoNumero";
 import { hojeSP, lerReais } from "@/lib/datas";
 import HoteisPorCidade from "@/components/HoteisPorCidade";
@@ -321,13 +322,13 @@ function CardHotel({ hotel, ativo, onAtivar, onAtualizar, onRemover, onBuscar, c
 
 /** Menor preço achado até agora e o que está sendo acompanhado. */
 function PrecoDoHotel({ alerta, procurando, onAcompanhar }: { alerta: HotelAlert | null; procurando: boolean; onAcompanhar: () => void }) {
-  if (procurando) return <p className="rounded-[10px] bg-suave p-2.5 text-sm font-semibold" aria-live="polite">Procurando preços agora… leva uns 20 segundos.</p>;
+  if (procurando) return <p className="rounded-[10px] bg-muted p-2.5 text-sm font-semibold" aria-live="polite">Procurando preços agora… leva uns 20 segundos.</p>;
   if (!alerta) return <Button variant="outline" className="w-full" onClick={onAcompanhar}><Search className="mr-2 h-4 w-4" aria-hidden />Procurar preços todo dia</Button>;
   const hoje = hojeSP();
   const melhor = ((alerta.last_result?.ofertas ?? []) as Oferta[]).filter((o) => o.price_night != null && o.check_in >= hoje).sort((a, b) => a.price_night! - b.price_night!)[0];
   const parado = alerta.status !== "active" && alerta.status !== "triggered";
   return (
-    <div className="rounded-[10px] bg-suave p-2.5 text-sm">
+    <div className="rounded-[10px] bg-muted p-2.5 text-sm">
       {melhor ? <p><b className="text-base">{brl(melhor.price_night)}</b> por noite · {fmtData(melhor.check_in)} a {fmtData(melhor.check_out)} · {melhor.source}</p>
         : <p>{alerta.last_checked_at ? "Ainda sem preço nas datas procuradas." : "A primeira busca de preços sai em até 1 hora."}</p>}
       <p className="text-xs text-muted-foreground">{parado ? "Busca de preços parada. Reative em Meus alertas." : alerta.automatico ? "Procurando todo dia: 6 fins de semana dos próximos meses, 2 adultos. Avisa se cair 10% ou mais." : "Acompanhando as datas do seu alerta."}</p>
@@ -625,13 +626,14 @@ function BuscarPrecos({ hotel, userId, viagens, onSalvou }: { hotel: HotelRow; u
           <p className="col-span-2 text-[11px] text-muted-foreground">São testadas até 6 combinações de datas; cada oferta mostra as datas exatas.</p>
         </div>
       )}
-      <div className="space-y-3">
+      <BlocoRecolhivel id="h-hospedes" rotulo="Hóspedes e quartos" Icone={Users} manterAberto={!idadesOk(idades)}
+        resumo={`${adultos + idades.length} ${adultos + idades.length === 1 ? "pessoa" : "pessoas"} · ${quartos} ${quartos === 1 ? "quarto" : "quartos"}`}>
         <div className="grid grid-cols-2 gap-3">
           <div><Label className="text-xs" htmlFor="h-adultos">Adultos</Label><CampoNumero id="h-adultos" min={1} max={16} value={adultos} onChange={setAdultos} /></div>
           <div><Label className="text-xs" htmlFor="h-quartos">Quartos</Label><CampoNumero id="h-quartos" min={1} max={8} value={quartos} onChange={setQuartos} /></div>
         </div>
         <CriancasIdades id="h-criancas" idades={idades} onChange={setIdades} momento="no check-in" />
-      </div>
+      </BlocoRecolhivel>
 
       {estadiaLonga && (
         <p className="rounded bg-amber-50 p-2 text-[11px] text-amber-900">Estadias de mais de 30 noites não têm preço automático (as lojas só consultam até 30). Para monitorar, divida em períodos de até 30 noites.</p>
