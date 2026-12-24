@@ -3,6 +3,7 @@
 // Não usa Overpass no servidor (o Overpass bloqueia o IP do Supabase).
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { acharHotel, type RespostaHotel } from "../_shared/buscaHotel.ts";
+import { acharLinks } from "../_shared/linksHotel.ts";
 import { CHAVE_PUBLICA, CHAVE_SERVIDOR, SITE } from "../_shared/ambiente.ts";
 
 const cors = {
@@ -403,6 +404,34 @@ async function hoteisPeloNome(admin: SupabaseClient, termo: string): Promise<Res
   return r;
 }
 
+/** Completa o cadastro sozinho: link da Booking e site oficial (validado por validar()). Uma vez por hotel; nunca troca o que a pessoa pôs. */
+// deno-lint-ignore no-explicit-any
+async function completarHotel(admin: SupabaseClient, hotel: any) {
+  const la = hotel.links_auto ?? {};
+  const temBooking = /\/hotel\/[a-z]{2}\//i.test(hotel.booking_url ?? "");
+  if (la.status || (temBooking && hotel.official_url)) return { pulado: true };
+  const r = await acharLinks(hotel.name, hotel.city, {
+    serp: Deno.env.get("SERPAPI_KEY"),
+    vaga: async () => { const { data, error } = await admin.rpc("serpapi_hotel_reserve"); return error || !data?.allowed ? data?.reason ?? "indisponivel" : null; },
+  });
+  if (r.motivo) { console.log("completar:", r.motivo); return { motivo: r.motivo }; } // sem marcar: tenta de novo outro dia
+  const agora = new Date().toISOString(), booking = temBooking ? null : r.booking;
+  // O link curto que a pessoa colou fica guardado em "antes": "Não é este hotel" devolve.
+  await admin.from("hotels").update({
+    ...(booking ? { booking_url: booking.url, booking_name: booking.nome, booking_status: null } : {}),
+    links_auto: { status: booking ? "auto" : "nao_encontrado", conferido_em: agora, booking: booking ? { ...booking, auto: true, antes: hotel.booking_url ?? null } : null },
+  }).eq("id", hotel.id);
+  let site: string | null = null;
+  for (const url of hotel.official_url ? [] : r.sites) {
+    const v = await validar(admin, hotel, url, null);
+    if (v.status !== "confirmado" && v.status !== "provavel") continue;
+    await admin.from("hotels").update({ official_url: v.urlFinal, official_status: v.status, official_reason: v.motivo, official_checked_at: agora, official_source: "robo", booking_engine: v.engine, booking_engine_id: v.engineId }).eq("id", hotel.id);
+    site = v.urlFinal;
+    break;
+  }
+  return { booking: booking?.url ?? null, site };
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
@@ -420,6 +449,8 @@ Deno.serve(async (req) => {
     if (!hotelId) return json({ error: "hotel_id obrigatório" }, 400);
     const { data: hotel } = await admin.from("hotels").select("*").eq("id", hotelId).eq("user_id", u.user.id).maybeSingle();
     if (!hotel) return json({ error: "Hotel não encontrado." }, 404);
+
+    if (body.completar) return json(await completarHotel(admin, hotel));
 
     const urlInformada = normalizarUrl(body.url);
     let url = urlInformada;

@@ -13,9 +13,11 @@ import { buscarPrecosLocal, combinacoes, linkBookingHotel, ofertasBooking, type 
 import CadastrarHotel, { CampoLink, buscarHotelPeloNome, type HotelManual, type LinkConfirmado } from "@/components/CadastrarHotel";
 import CampoNumero from "@/components/CampoNumero";
 import { hojeSP, lerReais } from "@/lib/datas";
+import HoteisPorCidade from "@/components/HoteisPorCidade";
+import { alertaAutomatico } from "@/lib/hotelAutomatico";
 import { normalizarBooking, type LinksAuto } from "@/lib/linksAuto";
 import CriancasIdades, { idadesOk } from "@/components/CriancasIdades";
-import HotelAlertsPanel, { useHotelAlerts } from "@/components/HotelAlertsPanel";
+import HotelAlertsPanel, { useHotelAlerts, type HotelAlert } from "@/components/HotelAlertsPanel";
 import HotelBestOffers, { contarOfertasHotel, ofertasDeHotel } from "@/components/HotelBestOffers";
 import ConviteApp from "@/components/ConviteApp";
 import { AbasSecao, MenuGrupo, Segmentado, situacaoPreco } from "@/components/PriceVisuals";
@@ -145,8 +147,8 @@ function Secao({ titulo, aberta = true, children }: { titulo: string; aberta?: b
 
 // ---------------- Links achados automaticamente (Booking / TripAdvisor) ----------------
 
-// Links que um robô antigo achou sozinho (desligado desde 06/12/2026: agora a pessoa cola os links).
-// Continua aqui para quem ainda tem uma sugestão pendente ou quer desfazer um link automático.
+// O link da Booking é achado sozinho ao cadastrar (verify-hotel-site {completar}, 23/12/2026). Aqui a pessoa desfaz, se não for o hotel,
+// ou responde a uma sugestão antiga.
 // Só grava sozinho quando o nome bate e a localização confere (ou as duas fontes concordam entre si);
 // no meio-termo deixa uma sugestão para a pessoa confirmar aqui. "Não é este hotel" desfaz e bloqueia o link.
 function LinksAchados({ hotel, onAtualizar }: { hotel: HotelRow; onAtualizar: () => Promise<unknown> }) {
@@ -166,7 +168,7 @@ function LinksAchados({ hotel, onAtualizar }: { hotel: HotelRow; onAtualizar: ()
   const rejeitados = [...(la.rejeitados ?? []), ...(bk?.url ? [bk.url] : []), ...(ta?.key ? [ta.key] : [])];
   // Desfaz só o que o robô pôs (link colado pela pessoa fica).
   const naoEEste = () => gravar({
-    ...(bk?.auto && hotel.booking_url === bk.url ? { booking_url: null, booking_status: null, booking_name: null } : {}),
+    ...(bk?.auto && hotel.booking_url === bk.url ? { booking_url: bk.antes ?? null, booking_status: null, booking_name: null } : {}),
     ...(ta?.auto && hotel.tripadvisor_key === ta.key ? { tripadvisor_key: null } : {}),
     links_auto: { ...la, status: "rejeitado", rejeitados, conferido_em: new Date().toISOString() },
   }, "Pronto: links tirados. Se quiser, cole o link certo em \"Editar links\".");
@@ -178,13 +180,7 @@ function LinksAchados({ hotel, onAtualizar }: { hotel: HotelRow; onAtualizar: ()
   const nomes = [bk?.nome && `Booking: ${bk.nome}`, ta?.nome && `TripAdvisor: ${ta.nome}`].filter(Boolean).join(" · ");
 
   if (la.status === "auto") {
-    return (
-      <div className="mt-2 rounded-md border border-green-200 bg-green-50 p-2 text-xs text-green-900">
-        <p><b>Links achados automaticamente</b>{quando && ` em ${quando}`}{nomes && ` — ${nomes}`}.</p>
-        {la.motivo && <p className="text-green-800">Conferido: {la.motivo}</p>}
-        <button type="button" disabled={salvando} className="mt-1 text-red-700 underline" onClick={naoEEste}>Não é este hotel</button>
-      </div>
-    );
+    return bk?.auto && hotel.booking_url === bk.url ? <button type="button" disabled={salvando} className="min-h-8 text-xs text-muted-foreground underline" onClick={naoEEste}>O link da Booking não é deste hotel?</button> : null;
   }
   if (la.status === "sugestao") {
     return (
@@ -205,7 +201,13 @@ function LinksAchados({ hotel, onAtualizar }: { hotel: HotelRow; onAtualizar: ()
 
 // ---------------- Card do hotel (site oficial) ----------------
 
-function CardHotel({ hotel, ativo, onAtivar, onAtualizar, onRemover, onBuscar }: {
+function CardHotel({ hotel, ativo, onAtivar, onAtualizar, onRemover, onBuscar, completando, alerta, procurando, onAcompanhar }: {
+  /** Procurando o link da Booking e o site oficial agora. */
+  completando: boolean;
+  /** Alerta mais recente do hotel (o automático ou o da pessoa), para mostrar o menor preço achado. */
+  alerta: HotelAlert | null;
+  procurando: boolean;
+  onAcompanhar: () => void;
   hotel: HotelRow;
   ativo: boolean;
   onAtivar: () => void;
@@ -289,7 +291,9 @@ function CardHotel({ hotel, ativo, onAtivar, onAtualizar, onRemover, onBuscar }:
         {hotel.official_url && <a className={`inline-flex min-h-8 items-center rounded-full border px-2.5 text-xs font-semibold underline ${selo.cls}`} href={hotel.official_url} target="_blank" rel="noreferrer">Site: {selo.texto}</a>}
         {hotel.lat !== null && hotel.lon !== null && <a className="inline-flex min-h-8 items-center gap-1 rounded-full border bg-card px-2.5 text-xs font-semibold text-primary underline" href={linkGoogleMaps(hotel.lat, hotel.lon)} target="_blank" rel="noreferrer"><MapPin className="h-3.5 w-3.5" aria-hidden />Mapa</a>}
       </div>
+      {completando && <p className="text-xs text-muted-foreground" aria-live="polite">Procurando o link da Booking e o site oficial…</p>}
       <LinksAchados hotel={hotel} onAtualizar={onAtualizar} />
+      {hotel.tripadvisor_key && <PrecoDoHotel alerta={alerta} procurando={procurando} onAcompanhar={onAcompanhar} />}
       {verificando && <p className="text-xs text-muted-foreground">Conferindo o site oficial…</p>}
       {hotel.official_reason && (
         <details className="text-xs text-muted-foreground"><summary className="cursor-pointer underline">Como o site oficial foi conferido</summary><p className="mt-1 whitespace-pre-line rounded bg-muted p-2">{hotel.official_reason}</p></details>
@@ -307,16 +311,32 @@ function CardHotel({ hotel, ativo, onAtivar, onAtualizar, onRemover, onBuscar }:
         </div>
       ) : (
         <>
-          {!hotel.tripadvisor_key && <LigarPrecos hotel={hotel} onAtualizar={onAtualizar} />}
-          {onBuscar && <Button className="w-full" onClick={onBuscar}><Plus className="mr-1 h-4 w-4" aria-hidden />Buscar preços e criar alerta</Button>}
+          {!hotel.tripadvisor_key && <LigarPrecos hotel={hotel} onAtualizar={onAtualizar} onLigou={onAcompanhar} />}
+          {onBuscar && <Button className="w-full" onClick={onBuscar}><Plus className="mr-1 h-4 w-4" aria-hidden />Escolher minhas datas</Button>}
         </>
       )}
     </li>
   );
 }
 
+/** Menor preço achado até agora e o que está sendo acompanhado. */
+function PrecoDoHotel({ alerta, procurando, onAcompanhar }: { alerta: HotelAlert | null; procurando: boolean; onAcompanhar: () => void }) {
+  if (procurando) return <p className="rounded-[10px] bg-suave p-2.5 text-sm font-semibold" aria-live="polite">Procurando preços agora… leva uns 20 segundos.</p>;
+  if (!alerta) return <Button variant="outline" className="w-full" onClick={onAcompanhar}><Search className="mr-2 h-4 w-4" aria-hidden />Procurar preços todo dia</Button>;
+  const hoje = hojeSP();
+  const melhor = ((alerta.last_result?.ofertas ?? []) as Oferta[]).filter((o) => o.price_night != null && o.check_in >= hoje).sort((a, b) => a.price_night! - b.price_night!)[0];
+  const parado = alerta.status !== "active" && alerta.status !== "triggered";
+  return (
+    <div className="rounded-[10px] bg-suave p-2.5 text-sm">
+      {melhor ? <p><b className="text-base">{brl(melhor.price_night)}</b> por noite · {fmtData(melhor.check_in)} a {fmtData(melhor.check_out)} · {melhor.source}</p>
+        : <p>{alerta.last_checked_at ? "Ainda sem preço nas datas procuradas." : "A primeira busca de preços sai em até 1 hora."}</p>}
+      <p className="text-xs text-muted-foreground">{parado ? "Busca de preços parada. Reative em Meus alertas." : alerta.automatico ? "Procurando todo dia: 6 fins de semana dos próximos meses, 2 adultos. Avisa se cair 10% ou mais." : "Acompanhando as datas do seu alerta."}</p>
+    </div>
+  );
+}
+
 /** Falta o TripAdvisor: é dele que vem o preço automático de várias lojas. Um toque procura; outro escolhe o hotel. Colar o link é o plano B. */
-function LigarPrecos({ hotel, onAtualizar }: { hotel: HotelRow; onAtualizar: () => Promise<unknown> }) {
+function LigarPrecos({ hotel, onAtualizar, onLigou }: { hotel: HotelRow; onAtualizar: () => Promise<unknown>; onLigou: () => void }) {
   const [texto, setTexto] = useState("");
   const [achados, setAchados] = useState<Awaited<ReturnType<typeof buscarHotelPeloNome>>["hoteis"] | null>(null);
   const [procurando, setProcurando] = useState(false);
@@ -325,6 +345,7 @@ function LigarPrecos({ hotel, onAtualizar }: { hotel: HotelRow; onAtualizar: () 
     if (error) return toast.error("Não foi possível salvar. Tente de novo.");
     toast.success("Preços ligados: Booking, Agoda, Trip.com e outras lojas.");
     await onAtualizar();
+    onLigou();
   };
   const mudar = (v: string) => {
     setTexto(v);
@@ -370,37 +391,42 @@ function EscolherCadastrado({ hoteis, ativoId, onEscolher, onCadastrar }: {
   onEscolher: (id: string) => void;
   onCadastrar: () => void;
 }) {
+  const [trocando, setTrocando] = useState(false);
   if (!hoteis.length) {
     return (
       <div className="rounded-lg border border-dashed p-6 text-center text-sm">
         <Hotel className="mx-auto mb-2 h-8 w-8 text-primary" aria-hidden />
         <p className="font-medium">Nenhum hotel cadastrado ainda</p>
-        <p className="mt-1 text-muted-foreground">Copie o link do hotel na Booking e cole aqui: o site localiza o hotel sozinho. Também dá pelo nome ou pelo mapa.</p>
+        <p className="mt-1 text-muted-foreground">Escreva o nome do hotel e a cidade: o site acha o hotel, os links e os preços sozinho.</p>
         <Button className="mt-3" onClick={onCadastrar}><Plus className="mr-1 h-4 w-4" aria-hidden />Cadastrar hotel</Button>
       </div>
     );
   }
+  const escolhido = hoteis.find((h) => h.id === ativoId);
+  if (escolhido && !trocando) {
+    return (
+      <section className="flex items-center gap-2 rounded-[12px] border-2 border-primary bg-suave p-3" aria-label="Hotel escolhido">
+        <div className="min-w-0 flex-1">
+          <p className="break-words text-sm font-bold">{escolhido.name}</p>
+          <p className="truncate text-xs text-muted-foreground">{escolhido.city || "Cidade não informada"}</p>
+        </div>
+        <Button variant="outline" size="sm" className="h-11 shrink-0" onClick={() => setTrocando(true)}>Trocar</Button>
+      </section>
+    );
+  }
   return (
     <section className="space-y-2" aria-label="Hotéis cadastrados">
-      <ul className="grid gap-1.5 sm:grid-cols-2">
-        {hoteis.map((h) => {
-          const sel = h.id === ativoId;
-          return (
-            <li key={h.id}>
-              <button type="button" aria-pressed={sel} onClick={() => onEscolher(h.id)}
-                className={`w-full rounded-[10px] border px-3 py-2.5 text-left text-sm ${sel ? "border-2 border-primary bg-suave" : "bg-card"}`}>
-                <span className="block truncate font-medium">{h.name}</span>
-                <span className="block truncate text-xs text-muted-foreground">{[h.city, h.country].filter(Boolean).join(" · ") || "—"}</span>
-              </button>
-            </li>
-          );
-        })}
-        <li>
-          <button type="button" onClick={onCadastrar} className="flex h-full min-h-11 w-full items-center justify-center gap-1 rounded-[10px] border border-dashed border-primary bg-card px-3 py-2.5 text-sm font-semibold text-primary">
-            <Plus className="h-4 w-4" aria-hidden />Cadastrar outro hotel
-          </button>
-        </li>
-      </ul>
+      <HoteisPorCidade id="escolher" hoteis={hoteis} classeLista="space-y-1.5">
+        {(h) => (
+          <li key={h.id}>
+            <button type="button" aria-pressed={h.id === ativoId} onClick={() => { onEscolher(h.id); setTrocando(false); }}
+              className={`min-h-11 w-full rounded-[10px] border px-3 py-2.5 text-left text-sm font-medium ${h.id === ativoId ? "border-2 border-primary bg-suave" : "bg-card"}`}>{h.name}</button>
+          </li>
+        )}
+      </HoteisPorCidade>
+      <button type="button" onClick={onCadastrar} className="flex min-h-11 w-full items-center justify-center gap-1 rounded-[10px] border border-dashed border-primary bg-card px-3 text-sm font-semibold text-primary">
+        <Plus className="h-4 w-4" aria-hidden />Cadastrar outro hotel
+      </button>
     </section>
   );
 }
@@ -520,6 +546,8 @@ function BuscarPrecos({ hotel, userId, viagens, onSalvou }: { hotel: HotelRow; u
     const { error } = await db.from("hotel_alerts").insert(linha);
     setSalvandoAlerta(false);
     if (error) return toast.error(error.message.includes("Limite") ? "Você já tem 15 alertas de hotel ativos." : "Não foi possível salvar o alerta. Tente de novo.");
+    // O alerta da pessoa toma o lugar do acompanhamento automático deste hotel.
+    await db.from("hotel_alerts").delete().eq("hotel_id", hotel.id).eq("automatico", true);
     toast.success("Alerta de hotel salvo.");
     onSalvou();
   };
@@ -768,9 +796,50 @@ export default function Hoteis() {
     qc.invalidateQueries({ queryKey: ["hotel-saved-offers"] });
   };
 
+  // Depois de cadastrar, o resto anda sozinho: links (Booking e site oficial) e a procura diária de preços.
+  const [completando, setCompletando] = useState<Set<string>>(new Set());
+  const [procurando, setProcurando] = useState<Set<string>>(new Set());
+  const marcar = (f: typeof setCompletando, id: string, sim: boolean) => f((x) => { const n = new Set(x); if (sim) n.add(id); else n.delete(id); return n; });
+  const completar = useCallback(async (id: string) => {
+    marcar(setCompletando, id, true);
+    try { await supabase.functions.invoke("verify-hotel-site", { body: { hotel_id: id, completar: true } }); } catch { /* tenta de novo na próxima visita */ }
+    marcar(setCompletando, id, false);
+    await recarregarHoteis();
+  }, [recarregarHoteis]);
+  const acompanhar = async (id: string) => {
+    if (!user) return;
+    marcar(setProcurando, id, true);
+    try {
+      const { data, error } = await db.from("hotel_alerts").insert(alertaAutomatico(user.id, id, hojeSP())).select("id").single();
+      if (error) {
+        if (error.code !== "23505") toast.error(error.message.includes("Limite") ? "Você já tem 15 alertas de hotel ativos. Pause um para procurar preços deste." : "Não foi possível começar a procurar os preços. Toque em Procurar preços todo dia.");
+        return;
+      }
+      await supabase.functions.invoke("check-hotel-prices", { body: { alert_id: data.id } });
+    } catch { /* a rotina de hora em hora faz a primeira busca */ } finally {
+      await qc.invalidateQueries({ queryKey: ["hotel-alerts"] });
+      marcar(setProcurando, id, false);
+    }
+  };
+  const alertaDoHotel = (id: string): HotelAlert | null => {
+    const l = (dadosAlertas?.alerts ?? []).filter((a) => a.hotel_id === id);
+    return l.find((a) => a.status === "active") ?? l[0] ?? null;
+  };
+  // Hotéis cadastrados antes disso também ganham os links, um por vez (o servidor só faz uma vez por hotel).
+  const jaTentou = useRef(new Set<string>());
+  useEffect(() => {
+    if (aba !== "cadastro" || completando.size) return;
+    const h = hoteis.find((x) => !x.links_auto?.status && !jaTentou.current.has(x.id) && (!/\/hotel\/[a-z]{2}\//i.test(x.booking_url ?? "") || !x.official_url));
+    if (!h || jaTentou.current.size >= 4) return;
+    jaTentou.current.add(h.id);
+    void completar(h.id);
+  }, [aba, hoteis, completando, completar]);
+
   // Hotel recém-cadastrado: aparece no alto da lista, com o próximo passo.
+  const [novoId, setNovoId] = useState<string | null>(null);
   const mostrarPronto = (id: string) => {
     setAtivoId(id);
+    setNovoId(id);
     setTimeout(() => document.getElementById(`hotel-${id}`)?.scrollIntoView({ block: "center", behavior: "smooth" }), 150);
   };
 
@@ -788,9 +857,9 @@ export default function Hoteis() {
       osm_id: h.osm_id, osm_type: h.osm_type, official_url: h.website, official_source: h.website ? "osm" : null,
     }).select("id").single();
     if (error) return toast.error(error.message);
-    setAtivoId(data.id);
-    toast.success(`${h.name} cadastrado.`, { action: { label: "Buscar preços", onClick: () => irPara("buscar") } });
+    toast.success(`${h.name} cadastrado.`);
     await recarregarHoteis();
+    mostrarPronto(data.id);
   };
 
   const salvarManual = async (h: HotelManual) => {
@@ -806,9 +875,9 @@ export default function Hoteis() {
       osm_id: null, osm_type: null, official_url: h.website, official_source: h.website ? "usuario" : null,
     }).select("id").single();
     if (error) return toast.error("Não foi possível adicionar. Tente novamente.");
-    setAtivoId(data.id);
-    toast.success(`${h.name} cadastrado.`, { action: { label: "Buscar preços", onClick: () => irPara("buscar") } });
+    toast.success(`${h.name} cadastrado.`);
     await recarregarHoteis();
+    mostrarPronto(data.id);
   };
 
   const salvarPorLink = async (h: LinkConfirmado) => {
@@ -839,6 +908,9 @@ export default function Hoteis() {
     }).select("id").single();
     if (error) return toast.error("Não foi possível cadastrar. Tente novamente.");
     toast.success(`${h.nome} cadastrado.`);
+    jaTentou.current.add(data.id);
+    if (h.tripadvisor_key) void acompanhar(data.id);
+    void completar(data.id);
     await recarregarHoteis();
     mostrarPronto(data.id);
   };
@@ -920,7 +992,7 @@ export default function Hoteis() {
             {ativo ? (
               <BuscarPrecos key={ativo.id} hotel={ativo} userId={user.id} viagens={viagens} onSalvou={aposSalvar} />
             ) : (
-              !!hoteis.length && <p className="text-center text-xs text-muted-foreground">Escolha um hotel acima para buscar preços.</p>
+              !!hoteis.length && <p className="text-center text-xs text-muted-foreground">Toque na cidade e escolha o hotel.</p>
             )}
             </>}
             {aba === "cadastro" && <>
@@ -937,19 +1009,23 @@ export default function Hoteis() {
               {!hoteis.length ? (
                 <p className="text-sm text-muted-foreground">Nenhum hotel cadastrado ainda. Escreva o nome do hotel acima.</p>
               ) : (
-                <ul className="space-y-2">
-                  {hoteis.map((h) => (
+                <HoteisPorCidade id="cadastrados" hoteis={hoteis} abrirDe={novoId} classeLista="space-y-2">
+                  {(h) => (
                     <CardHotel
                       key={h.id + (h.official_status || "") + (h.official_url || "")}
                       hotel={h}
+                      completando={completando.has(h.id)}
+                      procurando={procurando.has(h.id)}
+                      alerta={alertaDoHotel(h.id)}
+                      onAcompanhar={() => void acompanhar(h.id)}
                       ativo={h.id === ativoId}
                       onAtivar={() => setAtivoId(h.id)}
                       onAtualizar={recarregarHoteis}
                       onRemover={() => removerHotel(h.id)}
                       onBuscar={() => { setAtivoId(h.id); irPara("buscar"); }}
                     />
-                  ))}
-                </ul>
+                  )}
+                </HoteisPorCidade>
               )}
             </>}
             {aba === "alertas" && <HotelAlertsPanel onEditarSite={editarSite} />}

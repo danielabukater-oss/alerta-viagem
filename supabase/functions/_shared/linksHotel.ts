@@ -23,7 +23,7 @@ export function escolherLinks(nome: string, cidade: string | null, resultados: R
   const sites: string[] = [];
   for (const { r, nota } of bons) {
     const host = new URL(r.link!).hostname.toLowerCase();
-    if (LOJAS.test(host) || nota < 0.5 || !marcas.some((p) => host.replace(/[^a-z0-9]/g, "").includes(p))) continue;
+    if (LOJAS.test(host) || nota < 0.75 || !marcas.some((p) => host.replace(/[^a-z0-9]/g, "").includes(p))) continue;
     if (!sites.some((s) => new URL(s).hostname === host)) sites.push(r.link!);
   }
   return { booking: bk ? { url: bookingDoResultado(bk.r.link!)!, nome: bk.r.title!.slice(0, 150) } : null, sites: sites.slice(0, 2) };

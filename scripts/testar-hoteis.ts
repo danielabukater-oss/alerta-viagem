@@ -14,3 +14,13 @@ for (const l of (process.env.LINKS ?? "").split(";").map((x) => x.trim()).filter
   const r = await acharLinks(n, c || null, { serp: process.env.SERPAPI_KEY, vaga: async () => null, ver: (x) => x.forEach((o) => console.log(`    - ${o.title} | ${o.link}`)) });
   console.log(`» ${l}\n  Booking: ${r.booking?.url ?? "não achou"}\n  Site: ${r.sites.join(" , ") || "não achou"}${r.motivo ? ` · ${r.motivo}` : ""}\n`);
 }
+// Preço de verdade (grátis): códigos do TripAdvisor separados por ; no mesmo período do acompanhamento automático.
+import { periodoAutomatico } from "../src/lib/hotelAutomatico";
+for (const k of (process.env.PRECOS ?? "").split(";").map((x) => x.trim()).filter(Boolean).slice(0, 5)) {
+  const { depart_from } = periodoAutomatico(new Date().toISOString().slice(0, 10));
+  for (const i of [0, 1, 2]) {
+    const d = (n: number) => new Date(Date.parse(`${depart_from}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10), ci = d(i * 28), co = d(i * 28 + 2);
+    const j = await fetch(`https://data.xotelo.com/api/rates?hotel_key=${k}&chk_in=${ci}&chk_out=${co}&currency=BRL&adults=2&rooms=1`).then((r) => r.json()).catch((e) => ({ error: String(e) }));
+    console.log(`» ${k} ${ci}→${co}: ${(j?.result?.rates ?? []).map((r: { name: string; rate: number }) => `${r.name} R$ ${r.rate}`).join(" · ") || JSON.stringify(j?.error ?? "sem tarifa")}`);
+  }
+}

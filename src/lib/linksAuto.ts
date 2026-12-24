@@ -17,7 +17,7 @@ export interface LinksAuto {
   status: StatusLinksAuto;
   conferido_em?: string;
   motivo?: string;
-  booking?: { url: string; nome: string; auto?: boolean; dist_m?: number | null } | null;
+  booking?: { url: string; nome: string; auto?: boolean; antes?: string | null; dist_m?: number | null } | null;
   tripadvisor?: { key: string; nome: string; auto?: boolean; dist_m?: number | null; xotelo_ok?: boolean } | null;
   /** Links que a pessoa disse "não é este hotel": o robô nunca grava de novo. */
   rejeitados?: string[];

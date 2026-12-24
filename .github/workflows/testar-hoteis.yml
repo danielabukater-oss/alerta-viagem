@@ -9,6 +9,9 @@ on:
       links:
         description: "Achar links: nome|cidade; nome|cidade (1 busca cada)"
         required: false
+      precos:
+        description: "Ver preços: códigos gNNN-dNNN do TripAdvisor, separados por ; (grátis)"
+        required: false
 permissions:
   contents: read
 jobs:
@@ -22,6 +25,7 @@ jobs:
       - run: npx --yes tsx@4 scripts/testar-hoteis.ts
         env:
           HOTEIS: ${{ inputs.hoteis }}
+          PRECOS: ${{ inputs.precos }}
           LINKS: ${{ inputs.links }}
           SERPAPI_KEY: ${{ secrets.SERPAPI_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}

@@ -268,10 +268,9 @@ function addDias(d: string, n: number): string {
 /** Até 6 combinações check-in/noites dentro do intervalo, sem misturar períodos. */
 export function combinacoes(de: string, ate: string, nMin: number, nMax: number, fimDeSemana = false, max = 6): { check_in: string; check_out: string }[] {
   const hoje = new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
-  const inicio = de < hoje ? hoje : de;
-  if (ate < inicio) return [];
+  if (ate < hoje) return [];
   const dias: string[] = [];
-  for (let d = inicio; d <= ate && dias.length < 400; d = addDias(d, 1)) dias.push(d);
+  for (let d = de < addDias(hoje, -400) ? hoje : de; d <= ate && dias.length < 800; d = addDias(d, 1)) dias.push(d);
   const noitesLista = [...new Set([nMin, Math.round((nMin + nMax) / 2), nMax])].filter((n) => n >= 1 && n <= 60);
   let candidatos = dias;
   if (fimDeSemana) {
@@ -280,7 +279,9 @@ export function combinacoes(de: string, ate: string, nMin: number, nMax: number,
   }
   const porNoite = Math.max(1, Math.ceil(max / noitesLista.length));
   const passo = Math.max(1, Math.floor(candidatos.length / porNoite));
-  const escolhidos = candidatos.filter((_, i) => i % passo === 0).slice(0, porNoite);
+  // As datas testadas contam do início do período, não de hoje: assim são as mesmas todo dia e os preços se comparam.
+  let escolhidos = candidatos.filter((_, i) => i % passo === 0).slice(0, porNoite).filter((d) => d >= hoje);
+  if (!escolhidos.length) escolhidos = candidatos.filter((d) => d >= hoje).slice(0, 1);
   const out: { check_in: string; check_out: string }[] = [];
   for (const ci of escolhidos) for (const n of noitesLista) if (out.length < max) out.push({ check_in: ci, check_out: addDias(ci, n) });
   return out;
@@ -527,11 +528,14 @@ export function decidirAviso(a: any, res: { ofertas: Oferta[]; promo: string | n
   const valorAlvo = oferta ? (a.target_type === "total" ? oferta.price_total : oferta.price_night) : null;
   const temAlvo = a.target_price != null && Number(a.target_price) > 0;
   const atingiu = temAlvo && valorAlvo != null && valorAlvo <= Number(a.target_price);
+  // Queda só vale contra o preço das MESMAS datas na verificação anterior (no alerta flexível as datas testadas mudam).
+  const antes = a.search_mode === "flexible" && oferta
+    ? Math.min(...((a.last_result?.ofertas ?? []) as Oferta[]).filter((o) => o.price_total !== null && o.check_in === oferta.check_in && o.check_out === oferta.check_out).map((o) => Number(o.price_total)))
+    : Number(a.last_price || 0);
   let queda: number | null = null;
-  if (oferta && a.last_price && oferta.price_total! < Number(a.last_price)) {
-    queda = Math.round((1 - oferta.price_total! / Number(a.last_price)) * 100);
-  }
-  const promoNova = res.promo && res.promo !== a.last_promo_text ? res.promo : null;
+  if (oferta && antes && Number.isFinite(antes) && oferta.price_total! < antes) queda = Math.round((1 - oferta.price_total! / antes) * 100);
+  // No acompanhamento automático a promoção do site oficial aparece na tela, mas não gera aviso.
+  const promoNova = !a.automatico && res.promo && res.promo !== a.last_promo_text ? res.promo : null;
   const motivos: string[] = [];
   if (temAlvo) {
     if (!atingiu) return null; // acima do alvo nunca avisa
@@ -591,6 +595,11 @@ async function rodarCron(admin: SupabaseClient) {
   const inicio = Date.now();
   for (const a of alertas ?? []) {
     if (Date.now() - inicio > 100_000) { resumo.adiados++; continue; } // fica para a próxima hora
+    // Acompanhamento automático não vence: quando a primeira sexta passa, o período anda 4 semanas.
+    if (a.automatico && a.search_mode === "flexible" && a.depart_from < hoje) {
+      while (a.depart_from < hoje) { a.depart_from = addDias(a.depart_from, 28); a.depart_to = addDias(a.depart_to, 28); }
+      await admin.from("hotel_alerts").update({ depart_from: a.depart_from, depart_to: a.depart_to }).eq("id", a.id);
+    }
     const ultimoDia = a.search_mode === "flexible" ? a.depart_to : a.check_in;
     if (ultimoDia && ultimoDia < hoje) {
       await admin.from("hotel_alerts").update({ status: "expired" }).eq("id", a.id);
@@ -617,7 +626,7 @@ async function rodarCron(admin: SupabaseClient) {
       if (av && (await avisar(admin, a, a.hotels, av))) {
         update.last_notified_at = res.checked_at;
         update.last_notified_price = av.preco ?? a.last_notified_price;
-        update.status = "triggered";
+        if (a.target_price) update.status = "triggered"; // sem alvo continua procurando
         resumo.avisos++;
       }
       await admin.from("hotel_alerts").update(update).eq("id", a.id);
@@ -701,7 +710,7 @@ Deno.serve(async (req) => {
       if (av && (await avisar(admin, alerta, alerta.hotels, av))) {
         update.last_notified_at = res.checked_at;
         update.last_notified_price = av.preco ?? alerta.last_notified_price;
-        update.status = "triggered";
+        if (alerta.target_price) update.status = "triggered"; // sem alvo continua procurando
         avisado = true;
       }
     }

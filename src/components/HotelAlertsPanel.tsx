@@ -34,6 +34,8 @@ const NEW = "__new";
 
 type Oferta = { source: string; tipo: "oficial" | "ota_api" | "busca_externa"; price_total: number | null; price_night: number | null; url: string | null; promo_text: string | null; check_in: string; check_out: string };
 export type HotelAlert = {
+  /** Criado sozinho ao cadastrar o hotel (src/lib/hotelAutomatico.ts). */
+  automatico?: boolean;
   id: string; hotel_id: string; trip_name: string | null; search_mode: "exact" | "flexible";
   check_in: string | null; check_out: string | null; depart_from: string | null; depart_to: string | null; nights_min: number | null; nights_max: number | null;
   adults: number; children_ages: number[]; rooms: number; target_type: "diaria" | "total"; target_price: number | null;
@@ -388,7 +390,7 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
     if (edit.target_price.trim() && lerReais(edit.target_price) == null) return toast({ title: "Valor-alvo inválido", description: "Ex.: 750 ou 1.500", variant: "destructive" });
     setSaving(true);
     const { error } = await db.from("hotel_alerts").update({
-      search_mode: edit.modo, trip_name: viagemNova || null, monitor_until: edit.ate || null,
+      automatico: false, search_mode: edit.modo, trip_name: viagemNova || null, monitor_until: edit.ate || null,
       ...(a.status === "triggered" || a.status === "expired" ? { status: "active" } : {}), last_notified_at: null, last_notified_price: null,
       check_in: exact ? edit.check_in : null, check_out: exact ? edit.check_out : null,
       depart_from: exact ? null : edit.depart_from, depart_to: exact ? null : edit.depart_to,
