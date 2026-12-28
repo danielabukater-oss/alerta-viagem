@@ -141,6 +141,11 @@ export function robotsPermite(robots: string, caminho: string): boolean {
     if (chave === "user-agent") aplica = valor === "*";
     else if (aplica && (chave === "allow" || chave === "disallow") && valor) regras.push({ allow: chave === "allow", path: valor });
   }
-  const casa = regras.filter((r) => caminho.startsWith(r.path.replace(/\*.*$/, ""))).sort((a, b) => b.path.length - a.path.length)[0];
+  // * vale qualquer trecho e $ no fim vale fim do endereço ("/*.php$" bloqueia só páginas .php, não o site todo).
+  const bate = (regra: string) => {
+    const fim = regra.endsWith("$"), corpo = (fim ? regra.slice(0, -1) : regra).split("*").map((t) => t.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*");
+    return new RegExp(`^${corpo}${fim ? "$" : ""}`).test(caminho);
+  };
+  const casa = regras.filter((r) => bate(r.path)).sort((a, b) => b.path.length - a.path.length || Number(b.allow) - Number(a.allow))[0];
   return casa ? casa.allow : true;
 }

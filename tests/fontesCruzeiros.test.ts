@@ -41,3 +41,9 @@ test("preço igual não se repete antes de 6 dias", () => {
 test("CruiseFeed", () => {
   assert.equal(lerFeed([{ ship_name: "Costa Diadema", departure_date: "2027-02-21", nights: 7, price_amount: 899, price_currency: "EUR" }, { price_amount: 0 }], agora).length, 1);
 });
+import { robotsPermite } from "../supabase/functions/atualizar-cruzeiros/logica";
+test("robots.txt com curinga bloqueia só o que diz", () => {
+  const md = "User-agent: *\nDisallow: /*.php$\nDisallow: /tag/\nDisallow: */feed/\nAllow: /wp-admin/admin-ajax.php\n";
+  assert.equal(robotsPermite(md, "/cruzeiros-baratos-brasil.html"), true); assert.equal(robotsPermite(md, "/x/y.php"), false);
+  assert.equal(robotsPermite(md, "/tag/a"), false); assert.equal(robotsPermite(md, "/a/feed/"), false); assert.equal(robotsPermite("User-agent: *\nDisallow: /", "/a"), false);
+});
