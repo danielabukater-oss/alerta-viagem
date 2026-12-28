@@ -2,7 +2,7 @@ import { fmtExibir } from "./cambio";
 export type FlightLinksInput = {
   origin: string; destination: string; depart_at?: string | null; return_at?: string | null;
   google_flights_url?: string | null; primary_link?: string | null; skyscanner_url?: string | null;
-  momondo_url?: string | null; kayak_url?: string | null; decolar_url?: string | null; airline_site?: string | null;
+  momondo_url?: string | null; kayak_url?: string | null; decolar_url?: string | null; airline_site?: string | null; kiwi_url?: string | null;
 };
 
 export type Engine = "google" | "skyscanner" | "momondo" | "kayak" | "decolar" | "airline";
@@ -39,9 +39,14 @@ export function allLinks(input: FlightLinksInput): Record<Engine, string | null>
 /** Link do buscador preferido; sem site da companhia cai para Google Voos. */
 export function getPreferredLink(input: FlightLinksInput, pref: string) {
   const links = allLinks(input);
+  // Preço achado na Kiwi só existe lá: o botão principal abre a oferta certa.
+  if (input.kiwi_url) return { key: "kiwi" as const, label: "Kiwi.com", url: input.kiwi_url, links };
   const key: Engine = isEngine(pref) && links[pref] ? pref : "google";
   return { key, label: engineLabel(key), url: links[key] as string, links };
 }
+
+/** De onde veio o preço ao vivo; null quando é da Travelpayouts. */
+export const fonteAoVivo = (source?: string | null) => source === "google_live" ? "Google Voos (ao vivo)" : source === "kiwi" ? "Kiwi.com (ao vivo)" : null;
 
 /** Compatibilidade com o código antigo. */
 export function flightLinks(input: FlightLinksInput) {

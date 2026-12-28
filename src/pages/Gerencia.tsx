@@ -363,7 +363,7 @@ const Gerencia = () => {
                 </table>
               </div>
               {!!m.passagens.uso_api.length && (
-                <p className="text-xs text-muted-foreground">Uso de APIs: {m.passagens.uso_api.slice(0, 6).map((u) => `${u.provider} ${new Date(`${u.day}T12:00:00`).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })}: ${u.count}`).join(" · ")}</p>
+                <p className="text-xs text-muted-foreground">Uso de APIs: {m.passagens.uso_api.slice(0, 12).map((u) => `${u.provider} ${new Date(`${u.day}T12:00:00`).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })}: ${u.count}`).join(" · ")}</p>
               )}
             </section>
           </div>

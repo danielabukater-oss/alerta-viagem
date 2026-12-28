@@ -21,3 +21,15 @@ for (const r of (e.ROTAS || "SAO-MDZ-2027-05-10-2027-05-17;SOD-MIA-2027-02-26-20
     if (f === "kiwi" && p.volta) await mostrar("Kiwi.com (período de 14 dias, 6 a 8 noites)", f, { ...p, periodo: { de: p.ida, ate: new Date(Date.parse(p.ida) + 14 * 864e5).toISOString().slice(0, 10), noitesDe: 6, noitesAte: 8 } });
   }
 }
+// Hotéis: "nome|cidade|AAAA-MM-DD|AAAA-MM-DD" separados por ; (1 busca por fonte). Com 1 e 2 noites dá para ver se o valor é mesmo por diária.
+import { criarFontesHotel, ORDEM_HOTEL } from "../supabase/functions/_shared/precoHotel";
+const fh = criarFontesHotel({ brightdata: e.BRIGHTDATA_API_KEY, zona: e.BRIGHTDATA_ZONE, hasdata: e.HASDATA_API_KEY });
+for (const l of (e.HOTEIS || "Copacabana Palace|Rio de Janeiro|2027-03-10|2027-03-11;Copacabana Palace|Rio de Janeiro|2027-03-10|2027-03-12").split(";").map((x) => x.trim()).filter(Boolean).slice(0, 4)) {
+  const [nome, cidade, ci, co] = l.split("|").map((x) => x.trim());
+  console.log(`\n» ${l}`);
+  for (const f of ORDEM_HOTEL) {
+    if (!fh.ligada(f)) { console.log(`  ${f}: sem chave, pulada`); continue; }
+    const r = await fh.consultar(f, nome, cidade || null, { check_in: ci, check_out: co, adults: 2, children_ages: [], rooms: 1 });
+    console.log(`  ${f}: ${r.tarifas.length} tarifas${r.erro ? ` (${r.erro})` : ""} ${r.tarifas.slice(0, 5).map((t) => `${t.site} R$ ${t.diaria}/noite, total ${t.total}`).join(" · ")}`);
+  }
+}

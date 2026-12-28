@@ -69,6 +69,11 @@ jobs:
           ALERT_SENDER_EMAIL: ${{ secrets.ALERT_SENDER_EMAIL }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           SERPAPI_KEY: ${{ secrets.SERPAPI_KEY }}
+          BRIGHTDATA_API_KEY: ${{ secrets.BRIGHTDATA_API_KEY }}
+          BRIGHTDATA_ZONE: ${{ secrets.BRIGHTDATA_ZONE }}
+          APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
+          SCRAPEDO_TOKEN: ${{ secrets.SCRAPEDO_TOKEN }}
+          HASDATA_API_KEY: ${{ secrets.HASDATA_API_KEY }}
 
   site:
     needs: servidor

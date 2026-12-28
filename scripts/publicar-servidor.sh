@@ -50,7 +50,7 @@ $SB db query --remote="$REF" --yes "insert into public.segredos_internos (chave,
 
 echo "== 3. Chaves das funções"
 # Espaço, quebra de linha ou aspas coladas junto com a chave: tira.
-for V in TRAVELPAYOUTS_TOKEN TRAVELPAYOUTS_MARKER BREVO_API_KEY BREVO_SMTP_LOGIN BREVO_SMTP_KEY ALERT_SENDER_EMAIL GEMINI_API_KEY SERPAPI_KEY; do
+for V in TRAVELPAYOUTS_TOKEN TRAVELPAYOUTS_MARKER BREVO_API_KEY BREVO_SMTP_LOGIN BREVO_SMTP_KEY ALERT_SENDER_EMAIL GEMINI_API_KEY SERPAPI_KEY BRIGHTDATA_API_KEY BRIGHTDATA_ZONE APIFY_TOKEN SCRAPEDO_TOKEN HASDATA_API_KEY; do
   if [ -n "${!V:-}" ]; then
     LIMPA=$(printf '%s' "${!V}" | tr -d '[:space:]"'"'")
     [ -z "$LIMPA" ] || [ "$LIMPA" = "${!V}" ] || echo "::add-mask::$LIMPA"
@@ -79,6 +79,22 @@ if [ -n "${SERPAPI_KEY:-}" ]; then
     *) aviso "SERPAPI_KEY: não deu para conferir agora ($C).";;
   esac; rm -f "$TMP/serp"
 fi
+# Fontes extras de passagens (opcionais). Chave recusada para a fonte por 1 dia: a cada publicação, libera para tentar com a chave nova.
+$SB db query --remote="$REF" --yes "update public.api_usage set blocked_until = null, block_reason = null where provider in ('brightdata','brightdata_hotel','apify','scrapedo','hasdata','hasdata_hotel') and block_reason = 'unauthorized'" > /dev/null
+confere_bearer() { # confere_bearer NOME ENDEREÇO DICA (não gasta busca)
+  [ -n "${!1:-}" ] || return 0
+  local c; printf 'Authorization: Bearer %s' "${!1}" > "$TMP/chave"
+  c=$(curl -s -o "$TMP/fonte" -w '%{http_code}' --max-time 30 --retry 2 -H @"$TMP/chave" "$2" || true); rm -f "$TMP/chave"
+  case "$c" in 200) echo "$1: aceita.";; 401|403) aviso "$1 foi recusada ($c). $3";; *) aviso "$1: não deu para conferir agora ($c).";; esac
+}
+confere_bearer APIFY_TOKEN "https://api.apify.com/v2/users/me" "Copie de novo em console.apify.com, Settings, API and Integrations."
+confere_bearer BRIGHTDATA_API_KEY "https://api.brightdata.com/zone/get_active_zones" "Gere outra em brightdata.com/cp/setting/users."
+if [ -n "${BRIGHTDATA_API_KEY:-}" ] && [ -z "${BRIGHTDATA_ZONE:-}" ]; then
+  # Descobre sozinho o nome da zona SERP criada na conta.
+  BRIGHTDATA_ZONE=$(jq -r '[.[]? | select((.type // "") | test("serp"))][0].name // ""' "$TMP/fonte" 2>/dev/null || true); export BRIGHTDATA_ZONE
+  [ -n "$BRIGHTDATA_ZONE" ] || aviso "Bright Data: não achei uma zona SERP API na conta. Crie uma em brightdata.com/cp/zones."
+fi
+rm -f "$TMP/fonte"
 # Entra no SMTP do Brevo e sai, sem enviar nada: chave errada aqui deixaria todo mundo sem o e-mail de cadastro.
 if [ -n "${BREVO_SMTP_LOGIN:-}" ] && [ -n "${BREVO_SMTP_KEY:-}" ]; then
   printf 'user = "%s:%s"\n' "$BREVO_SMTP_LOGIN" "$BREVO_SMTP_KEY" > "$TMP/smtp"
@@ -100,7 +116,7 @@ if [ -n "${BREVO_API_KEY:-}" ] && jq -e .senders "$TMP/resposta" > /dev/null 2>&
 fi
 rm -f "$TMP/resposta"
 printf 'SITE_URL="%s"\n' "$SITE_URL" > "$TMP/env"
-for V in TRAVELPAYOUTS_TOKEN TRAVELPAYOUTS_MARKER BREVO_API_KEY ALERT_SENDER_EMAIL GEMINI_API_KEY SERPAPI_KEY; do
+for V in TRAVELPAYOUTS_TOKEN TRAVELPAYOUTS_MARKER BREVO_API_KEY ALERT_SENDER_EMAIL GEMINI_API_KEY SERPAPI_KEY BRIGHTDATA_API_KEY BRIGHTDATA_ZONE APIFY_TOKEN SCRAPEDO_TOKEN HASDATA_API_KEY; do
   if [ -n "${!V:-}" ]; then printf '%s="%s"\n' "$V" "${!V}" >> "$TMP/env"; else
     case "$V" in
       TRAVELPAYOUTS_TOKEN) aviso "Falta TRAVELPAYOUTS_TOKEN: a busca de passagens não funciona sem ele.";;

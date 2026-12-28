@@ -17,7 +17,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
 import { usePreferredEngine } from "@/hooks/usePreferredEngine";
-import OfferCard, { AirlineTable, EngineLinks, EngineSelect, NOTES, airlineText, offerLinkInput, resultLinkInput, type AirlinePrice, type FlightOffer, type SearchResult } from "@/components/OfferCard";
+import OfferCard, { AirlineTable, EngineLinks, EngineSelect, LiveBadge, NOTES, airlineText, offerLinkInput, resultLinkInput, type AirlinePrice, type FlightOffer, type SearchResult } from "@/components/OfferCard";
 import { brl, getPreferredLink } from "@/lib/flightLinks";
 import { alvoPorPessoaVoo, atingiuAlvoVoo, rotuloAlvoVoo, valorParaAlvoVoo } from "@/lib/alvo";
 import { salesMayNotBeOpen } from "@/lib/alertAvailability";
@@ -342,8 +342,8 @@ const AlertsPanel = ({ onOpenProfile }: { onOpenProfile?: () => void } = {}) => 
             </div>
           </div>
 
-          {a.serpapi_status === "monthly_limit" && <p className="text-xs text-muted-foreground" role="status">Reserva Google Voos: limite do mês atingido</p>}
-          {best && <div className="space-y-1"><p className="text-sm font-medium">{airlineText(best.airline_name, best.airline, best.flight_number_label)}</p>{best.source === "google_live" && <Badge variant="outline">Google Voos (ao vivo)</Badge>}<EngineLinks input={offerLinkInput(best, a.origin)} price={best.price} mainLabel="Ver melhor preço" /></div>}
+          {a.serpapi_status === "monthly_limit" && !best && <p className="text-xs text-muted-foreground" role="status">Reserva Google Voos: limite do mês atingido</p>}
+          {best && <div className="space-y-1"><p className="text-sm font-medium">{airlineText(best.airline_name, best.airline, best.flight_number_label)}</p><LiveBadge source={best.source} /><EngineLinks input={offerLinkInput(best, a.origin)} price={best.price} mainLabel="Ver melhor preço" /></div>}
           {a.last_checked_at && !offers.length && !stats.length && <div className="space-y-2 text-sm" role="status">
             <p className="text-muted-foreground">Sem preços na fonte para essas datas ainda — continuamos verificando{salesMayNotBeOpen(departOf(a)) ? "; as vendas costumam abrir ~11 meses antes" : ""}</p>
             <EngineLinks input={{ origin: a.origin, destination: a.destination, depart_at: departOf(a), return_at: a.search_mode === "flexible" && a.trip_days && departOf(a) ? new Date(new Date(departOf(a) ?? "").getTime() + a.trip_days * 864e5).toISOString().slice(0, 10) : a.return_date }} />

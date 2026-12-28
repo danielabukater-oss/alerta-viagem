@@ -1,4 +1,4 @@
--- Cota das fontes gratuitas de passagens (Bright Data, Kiwi, Apify, Scrape.do, HasData): sempre abaixo do limite grátis de cada uma.
+-- Cota das fontes gratuitas, agora também para hotéis. Bright Data (5.000/mês) e HasData (1.000 créditos: voo 15, hotel 10) são divididas entre voos e hotéis.
 -- Reserva atômica, contada ANTES da chamada; sem resposta do banco a função não chama a fonte.
 CREATE OR REPLACE FUNCTION public.fonte_voo_reserve(p_fonte text, p_bloqueio text DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
@@ -8,7 +8,7 @@ DECLARE
   lim_dia integer; lim_mes integer; hoje integer; mes integer;
 BEGIN
   SELECT l.dia, l.mes INTO lim_dia, lim_mes FROM (VALUES
-    ('brightdata', 150, 4500), ('kiwi', 40, 1000), ('apify', 40, 1000), ('scrapedo', 6, 90), ('hasdata', 4, 60)
+    ('brightdata', 90, 2500), ('brightdata_hotel', 70, 2000), ('kiwi', 40, 1000), ('apify', 40, 1000), ('scrapedo', 6, 90), ('hasdata', 3, 40), ('hasdata_hotel', 2, 30)
   ) AS l(fonte, dia, mes) WHERE l.fonte = p_fonte;
   IF lim_dia IS NULL THEN RAISE EXCEPTION 'Fonte desconhecida'; END IF;
   PERFORM pg_advisory_xact_lock(hashtext('fonte_voo_' || p_fonte));

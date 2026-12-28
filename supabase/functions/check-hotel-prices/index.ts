@@ -1,10 +1,11 @@
 // check-hotel-prices — busca e monitoramento de preços de hotel (fases 3, 5 e 6).
 // Fontes (custo zero): (A) site oficial / motor de reservas por fetch simples,
-// (B) backup Xotelo /api/rates gratuito (sem RapidAPI), (C) links de busca externa.
+// (B) Xotelo /api/rates gratuito (sem RapidAPI) e, sem tarifa nela, Google Hotéis por Bright Data/HasData, (C) links de busca externa.
 // Modos: {preview} = BUSCAR AGORA; {alert_id} = atualizar 1 alerta; sem body = cron
 // (só roda se app_settings.hoteis_liberado = true). Avisos por CallMeBot (WhatsApp) e Brevo (e-mail).
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { CHAVE_PUBLICA, CHAVE_SERVIDOR, SITE } from "../_shared/ambiente.ts";
+import { cabeNoGoogle, criarFontesHotel, ORDEM_HOTEL, type Tarifa } from "../_shared/precoHotel.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -257,6 +258,25 @@ export async function xotelo(key: string, p: Pedido): Promise<{ code: string; na
     .map((x: any) => ({ code: String(x.code || x.name), name: String(x.name || x.code), rate: x.rate }));
 }
 
+// ---------- (B2) Google Hotéis por fontes gratuitas, só quando a Xotelo não tem tarifa ----------
+
+const google = criarFontesHotel({ brightdata: Deno.env.get("BRIGHTDATA_API_KEY"), zona: Deno.env.get("BRIGHTDATA_ZONE"), hasdata: Deno.env.get("HASDATA_API_KEY") });
+async function precoGoogle(admin: SupabaseClient, hotel: any, p: Pedido): Promise<{ tarifas: Tarifa[]; erro: string | null }> {
+  let erro: string | null = null;
+  if (!cabeNoGoogle(p)) return { tarifas: [], erro };
+  for (const f of ORDEM_HOTEL) {
+    if (!google.ligada(f)) continue;
+    // Conta antes de chamar; sem resposta do banco, não chama (nunca passa da cota grátis).
+    const { data, error } = await admin.rpc("fonte_voo_reserve", { p_fonte: `${f}_hotel` });
+    if (error || !data?.allowed) continue;
+    const r = await google.consultar(f, hotel.name, hotel.city ?? null, p);
+    if (r.bloqueio) await admin.rpc("fonte_voo_reserve", { p_fonte: `${f}_hotel`, p_bloqueio: r.bloqueio });
+    if (r.tarifas.length) return { tarifas: r.tarifas, erro: null };
+    erro = r.erro ?? `sem tarifas para ${p.check_in} → ${p.check_out}`;
+  }
+  return { tarifas: [], erro };
+}
+
 // ---------- combinações de datas (flexíveis) ----------
 
 function addDias(d: string, n: number): string {
@@ -302,7 +322,7 @@ export async function buscar(admin: SupabaseClient, hotel: any, datas: { check_i
   const meta = (p: Pedido) => ({ currency: "BRL", checked_at: agora, check_in: p.check_in, check_out: p.check_out, pensao: NAO_INFORMADO, estacionamento: NAO_INFORMADO, cancelamento: NAO_INFORMADO });
   const pedidos: Pedido[] = datas.map((d) => ({ ...d, ...base }));
 
-  // (B) Backup Xotelo — para cada combinação (é a única fonte com preço numérico)
+  // (B) Backup Xotelo — para cada combinação (fonte principal de preço)
   if (hotel.tripadvisor_key) {
     fontes.push("Xotelo (OTAs)");
     const [g, d] = String(hotel.tripadvisor_key).split("-");
@@ -318,6 +338,17 @@ export async function buscar(admin: SupabaseClient, hotel: any, datas: { check_i
         erros.push({ fonte: "Xotelo", erro: (e as Error).message });
       }
     }
+  }
+
+  // (B2) Datas que ficaram sem preço: Google Hotéis, até 3 por verificação para poupar a cota.
+  const semPreco = pedidos.filter((p) => !ofertas.some((o) => o.check_in === p.check_in && o.check_out === p.check_out)).slice(0, 3);
+  if (semPreco.length && ORDEM_HOTEL.some((f) => google.ligada(f))) {
+    fontes.push("Google Hotéis");
+    await Promise.all(semPreco.map(async (p) => {
+      const r = await precoGoogle(admin, hotel, p);
+      for (const t of r.tarifas) ofertas.push({ ...meta(p), source: `${t.site} (Google Hotéis)`, tipo: "ota_api", price_night: t.diaria, price_total: t.total, url: t.url ?? linksExternos(hotel.name, hotel.city, p)[0]?.url ?? null, promo_text: null });
+      if (!r.tarifas.length && r.erro) erros.push({ fonte: "Google Hotéis", erro: r.erro });
+    }));
   }
 
   // Combinação de referência: a mais barata encontrada, senão a primeira.

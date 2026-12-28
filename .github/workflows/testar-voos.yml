@@ -1,10 +1,13 @@
 # Teste ao vivo das fontes de preço de passagens, com as chaves de verdade. Só roda à mão e só mostra preços públicos.
-name: Testar fontes de voos
+name: Testar fontes de preços
 on:
   workflow_dispatch:
     inputs:
       rotas:
         description: "Rotas: ORIGEM-DESTINO-IDA-VOLTA separadas por ; (ex.: SAO-MDZ-2027-05-10-2027-05-17)"
+        required: false
+      hoteis:
+        description: "Hotéis: nome|cidade|entrada|saída separados por ; (ex.: Copacabana Palace|Rio de Janeiro|2027-03-10|2027-03-12)"
         required: false
 permissions:
   contents: read
@@ -19,6 +22,7 @@ jobs:
       - run: npx --yes tsx@4 scripts/testar-voos.ts
         env:
           ROTAS: ${{ inputs.rotas }}
+          HOTEIS: ${{ inputs.hoteis }}
           BRIGHTDATA_API_KEY: ${{ secrets.BRIGHTDATA_API_KEY }}
           BRIGHTDATA_ZONE: ${{ secrets.BRIGHTDATA_ZONE }}
           APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}

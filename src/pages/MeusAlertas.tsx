@@ -14,7 +14,7 @@ import HeroSecao from "@/components/HeroSecao";
 import CampoNumero from "@/components/CampoNumero";
 import { useFlightAlerts, destLabel, departOf } from "@/components/AlertsPanel";
 import { offerLinkInput } from "@/components/OfferCard";
-import { allLinks, flightNumberText } from "@/lib/flightLinks";
+import { allLinks, flightNumberText, fonteAoVivo } from "@/lib/flightLinks";
 import { exportarPdf } from "@/lib/exportarPdf";
 import { atingiuAlvoVoo, passageirosDe, rotuloAlvoVoo } from "@/lib/alvo";
 import { fmtDuplo, garantirCotacao, textoCotacao, useCambio } from "@/lib/cambio";
@@ -146,7 +146,7 @@ export default function MeusAlertas() {
           ["Ida", `${horaVoo(o.out_depart ?? o.depart_at)}${o.out_arrive ? ` → chega ${horaVoo(o.out_arrive)}` : ""}${duracaoMin(o.out_duration_min) ? ` · ${duracaoMin(o.out_duration_min)}` : ""}${paradasTxt(o.out_transfers ?? o.transfers, o.stops_out) ? ` · ${paradasTxt(o.out_transfers ?? o.transfers, o.stops_out)}` : ""}`],
           ...(o.return_at ? [["Volta", `${horaVoo(o.back_depart ?? o.return_at)}${o.back_arrive ? ` → chega ${horaVoo(o.back_arrive)}` : ""}${duracaoMin(o.back_duration_min) ? ` · ${duracaoMin(o.back_duration_min)}` : ""}${paradasTxt(o.back_transfers, o.stops_back) ? ` · ${paradasTxt(o.back_transfers, o.stops_back)}` : ""}`]] : []),
           ["Preço por pessoa", dinheiro(o.price)],
-          ["Fonte do preço", o.source === "google_live" ? "Google Voos (ao vivo)" : o.source === "combo_one_way" ? "Travelpayouts (ida e volta separadas)" : "Travelpayouts"],
+          ["Fonte do preço", fonteAoVivo(o.source) ? fonteAoVivo(o.source)! : o.source === "combo_one_way" ? "Travelpayouts (ida e volta separadas)" : "Travelpayouts"],
         ] as [string, string][]) : [["Oferta", "ainda sem oferta encontrada"] as [string, string]]),
         ["Bagagem / escalas pedidas", (() => {
           const ex = a as unknown as { checked_baggage?: string | null; max_stops?: string | null };

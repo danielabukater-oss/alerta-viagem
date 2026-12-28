@@ -2,14 +2,14 @@ import { ChevronDown, ExternalLink, TrendingDown, TrendingUp, CalendarClock } fr
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { brl, ENGINES, flightNumberText, getPreferredLink, shortDate, type Engine, type FlightLinksInput } from "@/lib/flightLinks";
+import { brl, ENGINES, flightNumberText, fonteAoVivo, getPreferredLink, shortDate, type Engine, type FlightLinksInput } from "@/lib/flightLinks";
 import { usePreferredEngine } from "@/hooks/usePreferredEngine";
 
 export type FlightOffer = {
   origin?: string; destination: string; city?: string; depart_at: string | null; return_at: string | null;
   days?: number | null; price: number; airline?: string | null; airline_name?: string | null; airline_site?: string | null; one_way_fallback?: boolean;
   transfers?: number; link?: string | null; flight_number_label?: string | null; near_date?: boolean; source?: string;
-  primary_link?: string | null; google_flights_url?: string | null; skyscanner_url?: string | null; momondo_url?: string | null; kayak_url?: string | null; decolar_url?: string | null;
+  primary_link?: string | null; google_flights_url?: string | null; skyscanner_url?: string | null; momondo_url?: string | null; kayak_url?: string | null; decolar_url?: string | null; kiwi_url?: string | null;
   out_depart?: string | null; out_arrive?: string | null; out_duration_min?: number | null; out_transfers?: number | null;
   stops_out?: Array<{ code: string; name?: string }>;
   back_depart?: string | null; back_arrive?: string | null; back_duration_min?: number | null; back_transfers?: number | null;
@@ -21,13 +21,13 @@ export type AirlinePrice = {
   code?: string | null; name?: string | null; site?: string | null; price: number; depart?: string | null; return?: string | null;
   transfers?: number | null; stops?: Array<{ code: string; name?: string }>; destination?: string; city?: string; link?: string | null;
   flight_number_label?: string | null; near_date?: boolean; one_way_fallback?: boolean; primary_link?: string | null; google_flights_url?: string | null;
-  skyscanner_url?: string | null; momondo_url?: string | null; kayak_url?: string | null; decolar_url?: string | null;
+  skyscanner_url?: string | null; momondo_url?: string | null; kayak_url?: string | null; decolar_url?: string | null; kiwi_url?: string | null;
 };
 
 export const offerLinkInput = (o: FlightOffer, origin: string): FlightLinksInput => ({
   origin: o.origin || origin, destination: o.destination, depart_at: o.depart_at, return_at: o.return_at,
   google_flights_url: o.google_flights_url, skyscanner_url: o.skyscanner_url, momondo_url: o.momondo_url,
-  kayak_url: o.kayak_url, decolar_url: o.decolar_url, airline_site: o.airline_site,
+  kayak_url: o.kayak_url, decolar_url: o.decolar_url, airline_site: o.airline_site, kiwi_url: o.kiwi_url,
 });
 /** Entrada de links para o melhor preço de uma resposta da busca (oferta mais barata ou links best_*). */
 export type SearchResult = { offers?: FlightOffer[] | null; other_dates?: FlightOffer[] | null; best_price?: number | null; best_link?: string | null; best_google_flights_url?: string | null;
@@ -80,7 +80,7 @@ function Leg({ label, depart, arrive, minutes, count, stops, from, to }: { label
 export const NearBadge = () => <Badge variant="outline" className="border-secondary/50 text-secondary"><CalendarClock className="h-3 w-3 mr-1" aria-hidden />Data próxima</Badge>;
 export const OneWayBadge = () => <Badge variant="outline">Só ida</Badge>;
 export const ComboBadge = () => <Badge variant="outline" title="Preço da ida + preço da volta, compradas como duas passagens só ida">Ida e volta separadas</Badge>;
-export const GoogleLiveBadge = () => <Badge variant="outline" className="text-accent">Google Voos (ao vivo)</Badge>;
+export const LiveBadge = ({ source }: { source?: string | null }) => fonteAoVivo(source) ? <Badge variant="outline" className="text-accent">{fonteAoVivo(source)}</Badge> : null;
 
 export default function OfferCard({ offer: o, origin }: { offer: FlightOffer; origin: string }) {
   const days = o.days ?? (o.depart_at && o.return_at ? Math.round((new Date(o.return_at).getTime() - new Date(o.depart_at).getTime()) / 864e5) : null);
@@ -89,7 +89,7 @@ export default function OfferCard({ offer: o, origin }: { offer: FlightOffer; or
     <div className="flex flex-wrap items-start justify-between gap-2">
       <div className="min-w-0"><p className="text-xl sm:text-2xl font-bold text-accent">{brl(o.price)}</p>
         <p className="font-semibold break-words">{airlineText(o.airline_name, o.airline, o.flight_number_label)}</p></div>
-      <div className="text-right space-y-1"><p className="text-sm text-muted-foreground">{o.city || o.destination}{o.city && ` (${o.destination})`}</p><div className="flex flex-wrap justify-end gap-1">{o.source === "google_live" && <GoogleLiveBadge />}{o.source === "combo_one_way" && <ComboBadge />}{o.one_way_fallback && <OneWayBadge />}{o.near_date && <NearBadge />}</div></div>
+      <div className="text-right space-y-1"><p className="text-sm text-muted-foreground">{o.city || o.destination}{o.city && ` (${o.destination})`}</p><div className="flex flex-wrap justify-end gap-1"><LiveBadge source={o.source} />{o.source === "combo_one_way" && <ComboBadge />}{o.one_way_fallback && <OneWayBadge />}{o.near_date && <NearBadge />}</div></div>
     </div>
     <Leg label="Ida" depart={o.out_depart || o.depart_at} arrive={o.out_arrive} minutes={o.out_duration_min} count={o.out_transfers ?? o.transfers ?? 0} stops={o.stops_out} from={o.origin || origin} to={o.destination} />
     {(o.back_depart || o.return_at) && <Leg label="Volta" depart={o.back_depart || o.return_at} arrive={o.back_arrive} minutes={o.back_duration_min} count={o.back_transfers ?? 0} stops={o.stops_back} from={o.destination} to={o.origin || origin} />}
@@ -104,7 +104,7 @@ export default function OfferCard({ offer: o, origin }: { offer: FlightOffer; or
 export function AirlineTable({ rows, origin }: { rows: AirlinePrice[]; origin: string }) {
   const { engine } = usePreferredEngine();
   if (!rows.length) return null;
-  const items = rows.map((r) => ({ r, p: getPreferredLink({ origin, destination: r.destination || "", depart_at: r.depart, return_at: r.return, google_flights_url: r.google_flights_url, skyscanner_url: r.skyscanner_url, momondo_url: r.momondo_url, kayak_url: r.kayak_url, decolar_url: r.decolar_url, airline_site: r.site }, engine) }));
+  const items = rows.map((r) => ({ r, p: getPreferredLink({ origin, destination: r.destination || "", depart_at: r.depart, return_at: r.return, google_flights_url: r.google_flights_url, skyscanner_url: r.skyscanner_url, momondo_url: r.momondo_url, kayak_url: r.kayak_url, decolar_url: r.decolar_url, airline_site: r.site, kiwi_url: r.kiwi_url }, engine) }));
   const name = (r: AirlinePrice) => `${r.name || r.code || "Não informada"}${r.name && r.code ? ` (${r.code})` : ""}`;
   const dates = (r: AirlinePrice) => `${shortDate(r.depart)}${r.return ? ` – ${shortDate(r.return)}` : ""}`;
   return <div className="space-y-2 min-w-0"><h4 className="font-semibold">Menor preço por companhia</h4>
@@ -129,7 +129,7 @@ export function OfferRow({ offer: o, origin }: { offer: FlightOffer; origin: str
         <span className="text-lg font-bold text-accent shrink-0">{brl(o.price)}</span>
         <span className="min-w-0 flex-1 text-sm"><span className="font-medium break-words">{o.airline_name || o.airline || "Companhia não informada"}{o.airline_name && o.airline ? ` (${o.airline})` : ""}</span>
           <span className="block text-xs text-muted-foreground">{flightNumberText(o.flight_number_label)} · {shortDate(o.depart_at)}{o.return_at ? ` – ${shortDate(o.return_at)}` : ""} · {stops ? `${stops} parada${stops === 1 ? "" : "s"}` : "Direto"}{o.origin && o.origin !== origin ? ` · saindo de ${o.origin}` : ""}</span></span>
-        {o.source === "google_live" && <GoogleLiveBadge />}{o.source === "combo_one_way" && <ComboBadge />}{o.one_way_fallback && <OneWayBadge />}{o.near_date && <NearBadge />}
+        <LiveBadge source={o.source} />{o.source === "combo_one_way" && <ComboBadge />}{o.one_way_fallback && <OneWayBadge />}{o.near_date && <NearBadge />}
         {/* No celular os botões vão para a linha de baixo: ao lado, o nome da companhia quebrava no meio. */}
         <span className="flex w-full items-center justify-between gap-2 sm:ml-auto sm:w-auto">
           <span className="text-xs text-primary flex items-center">Detalhes<ChevronDown className="h-3 w-3 ml-0.5 transition-transform group-open:rotate-180" aria-hidden /></span>

@@ -2,7 +2,8 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { CHAVE_PUBLICA, CHAVE_SERVIDOR, SITE } from "../_shared/ambiente.ts";
 const corsHeaders = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-cron-secret", "Access-Control-Allow-Methods": "POST, OPTIONS" };
 import { compatibleOffers, mergeOfferLevels, priceSummary } from "./offerSelection.ts";
-import { createSerpReserve } from "./serpReserve.ts";
+import { airportsFor, createSerpReserve, reserveDates } from "./serpReserve.ts";
+import { criarFontes, emOrdem, ORDEM, type Fonte, type Linha, type Pedido } from "./fontes.ts";
 
 const FREQ_MS: Record<string, number> = { "6h": 6 * 3600e3, "12h": 12 * 3600e3, "24h": 24 * 3600e3 };
 const DAY = 24 * 3600e3;
@@ -50,7 +51,7 @@ type Offer = {
   flight_number: string | null; raw_link: string | null; link: string; flight_number_label: string; primary_link: string;
   google_flights_url: string; skyscanner_url: string; momondo_url: string; kayak_url: string; decolar_url: string; near_date: boolean; source: string; dd?: number;
   year_avg?: number | null; year_min?: number | null; year_samples?: number; year_basis?: string; one_way_fallback?: boolean;
-  price_out?: number; price_back?: number; back_airline?: string | null;
+  price_out?: number; price_back?: number; back_airline?: string | null; kiwi_url?: string | null; provider?: string;
 };
 type MonthStat = { month: string; avg: number; min: number; samples: number };
 type Raw = { price: number; month: string; dest: string };
@@ -250,6 +251,23 @@ function serpLive(db: any, a: any, scheduled: boolean) {
   return serpRunner(a, scheduled);
 }
 
+// ---------- Outras fontes gratuitas (fontes.ts), na ordem ORDEM ----------
+const fontes = criarFontes({ brightdata: Deno.env.get("BRIGHTDATA_API_KEY"), zona: Deno.env.get("BRIGHTDATA_ZONE"), apify: Deno.env.get("APIFY_TOKEN"), scrapedo: Deno.env.get("SCRAPEDO_TOKEN"), hasdata: Deno.env.get("HASDATA_API_KEY") }, airportsFor);
+const fontesCache = new Map<string, { em: number; linhas: Linha[] }>();
+async function consultarFonte(db: any, f: Exclude<Fonte, "serpapi">, p: Pedido): Promise<Linha[]> {
+  if (!fontes.ligada(f)) return [];
+  const ck = `${f}|${JSON.stringify(p)}`, g = fontesCache.get(ck);
+  if (g && Date.now() - g.em < 6 * 3600e3) return g.linhas;
+  // Conta a busca ANTES de chamar; sem resposta do banco, não chama (nunca passa da cota grátis).
+  const { data, error } = await db.rpc("fonte_voo_reserve", { p_fonte: f });
+  if (error || !data?.allowed) { console.log(`[${f}] pulada: ${error ? "cota indisponível" : data?.reason}`); return []; }
+  const r = await fontes.consultar(f, p);
+  console.log(`[${f}] ${p.origem}→${p.destino} ${p.ida}: ${r.ok ? `${r.linhas.length} voos` : `falhou (${r.erro})`}`);
+  if (r.bloqueio) await db.rpc("fonte_voo_reserve", { p_fonte: f, p_bloqueio: r.bloqueio });
+  if (r.ok) fontesCache.set(ck, { em: Date.now(), linhas: r.linhas });
+  return r.linhas;
+}
+
 // ---------- Variações de aeroporto/cidade ----------
 const NEARBY: Record<string, string[]> = { SAO: ["VCP"], GRU: ["VCP"], CGH: ["VCP"], VCP: ["SAO"], MIA: ["FLL"], FLL: ["MIA"],
   // Cidades sem voo comercial regular: procura nos aeroportos que atendem a região.
@@ -433,12 +451,23 @@ async function search(supabase: any, a: any, tp: string, marker?: string, maxDes
   console.log("Linhas por endpoint:", JSON.stringify(counts), `candidatos=${cands.length} ofertas=${all.length}`);
 
   if (!compatibleOffers(all, wantRet).filter((o) => o.source !== "month_stats").length && dests[0]) {
-    const reserve = await serpLive(supabase, { ...a, destination: dests[0] }, scheduled);
-    serpStatus = reserve.status;
-    for (const o of reserve.rows) {
-      if (!stopsOk(o)) continue;
+    const datas = cedo ? null : reserveDates(a);
+    const noites = flex && tripDays ? { noitesDe: Math.max(1, tripDays - tripFlex), noitesAte: tripDays + tripFlex } : { noitesDe: null, noitesAte: null };
+    const serve = (rows: any[]) => rows.filter((o) => stopsOk(o) && (!wantRet || !!o.return_at));
+    const achado = !datas ? { fonte: null, linhas: [] as any[] } : await emOrdem<any>(ORDEM.map((fonte) => ({ fonte, buscar: async () => {
+      if (fonte === "serpapi") {
+        const reserve = await serpLive(supabase, { ...a, destination: dests[0] }, scheduled);
+        serpStatus = reserve.status;
+        return serve(reserve.rows);
+      }
+      return serve(await consultarFonte(supabase, fonte, { origem: a.origin, destino: dests[0], ida: datas.dep, volta: datas.ret, aproximado: datas.near, maxParadas: a.max_stops,
+        periodo: flex ? { de: a.depart_from < today ? today : a.depart_from, ate: a.depart_to, ...noites } : null }));
+    } })), 45_000);
+    for (const o of achado.linhas) {
       const off = toOffer(o, o._from ?? a.origin, dests[0], flex ? null : dep0, ret0);
-      off.source = "google_live"; off.near_date = !!o._near;
+      off.source = achado.fonte === "kiwi" ? "kiwi" : "google_live"; off.near_date = !!o._near;
+      off.provider = achado.fonte ?? undefined; off.kiwi_url = o._kiwi_url ?? null;
+      if (o._layovers_back) off.stops_back = o._layovers_back;
       off.out_arrive = o._arrive ?? off.out_arrive; off.stops_out = o._layovers; off.dd = 0;
       liveOffers.push(off);
     }
@@ -605,7 +634,7 @@ async function search(supabase: any, a: any, tp: string, marker?: string, maxDes
   const by_airline = byAirlineOffers.map((o) => ({
     code: o.airline, name: o.airline_name, site: o.airline_site, price: o.price, depart: o.depart_at, return: o.return_at,
     transfers: o.transfers, stops: o.stops_out, destination: o.destination, city: o.city, link: o.link, flight_number_label: o.flight_number_label,
-    primary_link: o.primary_link, google_flights_url: o.google_flights_url, skyscanner_url: o.skyscanner_url, momondo_url: o.momondo_url, kayak_url: o.kayak_url, decolar_url: o.decolar_url, near_date: !!o.near_date, source: o.source, one_way_fallback: !!o.one_way_fallback,
+    primary_link: o.primary_link, google_flights_url: o.google_flights_url, skyscanner_url: o.skyscanner_url, momondo_url: o.momondo_url, kayak_url: o.kayak_url, decolar_url: o.decolar_url, kiwi_url: o.kiwi_url ?? null, near_date: !!o.near_date, source: o.source, one_way_fallback: !!o.one_way_fallback,
   }));
   const clean = (o: Offer) => { const { raw_link: _r, exact: _e, query_dest: _q, dd: _d, ...rest } = o; return rest; };
   const offers = topSorted.map(clean);
@@ -827,11 +856,13 @@ const stopsText = (n: number | null, st: Stop[]) => !n ? "Voo direto" : `${n} pa
 const flightTxt = (name: string, code: string | null, label: string) => `Companhia: ${name} (${code ?? "—"}) · ${/^Nº/.test(label) ? label : `Voo ${label}`}`;
 
 const ENG_LABEL: Record<string, string> = { google: "Google Voos", skyscanner: "Skyscanner", momondo: "Momondo", kayak: "Kayak", decolar: "Decolar", airline: "Site da companhia" };
-type LinkSet = { google_flights_url: string; skyscanner_url: string; momondo_url: string; kayak_url: string; decolar_url: string; airline_site?: string; site?: string };
+type LinkSet = { google_flights_url: string; skyscanner_url: string; momondo_url: string; kayak_url: string; decolar_url: string; kiwi_url?: string | null; airline_site?: string; site?: string };
 function engLinks(o: LinkSet) {
   return { google: o.google_flights_url, skyscanner: o.skyscanner_url, momondo: o.momondo_url, kayak: o.kayak_url, decolar: o.decolar_url, airline: o.airline_site || o.site || "" } as Record<string, string>;
 }
 function prefLink(o: LinkSet, eng: string) {
+  // Preço da Kiwi só existe na Kiwi: o botão principal abre a oferta lá.
+  if (o.kiwi_url) return { key: "kiwi", label: "Kiwi.com", url: o.kiwi_url };
   const l = engLinks(o);
   const k = ENG_LABEL[eng] && l[eng] ? eng : "google";
   return { key: k, label: ENG_LABEL[k], url: l[k] };
