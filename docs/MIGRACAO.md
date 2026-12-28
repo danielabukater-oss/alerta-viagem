@@ -31,7 +31,7 @@ Cada envio para a `main` testa e publica tudo. Sem o secret `SUPABASE_ACCESS_TOK
 | `GEMINI_API_KEY` | aistudio.google.com → Get API key | preços de cruzeiros não se atualizam |
 | `SERPAPI_KEY` | serpapi.com/manage-api-key (grátis, 250 buscas/mês) | sem a reserva do Google Voos quando a Travelpayouts não tem preço |
 | `BRIGHTDATA_API_KEY` | brightdata.com, sem cartão: criar uma zona "SERP API" e copiar a API key (5.000/mês grátis) | pula para a próxima fonte (voos e hotéis) |
-| `APIFY_TOKEN` | console.apify.com → Settings → API & Integrations (US$ 5/mês grátis) | pula para a próxima fonte (voos) |
+| `APIFY_TOKEN` | console.apify.com → Settings → API & Integrations (US$ 5/mês grátis) | pula para a próxima fonte (voos); cruzeiros da Costa ficam só com o Melhores Destinos e a IA |
 | `SCRAPEDO_TOKEN` | dashboard.scrape.do (1.000 créditos/mês grátis) | pula para a próxima fonte (voos) |
 | `HASDATA_API_KEY` | app.hasdata.com (1.000 créditos/mês grátis) | última fonte fica desligada (voos e hotéis) |
 

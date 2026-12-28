@@ -81,7 +81,7 @@ const NOME_ROTINA: Record<string, { nome: string; site: string; quando: string }
   "check-hotel-prices-hourly": { nome: "Preços de hotéis (Xotelo + site oficial)", site: "Hotéis", quando: "a cada hora (minuto 15)" },
   "pausar-alertas-encerrados": { nome: "Pausar alertas com período encerrado", site: "Passagens", quando: "todo dia às 03:07" },
   "check-cruise-alerts-daily": { nome: "Comparar alvos e avisar", site: "Cruzeiros", quando: "todo dia às 08:41" },
-  "atualizar-cruzeiros-semanal": { nome: "Preços com IA (Gemini grátis)", site: "Cruzeiros", quando: "segunda às 06:47" },
+  "atualizar-cruzeiros-semanal": { nome: "Preços de cruzeiros (fontes grátis todo dia, IA 1x por semana)", site: "Cruzeiros", quando: "todo dia às 06:47" },
   "callmebot": { nome: "Números do robô do WhatsApp", site: "Todos", quando: "a cada 5 minutos" },
 };
 
@@ -306,8 +306,8 @@ const Gerencia = () => {
                 ["Leituras de site oficial hoje", m.hoteis.leituras_site_hoje],
                 ["Avisos enviados (7 dias)", m.hoteis.avisos_7d],
               ]} />
-            <CartaoSaude titulo="Cruzeiros — preços (semanal)" Icone={Ship} saude={saudeCruzeiros}
-              motivo={saudeCruzeiros === "atencao" ? "Sem preço novo há mais de 8 dias: veja a última rodada da IA dos cruzeiros (abaixo)." : saudeCruzeiros === "erro" ? "Sem preço novo há mais de 14 dias." : undefined}
+            <CartaoSaude titulo="Cruzeiros — preços" Icone={Ship} saude={saudeCruzeiros}
+              motivo={saudeCruzeiros === "atencao" ? "Sem preço novo há mais de 8 dias: veja a última rodada das fontes de cruzeiros (abaixo)." : saudeCruzeiros === "erro" ? "Sem preço novo há mais de 14 dias." : undefined}
               linhas={[
                 ["Último preço gravado", `${haQuanto(m.cruzeiros.ultimo_preco)} (${dataHora(m.cruzeiros.ultimo_preco)})`],
                 ["Preços novos (7 dias)", m.cruzeiros.precos_7d],

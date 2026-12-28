@@ -1,3 +1,4 @@
+// Todo dia: preços por fontes gratuitas sem IA (fontes.ts). Uma vez por semana, para o que sobrar, a parte com IA abaixo.
 // Atualização semanal dos PREÇOS de cruzeiros pelo próprio site, com IA de uso pequeno e limitado
 // (pedido do Daniel, 06/12/2026): Gemini grátis (chave própria GEMINI_API_KEY); se falhar ou passar do limite,
 // nenhuma IA: o site segue só com os dados que já tem.
@@ -15,6 +16,7 @@ import {
   configDoMes, escolherPaginas, escolherProvedor, lerResposta, montarPergunta, robotsPermite, textoDeHtml,
   type ConfigIa, type PaginaCandidata, type Provedor, type SaidaRef,
 } from "./logica.ts";
+import { escolherNovos, lerCPC, lerFeed, lerTabelasMD, navioIgual, PAGINAS_MD, SEM_IA, type Achado, type SaidaBase, type Ultimo } from "./fontes.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -74,7 +76,86 @@ function rotuloFonte(url: string): string {
   return h;
 }
 
+/** Lê a tabela inteira em páginas (o Supabase devolve no máximo 1000 linhas por consulta). */
+// deno-lint-ignore no-explicit-any
+async function lerTudo(pagina: (de: number, ate: number) => any): Promise<any[]> {
+  // deno-lint-ignore no-explicit-any
+  const out: any[] = [];
+  for (let de = 0; de < 20000; de += 1000) {
+    const { data, error } = await pagina(de, de + 999);
+    if (error) throw new Error(error.message);
+    out.push(...(data ?? []));
+    if ((data ?? []).length < 1000) break;
+  }
+  return out;
+}
+
+async function fontesGratuitas(db: SupabaseClient) {
+  const agora = Date.now(), hoje = hojeSP(), erros: string[] = [];
+  const base = await lerTudo((de, ate) => db.from("cruise_sailings").select("id, ship, embark_date, nights, kind").gte("embark_date", hoje).neq("kind", "escala").order("id").range(de, ate)) as (SaidaBase & { kind: string })[];
+  const ultimo = new Map<string, Ultimo>();
+  for (const p of await lerTudo((de, ate) => db.from("cruise_prices").select("sailing_id, price, currency, source, observed_at").not("sailing_id", "is", null).order("observed_at", { ascending: false }).order("id").range(de, ate)))
+    if (!ultimo.has(p.sailing_id)) ultimo.set(p.sailing_id, { ...p, price: Number(p.price) });
+  const { data: al } = await db.from("cruise_alerts").select("sailing_id, best_sailing_id").eq("status", "ativo");
+  const comAlerta = new Set((al ?? []).flatMap((a) => [a.sailing_id, a.best_sailing_id]).filter(Boolean) as string[]);
+  const achados: Achado[] = [];
+
+  // 1) Melhores Destinos: tabelas em reais.
+  for (const pg of PAGINAS_MD) {
+    try { achados.push(...lerTabelasMD(await baixarPagina(pg.url), pg.url, pg.navio, agora)); } catch (e) { erros.push(`${pg.url}: ${(e as Error).message}`); }
+  }
+
+  // 2) Cruise Price Check: América do Sul e, para o resto, os navios que têm alerta. Sem chave; mostrar com link para a página da saída.
+  const cpc = async (q: Record<string, string>, maxPg: number) => {
+    for (let page = 1, total = 1; page <= Math.min(total, maxPg); page++) {
+      const r = await fetch(`https://cruisepricecheck.com/api/v1/cruises?${new URLSearchParams({ currency: "USD", limit: "25", ...q, page: String(page) })}`, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(12000) });
+      if (!r.ok) throw new Error(`Cruise Price Check respondeu ${r.status}`);
+      const l = lerCPC(await r.json()); total = l.paginas; achados.push(...l.achados);
+    }
+  };
+  try {
+    await cpc({ region: "south-america" }, 15);
+    const cobertas = escolherNovos(achados, base, ultimo, agora).cobertas;
+    const navios = [...new Set(base.filter((s) => comAlerta.has(s.id) && !cobertas.has(s.id)).map((s) => s.ship))].slice(0, 6);
+    for (const ship of navios) try { await cpc({ ship }, 3); } catch { /* companhia que esta fonte não cobre */ }
+  } catch (e) { erros.push((e as Error).message); }
+
+  // 3) CruiseFeed na Apify (crédito grátis): até 2 navios da temporada sem preço há mais de 6 dias.
+  const token = Deno.env.get("APIFY_TOKEN");
+  if (token) {
+    const cobertas = escolherNovos(achados, base, ultimo, agora).cobertas;
+    const velho = (s: SaidaBase) => !cobertas.has(s.id) && agora - Date.parse(ultimo.get(s.id)?.observed_at ?? "2000-01-01") > 6 * 864e5;
+    const falta = new Map<string, number>();
+    for (const s of base) if (s.kind === "temporada" && velho(s) && !base.some((o) => navioIgual(o.ship, s.ship) && !velho(o))) falta.set(s.ship, (falta.get(s.ship) ?? 0) + (comAlerta.has(s.id) ? 100 : 1));
+    for (const [shipName] of [...falta].sort((a, b) => b[1] - a[1]).slice(0, 2)) {
+      const { data: vaga, error } = await db.rpc("fonte_voo_reserve", { p_fonte: "apify_cruzeiro" });
+      if (error || !vaga?.allowed) break;
+      try {
+        const r = await fetch("https://api.apify.com/v2/acts/vulnv~cruise-data-feed/run-sync-get-dataset-items?timeout=40&maxTotalChargeUsd=0.25", { method: "POST", signal: AbortSignal.timeout(45000),
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ shipName, departureDateFrom: hoje, maxResults: 30 }) });
+        if (!r.ok) throw new Error(`CruiseFeed respondeu ${r.status}`);
+        achados.push(...lerFeed(await r.json(), agora));
+      } catch (e) { erros.push((e as Error).message); }
+    }
+  }
+
+  const { novos, cobertas } = escolherNovos(achados, base, ultimo, agora);
+  if (novos.length) { const { error } = await db.from("cruise_prices").insert(novos); if (error) throw new Error(error.message); }
+  const porFonte: Record<string, number> = {};
+  for (const n of novos) porFonte[n.source] = (porFonte[n.source] ?? 0) + 1;
+  const r = { quando: new Date().toISOString(), saidas: base.length, com_fonte: cobertas.size, precos_novos: novos.length, por_fonte: porFonte, erros: erros.slice(0, 5) };
+  console.log("Fontes de cruzeiros:", JSON.stringify(r));
+  return r;
+}
+
 async function rodar(db: SupabaseClient, forcar: boolean) {
+  let fontes: Record<string, unknown>;
+  try { fontes = await fontesGratuitas(db); } catch (e) { fontes = { erro: (e as Error).message }; console.error("Fontes de cruzeiros:", (e as Error).message); }
+  await db.from("app_settings").upsert({ key: "fontes_cruzeiros", value: fontes, updated_at: new Date().toISOString() }, { onConflict: "key" });
+  return { fontes, ...await rodarIa(db, forcar) };
+}
+
+async function rodarIa(db: SupabaseClient, forcar: boolean) {
   const inicio = Date.now();
   let c = await lerConfig(db);
   if (!forcar && c.ultima && Date.now() - Date.parse(c.ultima) < 6 * 864e5) return { pulado: "já rodou nesta semana", ultima: c.ultima };
@@ -87,9 +168,9 @@ async function rodar(db: SupabaseClient, forcar: boolean) {
   if (error) throw new Error(error.message);
   const ids = (saidas ?? []).map((s) => s.id);
   const { data: precos } = ids.length
-    ? await db.from("cruise_prices").select("sailing_id, price, currency, source_url, observed_at").in("sailing_id", ids).order("observed_at", { ascending: false }).limit(10000)
-    : { data: [] as { sailing_id: string; price: number; currency: string; source_url: string | null; observed_at: string }[] };
-  const ultimo = new Map<string, { price: number; currency: string; source_url: string | null; observed_at: string }>();
+    ? await db.from("cruise_prices").select("sailing_id, price, currency, source, source_url, observed_at").in("sailing_id", ids).order("observed_at", { ascending: false }).limit(10000)
+    : { data: [] as { sailing_id: string; price: number; currency: string; source: string; source_url: string | null; observed_at: string }[] };
+  const ultimo = new Map<string, { price: number; currency: string; source: string; source_url: string | null; observed_at: string }>();
   for (const p of precos ?? []) if (p.sailing_id && !ultimo.has(p.sailing_id)) ultimo.set(p.sailing_id, p);
   const { data: alertas } = await db.from("cruise_alerts").select("sailing_id, best_sailing_id").eq("status", "ativo");
   const comAlerta = new Set((alertas ?? []).flatMap((a) => [a.sailing_id, a.best_sailing_id]).filter(Boolean) as string[]);
@@ -97,7 +178,9 @@ async function rodar(db: SupabaseClient, forcar: boolean) {
   const porPagina = new Map<string, PaginaCandidata>();
   for (const s of saidas ?? []) {
     const u = ultimo.get(s.id);
-    const url = (u?.source_url || s.source_url || "").trim();
+    const pronta = !!u && SEM_IA.includes(u.source);
+    if (pronta && Date.now() - Date.parse(u.observed_at) < 8 * 864e5) continue; // já tem preço recente sem IA
+    const url = ((pronta ? null : u?.source_url) || s.source_url || "").trim();
     if (!url) continue;
     const pg = porPagina.get(url) ?? { url, saidas: [] as SaidaRef[], temAlerta: false, ultimoPreco: null as string | null };
     if (pg.saidas.length < 60) pg.saidas.push({ id: s.id, ship: s.ship, embark_port: s.embark_port, embark_date: s.embark_date, nights: s.nights });
@@ -113,7 +196,7 @@ async function rodar(db: SupabaseClient, forcar: boolean) {
   const novos: Record<string, unknown>[] = [];
 
   for (const pg of escolhidas) {
-    if (Date.now() - inicio > 110_000) { r.erros.push("tempo esgotado: resto fica para a próxima semana"); break; }
+    if (Date.now() - inicio > 60_000) { r.erros.push("tempo esgotado: resto fica para a próxima semana"); break; }
     let texto: string;
     try { texto = textoDeHtml(await baixarPagina(pg.url)); } catch (e) { r.erros.push(`${pg.url}: ${(e as Error).message}`); continue; }
     if (texto.length < 200) { r.erros.push(`${pg.url}: página sem texto`); continue; }

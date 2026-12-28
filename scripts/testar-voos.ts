@@ -45,3 +45,18 @@ if (e.APP === "sim") {
     for (const o of (j.offers ?? []).slice(0, 3)) console.log(`    R$ ${o.price} · fonte ${o.source}${o.provider ? `/${o.provider}` : ""} · ${o.depart_at} → ${o.return_at}${o.kiwi_url ? " · link Kiwi" : ""}`);
   }
 }
+
+// Cruzeiros: só conta o que as fontes sem chave trazem agora e o que já está no banco do app (leitura pública).
+if (e.APP === "sim") {
+  const s = await fetch("https://danielabukater-oss.github.io/alerta-viagem/servidor.json").then((r) => r.json()) as { url: string; chave: string };
+  const ler = async (q: string) => await fetch(`${s.url}/rest/v1/${q}`, { headers: { apikey: s.chave } }).then((r) => r.json()) as any[];
+  const hoje = new Date().toISOString().slice(0, 10);
+  const saidas = await ler(`cruise_sailings?select=id,ship,embark_port,embark_date,nights&kind=neq.escala&embark_date=gte.${hoje}&limit=1000`);
+  const precos = await ler("cruise_prices?select=sailing_id,price,currency,basis,source,observed_at&order=observed_at.desc&limit=1000");
+  const conta: Record<string, number> = {}; for (const p of precos) conta[p.source] = (conta[p.source] ?? 0) + 1;
+  const com = new Set(precos.map((p) => p.sailing_id));
+  console.log(`\n» Cruzeiros no app: ${saidas.length} saídas futuras, ${saidas.filter((x) => com.has(x.id)).length} com preço · por fonte: ${JSON.stringify(conta)}`);
+  const nav: Record<string, string> = {}; for (const x of saidas) { const [a, b] = (nav[x.ship] ?? "0/0").split("/").map(Number); nav[x.ship] = `${a + (com.has(x.id) ? 1 : 0)}/${b + 1}`; } console.log(JSON.stringify(nav));
+  for (const p of precos.slice(0, 8)) { const x = saidas.find((y) => y.id === p.sailing_id); console.log(`    ${x?.ship} · ${x?.embark_port} · ${x?.embark_date} · ${x?.nights} noites · ${p.currency} ${p.price} · ${p.basis} · ${p.source} · ${p.observed_at}`); }
+  console.log("Última rodada:", JSON.stringify(await ler("app_settings?key=eq.fontes_cruzeiros&select=value")));
+}

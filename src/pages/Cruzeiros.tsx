@@ -32,6 +32,18 @@ import { AGRUPAMENTOS, COR_REGIAO, COR_SITUACAO, COR_TIPO, FILTROS_PADRAO, FILTR
 // As tabelas de cruzeiros ainda não estão tipadas em src/integrations/supabase/types.ts.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = supabase as any;
+/** O Supabase devolve no máximo 1000 linhas por consulta: lê em páginas. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function lerPaginas(pagina: (de: number, ate: number) => any): Promise<unknown[]> {
+  const out: unknown[] = [];
+  for (let de = 0; de < 10000; de += 1000) {
+    const { data, error } = await pagina(de, de + 999);
+    if (error) throw error;
+    out.push(...(data ?? []));
+    if ((data ?? []).length < 1000) break;
+  }
+  return out;
+}
 
 // Ordena preços em reais (outras moedas convertidas pela PTAX); sem cotação, os de outra moeda vão para o fim.
 const ordemReais = (p: Preco | null | undefined) => (p ? paraBRL(p.price, p.currency) ?? 1e12 + p.price : 2e12);
@@ -993,7 +1005,7 @@ function Temporada({ navios, saidas, precos }: { navios: Navio[]; saidas: Saida[
         };
   return (
     <div className="space-y-2">
-      <p className="text-xs text-muted-foreground">Temporada 2026/27 na costa brasileira: quando cada navio chega e vai embora. Datas e preços com fonte; o robô semanal atualiza.</p>
+      <p className="text-xs text-muted-foreground">Temporada 2026/27 na costa brasileira: quando cada navio chega e vai embora. Datas e preços com fonte; os preços são conferidos todo dia.</p>
       <Segmentado rotulo="Agrupar navios" valor={agrupado ? "sim" : "nao"} onChange={(v) => setAgrupado(v === "sim")} opcoes={[{ id: "sim", nome: "Agrupar por companhia" }, { id: "nao", nome: "Desagrupar" }]} />
       {agrupado ? cias.map(([cia, lista], i) => {
         const melhor = melhorPreco(saidas.filter((s) => s.kind !== "escala" && s.embark_date >= hoje && lista.some((n) => n.ship === s.ship)), precos);
@@ -1034,14 +1046,10 @@ export default function Cruzeiros() {
     return (data ?? []) as Navio[];
   } });
   const saidasQ = useQuery({ queryKey: ["cruise-sailings"], queryFn: async () => {
-    const { data, error } = await db.from("cruise_sailings").select("*").order("embark_date").limit(3000);
-    if (error) throw error;
-    return (data ?? []) as Saida[];
+    return await lerPaginas((de, ate) => db.from("cruise_sailings").select("*").order("embark_date").order("id").range(de, ate)) as Saida[];
   } });
   const precosQ = useQuery({ queryKey: ["cruise-prices"], queryFn: async () => {
-    const { data, error } = await db.from("cruise_prices").select("*").order("observed_at", { ascending: false }).limit(10000);
-    if (error) throw error;
-    return (data ?? []) as Preco[];
+    return await lerPaginas((de, ate) => db.from("cruise_prices").select("*").order("observed_at", { ascending: false }).order("id").range(de, ate)) as Preco[];
   } });
   const meus = useQuery({ queryKey: ["cruise-alerts", user?.id], enabled: !!user, queryFn: async () => {
     const { data, error } = await db.from("cruise_alerts").select("*").order("created_at", { ascending: false });

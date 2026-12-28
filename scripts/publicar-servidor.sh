@@ -166,6 +166,8 @@ for F in check-flight-prices check-hotel-prices check-cruise-alerts atualizar-cr
   if [ "$C" != "403" ] && ! { [ "$F" = check-flight-prices ] && [ -z "${TRAVELPAYOUTS_TOKEN:-}" ] && [ "$C" = 200 ]; }; then
     erro "A função $F respondeu $C (esperado 403)."; fi
 done
+# Preços de cruzeiros logo após publicar (não grava preço repetido).
+$SB db query --remote="$REF" --yes "select public.chamar_funcao('atualizar-cruzeiros')" > /dev/null || aviso "Não deu para atualizar os preços de cruzeiros agora; a rotina diária tenta de novo."
 echo "url=$URL" >> "$GITHUB_OUTPUT"
 echo "chave=$CHAVE" >> "$GITHUB_OUTPUT"
 echo "Servidor pronto: $URL"
