@@ -1,13 +1,23 @@
-// Teste ao vivo das fontes de voos (GitHub › Actions › Testar fontes de voos).
-const cab = { "Content-Type": "application/json", Accept: "application/json, text/event-stream" };
-const rpc = async (method: string, params: unknown, sessao?: string) => {
-  const r = await fetch("https://mcp.kiwi.com", { method: "POST", headers: { ...cab, ...(sessao ? { "Mcp-Session-Id": sessao } : {}) }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
-  return { status: r.status, sessao: r.headers.get("mcp-session-id"), texto: await r.text() };
-};
-const ini = await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "alerta-viagem", version: "1.0" } });
-console.log("initialize", ini.status, ini.sessao, ini.texto.slice(0, 1500));
-const lista = await rpc("tools/list", {}, ini.sessao ?? undefined);
-console.log("tools/list", lista.status, lista.texto.slice(0, 14000));
-const v = await rpc("tools/call", { name: "search-flight", arguments: { flyFrom: "SAO", flyTo: "MDZ", departureDate: "10/05/2027", returnDate: "17/05/2027", curr: "BRL", currency: "BRL", locale: "br" } }, ini.sessao ?? undefined);
-console.log("search-flight", v.status, v.texto.slice(0, 9000));
-export {};
+// Teste ao vivo das fontes de voos (GitHub › Actions › Testar fontes de voos). Gasta 1 busca por fonte e por rota; mostra só preços públicos.
+import { criarFontes, NOME_FONTE, ORDEM, type Pedido } from "../supabase/functions/check-flight-prices/fontes";
+import { airportsFor } from "../supabase/functions/check-flight-prices/serpReserve";
+const e = process.env;
+const fontes = criarFontes({ brightdata: e.BRIGHTDATA_API_KEY, zona: e.BRIGHTDATA_ZONE, apify: e.APIFY_TOKEN, scrapedo: e.SCRAPEDO_TOKEN, hasdata: e.HASDATA_API_KEY }, airportsFor);
+const D = "\\d{4}-\\d{2}-\\d{2}";
+for (const r of (e.ROTAS || "SAO-MDZ-2027-05-10-2027-05-17;SOD-MIA-2027-02-26-2027-03-05;SAO-REC-2027-03-10").split(";").map((x) => x.trim()).filter(Boolean).slice(0, 4)) {
+  const m = r.match(new RegExp(`^([A-Z]{3})-([A-Z]{3})-(${D})(?:-(${D}))?$`));
+  if (!m) { console.log(`» ${r}: formato inválido`); continue; }
+  const p: Pedido = { origem: m[1], destino: m[2], ida: m[3], volta: m[4] ?? null, aproximado: false };
+  console.log(`\n» ${r}`);
+  const mostrar = async (nome: string, f: Exclude<(typeof ORDEM)[number], "serpapi">, q: Pedido) => {
+    const ini = Date.now(), x = await fontes.consultar(f, q);
+    console.log(`  ${nome}: ${x.ok ? `${x.linhas.length} voos` : `falhou (${x.erro ?? "?"})`} · ${Date.now() - ini} ms`);
+    for (const l of [...x.linhas].sort((a, b) => a.price - b.price).slice(0, 3)) console.log(`    R$ ${l.price} · ${l.airline} ${l.flight_number} · ${l._from} ${l.departure_at} → ${l._arrive} · volta ${l.return_at ?? "—"} · ${l.transfers} parada(s) ${l._layovers.map((s) => s.code).join(",")}${l._kiwi_url ? " · link ok" : ""}`);
+  };
+  for (const f of ORDEM) {
+    if (f === "serpapi") continue;
+    if (!fontes.ligada(f)) { console.log(`  ${NOME_FONTE[f]}: sem chave, pulada`); continue; }
+    await mostrar(NOME_FONTE[f], f, p);
+    if (f === "kiwi" && p.volta) await mostrar("Kiwi.com (período de 14 dias, 6 a 8 noites)", f, { ...p, periodo: { de: p.ida, ate: new Date(Date.parse(p.ida) + 14 * 864e5).toISOString().slice(0, 10), noitesDe: 6, noitesAte: 8 } });
+  }
+}
