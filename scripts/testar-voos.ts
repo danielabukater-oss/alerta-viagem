@@ -33,3 +33,15 @@ for (const l of (e.HOTEIS || "Copacabana Palace|Rio de Janeiro|2027-03-10|2027-0
     console.log(`  ${f}: ${r.tarifas.length} tarifas${r.erro ? ` (${r.erro})` : ""} ${r.tarifas.slice(0, 5).map((t) => `${t.site} R$ ${t.diaria}/noite, total ${t.total}`).join(" · ")}`);
   }
 }
+// Busca do app publicado (a mesma da tela "Ver preços agora"), para conferir de qual fonte veio o preço.
+if (e.APP === "sim") {
+  const s = await fetch("https://danielabukater-oss.github.io/alerta-viagem/servidor.json").then((r) => r.json()) as { url: string; chave?: string };
+  for (const r of (e.ROTAS || "SOD-MIA-2027-02-26-2027-03-05;SAO-MDZ-2027-06-10-2027-06-17;SAO-USH-2027-05-10-2027-05-20").split(";").map((x) => x.trim()).slice(0, 4)) {
+    const m = r.match(new RegExp(`^([A-Z]{3})-([A-Z]{3})-(${D})(?:-(${D}))?$`)); if (!m) continue;
+    const ini = Date.now();
+    const x = await fetch(`${s.url}/functions/v1/check-flight-prices`, { method: "POST", headers: { "Content-Type": "application/json", ...(s.chave ? { apikey: s.chave } : {}) }, body: JSON.stringify({ preview: { origin: m[1], destination: m[2], departure_date: m[3], return_date: m[4] ?? null, search_mode: "exact" } }) });
+    const j = await x.json() as { error?: string; best_price?: number; serpapi_status?: string; offers?: { price: number; source: string; provider?: string; depart_at: string; return_at: string; kiwi_url?: string }[] };
+    console.log(`\n» App ${r}: HTTP ${x.status} · ${Date.now() - ini} ms · melhor R$ ${j.best_price ?? "—"} · SerpApi: ${j.serpapi_status} ${j.error ?? ""}`);
+    for (const o of (j.offers ?? []).slice(0, 3)) console.log(`    R$ ${o.price} · fonte ${o.source}${o.provider ? `/${o.provider}` : ""} · ${o.depart_at} → ${o.return_at}${o.kiwi_url ? " · link Kiwi" : ""}`);
+  }
+}

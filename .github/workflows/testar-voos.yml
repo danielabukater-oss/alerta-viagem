@@ -9,6 +9,9 @@ on:
       hoteis:
         description: "Hotéis: nome|cidade|entrada|saída separados por ; (ex.: Copacabana Palace|Rio de Janeiro|2027-03-10|2027-03-12)"
         required: false
+      app:
+        description: "sim = testar também a busca do app publicado"
+        required: false
 permissions:
   contents: read
 jobs:
@@ -22,6 +25,7 @@ jobs:
       - run: npx --yes tsx@4 scripts/testar-voos.ts
         env:
           ROTAS: ${{ inputs.rotas }}
+          APP: ${{ inputs.app }}
           HOTEIS: ${{ inputs.hoteis }}
           BRIGHTDATA_API_KEY: ${{ secrets.BRIGHTDATA_API_KEY }}
           BRIGHTDATA_ZONE: ${{ secrets.BRIGHTDATA_ZONE }}
