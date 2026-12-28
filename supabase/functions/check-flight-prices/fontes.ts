@@ -12,7 +12,7 @@ export type Pedido = {
 export type Linha = {
   departure_at: string; return_at: string | null; price: number; airline: string | null; flight_number: string | null; transfers: number; return_transfers?: number;
   duration_to: number | null; duration_back?: number | null; destination: string; _from: string | null; _near: boolean; _arrive: string | null;
-  _layovers: { code: string; name: string }[]; _layovers_back?: { code: string; name: string }[]; _kiwi_url?: string | null;
+  _layovers: { code: string; name: string }[]; _layovers_back?: { code: string; name: string }[]; _kiwi_url?: string | null; _usd?: number;
 };
 type Buscar = typeof fetch;
 /** ok = respondeu (mesmo sem voos). bloqueio = parar de chamar por um tempo. */
@@ -96,13 +96,22 @@ export function lerPaginaGoogle(html: string, p: Pedido): Linha[] | null {
 }
 
 // ---------- Kiwi.com (servidor oficial de busca, sem chave) ----------
-export function lerKiwi(texto: string, p: Pedido): Resposta {
+// Não aceita BRL (testado em 28/12/2026: "Something went wrong"): busca em dólar e converte pela PTAX de venda.
+export async function dolarPtax(buscar: Buscar = fetch, agora = Date.now()): Promise<number | null> {
+  const mdy = (t: number) => new Date(t).toISOString().slice(0, 10).replace(/^(\d+)-(\d+)-(\d+)$/, "$2-$3-$1");
+  try {
+    const r = await buscar(`https://olinda.bcb.gov.br/olinda/servico/PTAX/versao/v1/odata/CotacaoDolarPeriodo(dataInicial=@i,dataFinalCotacao=@f)?@i='${mdy(agora - 10 * 864e5)}'&@f='${mdy(agora)}'&$orderby=dataHoraCotacao%20desc&$top=1&$format=json`, { signal: AbortSignal.timeout(10000) });
+    const v = Number(obj(await r.json()).value?.[0]?.cotacaoVenda);
+    return v > 2 && v < 20 ? v : null;
+  } catch { return null; }
+}
+export function lerKiwi(texto: string, p: Pedido, dolar: number): Resposta {
   const dado = texto.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5).trim()).pop() ?? texto;
   let r: any;
   try { r = JSON.parse(dado); } catch { return { ok: false, linhas: [], erro: "resposta ilegível" }; }
   const s = obj(r?.result?.structuredContent);
   if (r?.error || r?.result?.isError || s.error) return { ok: false, linhas: [], erro: String(s.error ?? r?.error?.message ?? "erro").slice(0, 120) };
-  if (Array.isArray(s.itineraries) && s.itineraries.length && s.currency !== "BRL") return { ok: false, linhas: [], erro: `moeda ${s.currency}` };
+  if (Array.isArray(s.itineraries) && s.itineraries.length && s.currency !== "USD") return { ok: false, linhas: [], erro: `moeda ${s.currency}` };
   const paradas = (perna: any) => (Array.isArray(perna?.segments) ? perna.segments : []).slice(0, -1).map((x: any) => ({ code: String(x.to ?? ""), name: String(x.toCity ?? x.toName ?? x.to ?? "") }));
   const linhas: Linha[] = [];
   for (const i of Array.isArray(s.itineraries) ? s.itineraries : []) {
@@ -111,7 +120,7 @@ export function lerKiwi(texto: string, p: Pedido): Resposta {
     const temVolta = !!(p.volta || p.periodo?.noitesDe);
     if (!(Number(i?.price) > 0) || !seg || !sai || (temVolta && !hora(volta?.departureTime))) continue;
     linhas.push({
-      departure_at: sai, return_at: volta ? hora(volta.departureTime) : null, price: Math.round(Number(i.price)), airline: seg.carrier ?? null,
+      departure_at: sai, return_at: volta ? hora(volta.departureTime) : null, price: Math.ceil(Number(i.price) * dolar), _usd: Number(i.price), airline: seg.carrier ?? null,
       flight_number: seg.flightNumber != null ? String(seg.flightNumber).replace(/^[A-Z0-9]{2}\s*(?=\d)/, (m: string) => m.trim() === seg.carrier ? "" : m) || null : null,
       transfers: ida.segments.length - 1, return_transfers: volta ? Math.max(0, (volta.segments?.length ?? 1) - 1) : 0,
       duration_to: ida.durationSeconds ? Math.round(ida.durationSeconds / 60) : null, duration_back: volta?.durationSeconds ? Math.round(volta.durationSeconds / 60) : null,
@@ -139,6 +148,13 @@ export function criarFontes(ch: Chaves, aeroportos: (c: string) => string, busca
     const o = obj(j), linhas = lerEstiloSerp(j, p);
     return { ok: linhas.length > 0 || !o.error, linhas, erro: linhas.length ? undefined : o.error ? String(o.error).slice(0, 120) : undefined };
   };
+  let guardada: { em: number; valor: number } | null = null;
+  const cotacao = async () => {
+    if (guardada && Date.now() - guardada.em < 6 * 3600e3) return guardada.valor;
+    const valor = await dolarPtax(buscar);
+    if (valor) guardada = { em: Date.now(), valor };
+    return valor;
+  };
   // Cidade sem voo (SOD…) vira o primeiro aeroporto que a atende; SAO, RIO… continuam como cidade.
   const umSo = (c: string) => ["SOD", "QSC", "SJK", "SSZ", "GUJ"].includes(c) ? aeroportos(c).split(",")[0] : c;
   const br = (d: string) => d.split("-").reverse().join("/");
@@ -148,12 +164,14 @@ export function criarFontes(ch: Chaves, aeroportos: (c: string) => string, busca
       return pedir("https://api.brightdata.com/request", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${ch.brightdata}` }, body: JSON.stringify({ zone: ch.zona || "serp_api1", url: u, format: "raw" }) }, 25000,
         (t) => { const l = lerPaginaGoogle(t, p); return l ? { ok: true, linhas: l } : { ok: false, linhas: [], erro: "página sem voos legíveis" }; });
     },
-    kiwi: (p) => {
-      const q: Record<string, unknown> = { flyFrom: umSo(p.origem), flyTo: umSo(p.destino), departureDate: br(p.periodo?.de ?? p.ida), currency: "BRL", locale: "en", adults: 1, sort: "price", allow_self_transfer: false };
+    kiwi: async (p) => {
+      const dolar = await cotacao();
+      if (!dolar) return { ok: false, linhas: [], erro: "sem cotação do dólar" };
+      const q: Record<string, unknown> = { flyFrom: umSo(p.origem), flyTo: umSo(p.destino), departureDate: br(p.periodo?.de ?? p.ida), currency: "USD", locale: "en", adults: 1, sort: "price", allow_self_transfer: false };
       if (p.periodo) { q.departureDateTo = br(p.periodo.ate); if (p.periodo.noitesDe) { q.nights_in_dst_from = p.periodo.noitesDe; q.nights_in_dst_to = p.periodo.noitesAte; } }
       else if (p.volta) q.returnDate = br(p.volta);
       if (["0", "1", "2"].includes(String(p.maxParadas))) q.max_sector_stopovers = Number(p.maxParadas);
-      return pedir("https://mcp.kiwi.com", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "search-flight", arguments: q } }) }, 25000, (t) => lerKiwi(t, p));
+      return pedir("https://mcp.kiwi.com", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "search-flight", arguments: q } }) }, 25000, (t) => lerKiwi(t, p, dolar));
     },
     // maxTotalChargeUsd: trava por busca (uma busca custa US$ 0,003 do crédito grátis).
     apify: (p) => pedir("https://api.apify.com/v2/acts/kuezi~flight-offers-api/run-sync-get-dataset-items?timeout=35&maxTotalChargeUsd=0.02", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${ch.apify}` },
