@@ -1,0 +1,22 @@
+export {};
+const E=process.env; const t0=Date.now();
+const j=async(n:string,u:string,i:RequestInit={},ver:(x:any)=>unknown=(x)=>x)=>{const t=Date.now();try{const r=await fetch(u,{...i,signal:AbortSignal.timeout(45000)});const tx=await r.text();let x:any=tx;try{x=JSON.parse(tx)}catch{}
+ console.log(`\n### ${n} ${r.status} ${Date.now()-t}ms`);console.log(JSON.stringify(r.ok?ver(x):(typeof x==="string"?x.slice(0,300):x)).slice(0,2600));return x}catch(e){console.log(`\n### ${n} FALHA ${e}`)}};
+const bd=(q:string)=>j("BD "+q,"https://api.brightdata.com/request",{method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${E.BRIGHTDATA_API_KEY}`},body:JSON.stringify({zone:E.BRIGHTDATA_ZONE||"serp_api1",url:`https://www.google.com/search?${new URLSearchParams({q,hl:"pt",gl:"br",brd_json:"1"})}`,format:"raw"})},(x)=>typeof x==="string"?x.slice(0,300):({k:Object.keys(x),o:(x.organic??[]).slice(0,5).map((o:any)=>({l:o.link,t:o.title,d:(o.description??"").slice(0,160)})),ev:JSON.stringify(x.events??null).slice(0,600)}));
+await bd("eventos em Lisboa junho 2027 festivais shows datas");
+await bd("events in Miami May 2027");
+await j("geo","https://geocoding-api.open-meteo.com/v1/search?name=Lisboa&count=3&language=pt");
+await j("arquivo","https://archive-api.open-meteo.com/v1/archive?latitude=38.72&longitude=-9.13&start_date=2016-01-01&end_date=2025-12-31&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,relative_humidity_2m_mean,snowfall_sum&timezone=auto",{},(x)=>({n:x.daily?.time?.length,u:x.daily_units,h:x.daily?.relative_humidity_2m_mean?.slice(0,3)}));
+await j("gdacs","https://www.gdacs.org/gdacsapi/api/events/geteventlist/EVENTS4APP",{},(x)=>({n:x.features?.length,f:x.features?.slice(0,2)}));
+await j("nhc","https://www.nhc.noaa.gov/CurrentStorms.json");
+await j("nws","https://api.weather.gov/alerts/active?point=25.76,-80.19",{headers:{"User-Agent":"alerta-viagem"}},(x)=>x.features?.map((f:any)=>f.properties.headline));
+await j("f1","https://api.jolpi.ca/ergast/f1/2027.json?limit=40",{},(x)=>x.MRData?.RaceTable?.Races?.map((r:any)=>[r.raceName,r.date,r.url,r.Circuit?.Location]).slice(0,30));
+await j("feriados","https://date.nager.at/api/v3/PublicHolidays/2027/PT",{},(x)=>x.slice(0,2));
+await j("inmet","https://apiprevmet3.inmet.gov.br/avisos/ativos",{},(x)=>JSON.stringify(x).slice(0,1200));
+await j("tp unico",`https://api.travelpayouts.com/aviasales/v3/prices_for_dates?origin=SAO&departure_at=2027-05&return_at=2027-05&unique=true&sorting=price&currency=brl&limit=30&token=${E.TRAVELPAYOUTS_TOKEN??""}`,{},(x)=>x.data?.slice(0,12).map((d:any)=>[d.destination,d.price,d.departure_at?.slice(0,10),d.return_at?.slice(0,10)]));
+await j("tp cidades","https://api.travelpayouts.com/data/pt/cities.json",{},(x)=>[x.length,x.find((c:any)=>c.code==="LIS")]);
+await j("places","https://autocomplete.travelpayouts.com/places2?term=LIS&locale=pt&types[]=city",{},(x)=>x.slice(0,1));
+await j("modelos","https://generativelanguage.googleapis.com/v1beta/models?pageSize=200",{headers:{"x-goog-api-key":E.GEMINI_API_KEY!}},(x)=>x.models?.map((m:any)=>m.name.slice(7)).filter((n:string)=>/flash/.test(n)&&!/tts|image|live|audio/.test(n)));
+for(const m of ["gemini-flash-lite-latest","gemini-flash-latest","gemini-2.5-flash-lite"]) await j("gemini busca "+m,`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`,{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":E.GEMINI_API_KEY!},body:JSON.stringify({contents:[{parts:[{text:"Que festivais acontecem em Lisboa em junho de 2027? Responda em 3 linhas."}]}],tools:[{google_search:{}}]})},(x)=>({t:x.candidates?.[0]?.content?.parts?.map((p:any)=>p.text).join("").slice(0,300),g:x.candidates?.[0]?.groundingMetadata?.groundingChunks?.length,v:x.modelVersion}));
+await j("gemini json","https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":E.GEMINI_API_KEY!},body:JSON.stringify({contents:[{parts:[{text:'Devolva JSON {"ok":true}'}]}],generationConfig:{responseMimeType:"application/json"}})},(x)=>[x.candidates?.[0]?.content?.parts?.[0]?.text,x.modelVersion]);
+console.log("total",Date.now()-t0);
