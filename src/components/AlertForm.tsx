@@ -20,6 +20,7 @@ import { ToastAction } from "@/components/ui/toast";
 import { ChevronDown } from "lucide-react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import AirlineMultiSelect from "@/components/AirlineMultiSelect";
+import ConsultorIA from "@/components/ConsultorIA";
 import EscolherFamilia from "@/components/EscolherFamilia";
 import CampoNumero from "@/components/CampoNumero";
 import { Segmentado } from "@/components/PriceVisuals";
@@ -377,6 +378,10 @@ const AlertForm = ({ onRequireLogin, onOpenProfile, editar, onFechar }: { onRequ
 
           {/* O voo só usa o total de pessoas (crianças contam como passageiros). */}
           <EscolherFamilia total={f.passengers} onEscolher={(x) => set("passengers", Math.min(9, x.adultos + x.idades.length))} />
+          {!editar && <ConsultorIA precos={() => preview} onUsar={(v) => setF((x) => ({ ...x, destInput: `${v.nome} (${v.destino})`, destCode: v.destino, destRegion: "", searchMode: "exact", departureDate: v.ida, returnDate: v.volta }))}
+            pedido={() => !/^[A-Z]{3}$/.test(f.origin) ? "Escolha a origem primeiro." : f.destInput.trim() && !destination ? "Toque no destino e escolha na lista, ou deixe vazio para qualquer destino." : !validDates ? "Preencha as datas primeiro." : {
+              secao: "passagens", origem: f.origin, destino: f.destCode || undefined, regiao: f.destRegion || undefined, pessoas: f.passengers, alvo: (lerReais(f.targetPrice) ?? 0) / (f.targetType === "total" ? f.passengers : 1) || null,
+              ...(f.searchMode === "exact" ? { ida: f.departureDate, volta: f.returnDate || null } : { flexivel: true, de: f.departFrom, ate: f.departTo, dias: f.tripDays ? Number(f.tripDays) : null }) }} />}
           {/* Bloco padrão "Salvar alerta" (igual em Hotéis e Cruzeiros). */}
           <SalvarAlerta
             alvo={{ valor: f.targetPrice, setValor: (v) => set("targetPrice", v), tipo: f.targetType, setTipo: (v) => set("targetType", v), obrigatorio: true,

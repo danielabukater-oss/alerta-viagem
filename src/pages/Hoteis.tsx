@@ -17,6 +17,7 @@ import { hojeSP, lerReais } from "@/lib/datas";
 import HoteisPorCidade from "@/components/HoteisPorCidade";
 import { alertaAutomatico } from "@/lib/hotelAutomatico";
 import { normalizarBooking, type LinksAuto } from "@/lib/linksAuto";
+import ConsultorIA from "@/components/ConsultorIA";
 import EscolherFamilia from "@/components/EscolherFamilia";
 import CriancasIdades, { idadesOk } from "@/components/CriancasIdades";
 import HotelAlertsPanel, { useHotelAlerts, type HotelAlert } from "@/components/HotelAlertsPanel";
@@ -641,6 +642,9 @@ function BuscarPrecos({ hotel, userId, viagens, onSalvou }: { hotel: HotelRow; u
         <p className="rounded bg-amber-50 p-2 text-[11px] text-amber-900">Estadias de mais de 30 noites não têm preço automático (as lojas só consultam até 30). Para monitorar, divida em períodos de até 30 noites.</p>
       )}
 
+      <ConsultorIA pedido={() => !hotel.city ? "Este hotel está sem cidade no cadastro." : !valido ? "Preencha as datas primeiro." : !idadesOk(idades) ? "Escolha a idade de cada criança." : {
+        secao: "hoteis", cidade: hotel.city, pais: hotel.country, lat: hotel.lat, lon: hotel.lon, descricao: `Hospedagem no ${hotel.name}`, pessoas: adultos + idades.length, criancas: idades,
+        ...(modo === "exact" ? { ida: checkIn, volta: checkOut } : { flexivel: true, de, ate, dias: nMax }) }} />
       <SalvarAlerta
         alvo={{ valor: alvo, setValor: setAlvo, tipo: alvoTipo, setTipo: (v) => setAlvoTipo(v as "diaria" | "total"),
           opcoesTipo: [{ id: "diaria", nome: "Por diária" }, { id: "total", nome: "Total da estadia" }],

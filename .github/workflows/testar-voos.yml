@@ -12,6 +12,9 @@ on:
       app:
         description: "sim = testar também a busca do app publicado"
         required: false
+      consultor:
+        description: "Consultar IA: código|ida|volta separados por ; (ex.: LIS|2027-07-05|2027-07-15). Gasta 3 buscas e 1 pergunta à IA cada"
+        required: false
 permissions:
   contents: read
 jobs:
@@ -40,3 +43,10 @@ jobs:
           APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
           SCRAPEDO_TOKEN: ${{ secrets.SCRAPEDO_TOKEN }}
           HASDATA_API_KEY: ${{ secrets.HASDATA_API_KEY }}
+      - if: ${{ inputs.consultor != '' }}
+        run: npx --yes tsx@4 scripts/testar-consultor.ts
+        env:
+          CONSULTOR: ${{ inputs.consultor }}
+          BRIGHTDATA_API_KEY: ${{ secrets.BRIGHTDATA_API_KEY }}
+          BRIGHTDATA_ZONE: ${{ secrets.BRIGHTDATA_ZONE }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}

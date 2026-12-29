@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, Copy, ExternalLink, FolderInput, FolderPlus, Loader2, Pause, Pencil, Play, Search, Trash2, Ungroup } from "lucide-react";
 import CampoNumero from "@/components/CampoNumero";
 import { hojeSP, periodoCurto, lerReais, limparReais } from "@/lib/datas";
+import ConsultorIA from "@/components/ConsultorIA";
 import EscolherFamilia from "@/components/EscolherFamilia";
 import CriancasIdades, { idadesOk } from "@/components/CriancasIdades";
 import { Button } from "@/components/ui/button";
@@ -527,7 +528,10 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
     return (
       <CartaoAlerta key={a.id} aberto={aberto} onAlternar={() => setAbertos((o) => ({ ...o, [a.id]: !aberto }))} cor={COR_SITUACAO[sit]} rotulo={rotulo} apagado={sit === "pausado"}
         alvo={a.target_price ? { valor: `${brl(a.target_price)}${total ? " no total" : " por noite"}`, diferenca: diferencaAlvo(comparavel, Number(a.target_price), brl) } : null}
-        acoes={{ url: melhor?.url, onEditar: () => openEdit(a), onPausar: a.status === "expired" ? undefined : () => void toggle(a), ativo: a.status === "active" }}
+        acoes={{ url: melhor?.url, onEditar: () => openEdit(a), onPausar: a.status === "expired" ? undefined : () => void toggle(a), ativo: a.status === "active",
+          ia: <ConsultorIA variante="acao" pedido={() => { const ci = melhor?.check_in ?? a.check_in ?? a.depart_from, co = melhor?.check_out ?? a.check_out; return !a.hotels?.city ? "Este hotel está sem cidade no cadastro." : !ci ? "Este alerta está sem datas." : {
+            secao: "hoteis", cidade: a.hotels.city, descricao: `Hospedagem no ${a.hotels.name}`, ida: ci, volta: co ?? null, dias: co ? null : a.nights_min ?? null, pessoas: a.adults + a.children_ages.length, criancas: a.children_ages,
+            valor: diariaMin != null ? `${brl(diariaMin)} por noite${totalMin != null ? `, ${brl(totalMin)} no total` : ""} (${a.hotels.name})` : null }; }} /> }}
         titulo={a.hotels?.name ?? "Hotel"}
         sub={<>{a.hotels?.city ? `${a.hotels.city} · ` : ""}{melhor ? periodoCurto(melhor.check_in, melhor.check_out) : datasTxt(a)} · {a.adults + a.children_ages.length} hóspede{a.adults + a.children_ages.length > 1 ? "s" : ""}</>}
         preco={<PrecoDestaque situacao={sit} verde valor={total ? (a.last_price != null ? brl(Number(a.last_price)) : null) : diariaMin != null ? brl(diariaMin) : null}

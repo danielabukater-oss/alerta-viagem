@@ -13,3 +13,5 @@ verify_jwt = false
 verify_jwt = false
 [functions.verify-hotel-site]
 verify_jwt = false
+[functions.consultor-viagem]
+verify_jwt = false

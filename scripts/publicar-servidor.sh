@@ -80,7 +80,7 @@ if [ -n "${SERPAPI_KEY:-}" ]; then
   esac; rm -f "$TMP/serp"
 fi
 # Fontes extras de passagens (opcionais). Chave recusada para a fonte por 1 dia: a cada publicação, libera para tentar com a chave nova.
-$SB db query --remote="$REF" --yes "update public.api_usage set blocked_until = null, block_reason = null where provider in ('brightdata','brightdata_hotel','apify','scrapedo','hasdata','hasdata_hotel') and block_reason = 'unauthorized'" > /dev/null
+$SB db query --remote="$REF" --yes "update public.api_usage set blocked_until = null, block_reason = null where provider in ('brightdata','brightdata_hotel','brightdata_ia','apify','scrapedo','hasdata','hasdata_hotel') and block_reason = 'unauthorized'" > /dev/null
 confere_bearer() { # confere_bearer NOME ENDEREÇO DICA (não gasta busca)
   [ -n "${!1:-}" ] || return 0
   local c; printf 'Authorization: Bearer %s' "${!1}" > "$TMP/chave"

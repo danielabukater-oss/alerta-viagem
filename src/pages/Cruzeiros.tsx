@@ -26,8 +26,10 @@ import { ORDENS, diferencaAlvo, porSituacao, type OrdemAlertas, AbasSecao, Cabec
 import { useAuth } from "@/hooks/useAuth";
 import { useLinksCruzeiros } from "@/lib/linksCruzeiros";
 import BlocoRecolhivel from "@/components/BlocoRecolhivel";
+import ConsultorIA from "@/components/ConsultorIA";
+import type { PedidoConsultor } from "@/lib/consultor";
 import PassageirosCruzeiro, { type Passageiros } from "@/components/PassageirosCruzeiro";
-import { AGRUPAMENTOS, COR_REGIAO, COR_SITUACAO, COR_TIPO, FILTROS_PADRAO, FILTROS_RAPIDOS, PORTOS_BRASIL, REGIOES, ROTULO_PAPEL, ROTULO_TIPO, agruparSaidas, compararAlvo, valorNaBase, rotuloUnidade, opcoesBaseAlvo, rotuloBaseAlvo, filtrarPorPreco, filtrarSaidas, fmtData, fmtPreco, lerValor, linkCompraSaida, opcoesAgrupadas, type OpcaoCruzeiro, linksDaSaida, linksDeBusca, periodoSaida, melhorPreco, nomeMes, norm, ordenarPorPreco, resumoHistorico, situacaoAlerta, situacaoNavio, ultimoPreco, type Agrupamento, type FiltrosBusca, type LinkBusca, type Monitorado, type Navio, type Preco, type RegiaoId, type Saida } from "@/lib/cruzeiros";
+import { fimDaSaida, AGRUPAMENTOS, COR_REGIAO, COR_SITUACAO, COR_TIPO, FILTROS_PADRAO, FILTROS_RAPIDOS, PORTOS_BRASIL, REGIOES, ROTULO_PAPEL, ROTULO_TIPO, agruparSaidas, compararAlvo, valorNaBase, rotuloUnidade, opcoesBaseAlvo, rotuloBaseAlvo, filtrarPorPreco, filtrarSaidas, fmtData, fmtPreco, lerValor, linkCompraSaida, opcoesAgrupadas, type OpcaoCruzeiro, linksDaSaida, linksDeBusca, periodoSaida, melhorPreco, nomeMes, norm, ordenarPorPreco, resumoHistorico, situacaoAlerta, situacaoNavio, ultimoPreco, type Agrupamento, type FiltrosBusca, type LinkBusca, type Monitorado, type Navio, type Preco, type RegiaoId, type Saida } from "@/lib/cruzeiros";
 
 // As tabelas de cruzeiros ainda não estão tipadas em src/integrations/supabase/types.ts.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -112,6 +114,13 @@ function LinksLista({ links }: { links: LinkBusca[] }) {
     </ul>
   );
 }
+
+/** Consulta da IA: analisa a saída (a mais barata dos filtros, ou a do alerta) no porto de embarque e nas datas dela. */
+const pedidoConsultor = (s: Saida, preco: Preco | null, adultos: number, idades: number[]): PedidoConsultor => ({
+  secao: "cruzeiros", cidade: s.embark_port, pais: s.embark_country, ida: s.embark_date, volta: fimDaSaida(s), dias: s.nights || null, pessoas: adultos + idades.length, criancas: idades,
+  descricao: `Cruzeiro ${s.ship}, ${s.nights ?? "?"} noites${s.itinerary.length ? `, roteiro ${s.itinerary.join(", ")}` : ""}`,
+  valor: preco ? `${fmtPreco(Number(preco.price), preco.currency)} por pessoa no ${s.ship}` : null,
+});
 
 // ---------------- Cartão de saída ----------------
 
@@ -519,7 +528,8 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
         cor={pausado ? CORES.pausado : cor} rotulo={encerrado ? "Encerrado" : m.status === "pausado" ? "Pausado" : cor.rotulo} titulo={m.label}
         alvo={m.target_price ? { valor: `${fmtPreco(m.target_price, m.currency)} ${rotuloBaseAlvo(m.target_basis)}`, diferenca: cmp && cmp.comparavel ? diferencaAlvo(cmp.valor, Number(m.target_price), (v) => fmtPreco(v, m.currency)) : null } : null}
         acoes={{ url: saida ? compra?.url ?? preco?.source_url : null, onEditar: () => setEditando(m), ativo: m.status === "ativo",
-          onPausar: () => void atualizar([m.id], { status: m.status !== "ativo" ? "ativo" : "pausado", ...(m.status !== "ativo" && encerrado ? { monitor_until: null } : {}) }, m.status !== "ativo" ? "Reativado" : "Pausado") }}
+          onPausar: () => void atualizar([m.id], { status: m.status !== "ativo" ? "ativo" : "pausado", ...(m.status !== "ativo" && encerrado ? { monitor_until: null } : {}) }, m.status !== "ativo" ? "Reativado" : "Pausado"),
+          ia: <ConsultorIA variante="acao" pedido={() => (saida ? pedidoConsultor(saida, preco, m.adults, m.children_ages) : "Este alerta ainda não tem saída que combine.")} /> }}
         sub={saida ? <>{saida.ship} · {saida.embark_port} · {periodoSaida(saida)}</> : "Ainda sem saída que combine"}
         preco={<PrecoPill preco={preco} grande verde={!pausado && sit === "atingido"} noites={saida?.nights} base={m.target_basis} pax={m.adults + m.children_ages.length} cabines={m.cabins} />}>
         {!pausado && (m.status === "atingido" || (cmp && cmp.comparavel)) && (
@@ -1268,6 +1278,13 @@ export default function Cruzeiros() {
                 </div>
               </BlocoRecolhivel>
 
+              <ConsultorIA pedido={() => {
+                const ff = montarFiltros();
+                if (!ff) return "Confira as datas.";
+                if (!idadesOk(idades)) return "Escolha a idade de cada criança.";
+                const cand = filtrarSaidas(saidas, ff, hoje).filter((s) => s.kind !== "escala"), m = melhorPreco(cand, precos), s = m?.saida ?? cand[0];
+                return s ? pedidoConsultor(s, m?.preco ?? null, adultos, idades) : "Nenhum cruzeiro com esses filtros para analisar.";
+              }} />
               <div className="grid grid-cols-2 gap-2">
                 <Button variant="outline" className="h-12 rounded-xl border-primary px-2 text-[15px] font-bold text-primary hover:text-primary" onClick={buscar}><Search className="mr-1 h-4 w-4" aria-hidden />Ver preços agora</Button>
                 <Button className="h-12 rounded-xl px-2 text-[15px] font-bold" onClick={() => pedirAlerta(null)}><Bell className="mr-1 h-4 w-4" aria-hidden />Salvar alerta</Button>
