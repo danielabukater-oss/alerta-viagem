@@ -12,6 +12,7 @@
 // token de um admin (página /gerencia) roda na hora. Depois, o cron diário check-cruise-alerts compara com os alvos.
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { CHAVE_PUBLICA, CHAVE_SERVIDOR, SITE } from "../_shared/ambiente.ts";
+import { lerDesligados } from "../_shared/buscadores.ts";
 import {
   configDoMes, escolherPaginas, escolherProvedor, lerResposta, montarPergunta, robotsPermite, textoDeHtml,
   type ConfigIa, type PaginaCandidata, type Provedor, type SaidaRef,
@@ -91,7 +92,7 @@ async function lerTudo(pagina: (de: number, ate: number) => any): Promise<any[]>
 }
 
 async function fontesGratuitas(db: SupabaseClient) {
-  const agora = Date.now(), hoje = hojeSP(), erros: string[] = [];
+  const agora = Date.now(), hoje = hojeSP(), erros: string[] = [], desligados = await lerDesligados(db);
   const base = await lerTudo((de, ate) => db.from("cruise_sailings").select("id, ship, embark_date, nights, kind").gte("embark_date", hoje).neq("kind", "escala").order("id").range(de, ate)) as (SaidaBase & { kind: string })[];
   const ultimo = new Map<string, Ultimo>();
   for (const p of await lerTudo((de, ate) => db.from("cruise_prices").select("sailing_id, price, currency, source, observed_at").not("sailing_id", "is", null).order("observed_at", { ascending: false }).order("id").range(de, ate)))
@@ -101,7 +102,7 @@ async function fontesGratuitas(db: SupabaseClient) {
   const achados: Achado[] = [];
 
   // 1) Melhores Destinos: tabelas em reais.
-  for (const pg of PAGINAS_MD) {
+  for (const pg of desligados.has("melhoresdestinos") ? [] : PAGINAS_MD) {
     try { achados.push(...lerTabelasMD(await baixarPagina(pg.url), pg.url, pg.navio, agora)); } catch (e) { erros.push(`${pg.url}: ${(e as Error).message}`); }
   }
 
@@ -113,7 +114,7 @@ async function fontesGratuitas(db: SupabaseClient) {
       const l = lerCPC(await r.json()); total = l.paginas; achados.push(...l.achados);
     }
   };
-  try {
+  if (!desligados.has("cruisepricecheck")) try {
     await cpc({ region: "south-america" }, 15);
     const cobertas = escolherNovos(achados, base, ultimo, agora).cobertas;
     const navios = [...new Set(base.filter((s) => comAlerta.has(s.id) && !cobertas.has(s.id)).map((s) => s.ship))].slice(0, 6);
@@ -124,7 +125,7 @@ async function fontesGratuitas(db: SupabaseClient) {
   // Os itens são lidos da última execução (de graça), que só é refeita depois de 6 dias.
   const token = Deno.env.get("APIFY_TOKEN");
   let lidosCosta = 0;
-  if (token && base.some((s) => /^costa /i.test(s.ship))) try {
+  if (token && !desligados.has("apify_cruzeiro") && base.some((s) => /^costa /i.test(s.ship))) try {
     const ator = "https://api.apify.com/v2/acts/sercul~costa-cruises/runs", cab = { "Content-Type": "application/json", Authorization: `Bearer ${token}` };
     const ultima = async () => { const r = await fetch(`${ator}/last?status=SUCCEEDED`, { headers: cab, signal: AbortSignal.timeout(15000) }); return r.ok ? (await r.json()).data : null; };
     let ex = await ultima();
@@ -168,7 +169,7 @@ async function rodarIa(db: SupabaseClient, forcar: boolean) {
   const inicio = Date.now();
   let c = await lerConfig(db);
   if (!forcar && c.ultima && Date.now() - Date.parse(c.ultima) < 6 * 864e5) return { pulado: "já rodou nesta semana", ultima: c.ultima };
-  const chaves = { gemini: !!Deno.env.get("GEMINI_API_KEY") };
+  const chaves = { gemini: !!Deno.env.get("GEMINI_API_KEY") && !(await lerDesligados(db)).has("gemini") };
 
   const hoje = hojeSP();
   const ate = new Date(Date.now() + 400 * 864e5).toISOString().slice(0, 10);

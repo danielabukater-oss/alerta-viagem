@@ -15,3 +15,5 @@ verify_jwt = false
 verify_jwt = false
 [functions.consultor-viagem]
 verify_jwt = false
+[functions.gerencia]
+verify_jwt = false

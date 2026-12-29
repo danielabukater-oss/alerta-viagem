@@ -5,6 +5,7 @@
 // (só roda se app_settings.hoteis_liberado = true). Avisos por CallMeBot (WhatsApp) e Brevo (e-mail).
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { CHAVE_PUBLICA, CHAVE_SERVIDOR, SITE } from "../_shared/ambiente.ts";
+import { lerDesligados } from "../_shared/buscadores.ts";
 import { enviarWhatsApp } from "../_shared/whatsapp.ts";
 import { cabeNoGoogle, criarFontesHotel, ORDEM_HOTEL, type Tarifa } from "../_shared/precoHotel.ts";
 import { ehBooking, idBooking, linkBooking } from "../_shared/linkHotel.ts";
@@ -259,12 +260,13 @@ export async function xotelo(key: string, p: Pedido): Promise<{ code: string; na
 
 // ---------- (B2) Google Hotéis por fontes gratuitas, só quando a Xotelo não tem tarifa ----------
 
+let desligados = new Set<string>(); // buscadores desligados na Gerência (lidos a cada chamada)
 const google = criarFontesHotel({ brightdata: Deno.env.get("BRIGHTDATA_API_KEY"), zona: Deno.env.get("BRIGHTDATA_ZONE"), hasdata: Deno.env.get("HASDATA_API_KEY") });
 async function precoGoogle(admin: SupabaseClient, hotel: any, p: Pedido): Promise<{ tarifas: Tarifa[]; erro: string | null }> {
   let erro: string | null = null;
   if (!cabeNoGoogle(p)) return { tarifas: [], erro };
   for (const f of ORDEM_HOTEL) {
-    if (!google.ligada(f)) continue;
+    if (!google.ligada(f) || desligados.has(`${f}_hotel`)) continue;
     // Conta antes de chamar; sem resposta do banco, não chama (nunca passa da cota grátis).
     const { data, error } = await admin.rpc("fonte_voo_reserve", { p_fonte: `${f}_hotel` });
     if (error || !data?.allowed) continue;
@@ -322,7 +324,7 @@ export async function buscar(admin: SupabaseClient, hotel: any, datas: { check_i
   const pedidos: Pedido[] = datas.map((d) => ({ ...d, ...base }));
 
   // (B) Backup Xotelo — para cada combinação (fonte principal de preço)
-  if (hotel.tripadvisor_key) {
+  if (hotel.tripadvisor_key && !desligados.has("xotelo")) {
     fontes.push("Xotelo (OTAs)");
     const [g, d] = String(hotel.tripadvisor_key).split("-");
     for (const p of pedidos) {
