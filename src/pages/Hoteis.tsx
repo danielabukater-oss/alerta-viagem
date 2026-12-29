@@ -17,6 +17,7 @@ import { hojeSP, lerReais } from "@/lib/datas";
 import HoteisPorCidade from "@/components/HoteisPorCidade";
 import { alertaAutomatico } from "@/lib/hotelAutomatico";
 import { normalizarBooking, type LinksAuto } from "@/lib/linksAuto";
+import { paisDaBooking } from "@/lib/consultor";
 import ConsultorIA from "@/components/ConsultorIA";
 import { useNomesViagens } from "@/lib/viagens";
 import { useAplicarPadroes } from "@/lib/padroes";
@@ -646,7 +647,7 @@ function BuscarPrecos({ hotel, userId, viagens, onSalvou }: { hotel: HotelRow; u
       )}
 
       <ConsultorIA pedido={() => !hotel.city ? "Este hotel está sem cidade no cadastro." : !valido ? "Preencha as datas primeiro." : !idadesOk(idades) ? "Escolha a idade de cada criança." : {
-        secao: "hoteis", cidade: hotel.city, pais: hotel.country, lat: hotel.lat, lon: hotel.lon, descricao: `Hospedagem no ${hotel.name}`, pessoas: adultos + idades.length, criancas: idades,
+        secao: "hoteis", cidade: hotel.city, pais: hotel.country || paisDaBooking(hotel.booking_url), lat: hotel.lat, lon: hotel.lon, descricao: `Hospedagem no ${hotel.name}`, pessoas: adultos + idades.length, criancas: idades,
         ...(modo === "exact" ? { ida: checkIn, volta: checkOut } : { flexivel: true, de, ate, dias: nMax }) }} />
       <SalvarAlerta
         alvo={{ valor: alvo, setValor: setAlvo, tipo: alvoTipo, setTipo: (v) => setAlvoTipo(v as "diaria" | "total"),

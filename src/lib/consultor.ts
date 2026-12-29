@@ -6,10 +6,12 @@ export interface PedidoConsultor {
   origem?: string; destino?: string; regiao?: string; cidade?: string; pais?: string | null; lat?: number | null; lon?: number | null;
   descricao?: string; pessoas: number; criancas?: number[]; alvo?: number | null; valor?: string | null;
 }
+/** País do link da Booking (…/hotel/br/…). */
+export const paisDaBooking = (url: string | null | undefined) => url?.match(/booking\.com\/hotel\/([a-z]{2})\//i)?.[1].toUpperCase() ?? null;
 type Fonte = { titulo: string; url: string };
 export interface EventoIA { nome: string; inicio: string; fim: string; local: string | null; preco: string | null; url: string; site: string; tipo: string; infantil: boolean; confirmado: boolean }
 export interface Consulta {
-  gerado_em: string; lugar: { nome: string; pais: string | null; codigo: string | null }; escolhido_pela_ia: boolean; periodo: { ida: string; volta: string; volta_estimada: boolean; flexivel: boolean };
+  gerado_em: string; lugar: { nome: string; estado?: string | null; pais: string | null; codigo: string | null }; escolhido_pela_ia: boolean; periodo: { ida: string; volta: string; volta_estimada: boolean; flexivel: boolean };
   ia: { veredito: "sim" | "depende" | "nao"; resumo: string; porques: string[]; compra: string | null; clima: string | null; riscos: string | null; dicas: string[] } | null;
   preco: { janela?: { inicio: string; fim: string; dias: [number, number]; sobe: number | null; situacao: "antes" | "agora" | "passou"; faltam: number; alta: boolean; rota: boolean; fonte: Fonte } | null; agora: number | null; melhor: FlightOffer | null; companhias: { nome: string; preco: number }[]; meses: { mes: string; media: number; min: number }[]; outras: FlightOffer[];
     comparacao: { agora: number | null; faixa: [number, number] | null; nivel: "baixo" | "normal" | "alto" | null; historico: { data: string; preco: number }[]; media60: number | null; min60: number | null; anoPassado: { media: number; min: number; dias: number; mes: string } | null; alvo: "abaixo" | "dentro" | "acima" | null } } | null;

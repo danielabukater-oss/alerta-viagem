@@ -124,7 +124,7 @@ const VEREDITO = { sim: ["Vale a pena", "bg-green-700"], depende: ["Depende", "b
 function Resultado({ c, onUsar }: { c: Consulta; onUsar?: UsarViagem }) {
   return (
     <div className="space-y-2.5">
-      <div><p className="flex items-center gap-1.5 text-lg font-extrabold leading-tight"><MapPin className="h-5 w-5 shrink-0 text-primary" aria-hidden />{c.lugar.nome}{c.lugar.pais ? `, ${c.lugar.pais}` : ""}</p>
+      <div><p className="flex items-center gap-1.5 text-lg font-extrabold leading-tight"><MapPin className="h-5 w-5 shrink-0 text-primary" aria-hidden />{c.lugar.nome}{c.lugar.estado && c.lugar.estado !== c.lugar.nome ? `, ${c.lugar.estado}` : ""}{c.lugar.pais ? `, ${c.lugar.pais}` : ""}</p>
         <p className="text-xs text-muted-foreground">{periodoCurto(c.periodo.ida, c.periodo.volta)}{c.periodo.volta_estimada ? " (volta estimada)" : ""}{c.escolhido_pela_ia ? " · analisei o destino mais barato que encontrei" : ""}</p></div>
       {c.ia ? (
         <section className="overflow-hidden rounded-[14px] border bg-card">

@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, Copy, ExternalLink, FolderInput, FolderPlus, Loader2, Pause, Pencil, Play, Search, Trash2, Ungroup } from "lucide-react";
 import CampoNumero from "@/components/CampoNumero";
 import { hojeSP, periodoCurto, lerReais, limparReais } from "@/lib/datas";
+import { paisDaBooking } from "@/lib/consultor";
 import ConsultorIA from "@/components/ConsultorIA";
 import EscolherFamilia from "@/components/EscolherFamilia";
 import CriancasIdades, { idadesOk } from "@/components/CriancasIdades";
@@ -44,7 +45,7 @@ export type HotelAlert = {
   notify_channel: string | null; frequency: "6h" | "12h" | "24h"; status: string; fail_count: number; last_error: string | null;
   last_checked_at: string | null; next_check_at: string | null; last_price: number | null; last_promo_text: string | null;
   last_result: { ofertas?: Oferta[]; erros?: { fonte: string; erro: string }[] } | null;
-  hotels: { id: string; name: string; city: string | null; official_url: string | null; official_status: string; tripadvisor_key?: string | null; address?: string | null; booking_url?: string | null } | null;
+  hotels: { id: string; name: string; city: string | null; country?: string | null; lat?: number | null; lon?: number | null; official_url: string | null; official_status: string; tripadvisor_key?: string | null; address?: string | null; booking_url?: string | null } | null;
   monitor_until?: string | null;
 };
 type Hist = { alert_id: string; price_total: number | null; price_night?: number | null; source?: string | null; url?: string | null; check_in?: string | null; check_out?: string | null; checked_at: string };
@@ -88,7 +89,7 @@ export function useHotelAlerts() {
     queryKey: ["hotel-alerts", user?.id],
     enabled: !!user,
     queryFn: async () => {
-      const { data: alerts, error } = await db.from("hotel_alerts").select("*, hotels(id, name, city, official_url, official_status, tripadvisor_key, address, booking_url)").order("created_at", { ascending: true });
+      const { data: alerts, error } = await db.from("hotel_alerts").select("*, hotels(id, name, city, country, lat, lon, official_url, official_status, tripadvisor_key, address, booking_url)").order("created_at", { ascending: true });
       if (error) throw error;
       const ids = (alerts ?? []).map((a: HotelAlert) => a.id);
       let hist: Hist[] = [];
@@ -530,7 +531,7 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
         alvo={a.target_price ? { valor: `${brl(a.target_price)}${total ? " no total" : " por noite"}`, diferenca: diferencaAlvo(comparavel, Number(a.target_price), brl) } : null}
         acoes={{ url: melhor?.url, onEditar: () => openEdit(a), onPausar: a.status === "expired" ? undefined : () => void toggle(a), ativo: a.status === "active",
           ia: <ConsultorIA variante="acao" pedido={() => { const ci = melhor?.check_in ?? a.check_in ?? a.depart_from, co = melhor?.check_out ?? a.check_out; return !a.hotels?.city ? "Este hotel está sem cidade no cadastro." : !ci ? "Este alerta está sem datas." : {
-            secao: "hoteis", cidade: a.hotels.city, descricao: `Hospedagem no ${a.hotels.name}`, ida: ci, volta: co ?? null, dias: co ? null : a.nights_min ?? null, pessoas: a.adults + a.children_ages.length, criancas: a.children_ages,
+            secao: "hoteis", cidade: a.hotels.city, pais: a.hotels.country || paisDaBooking(a.hotels.booking_url), lat: a.hotels.lat, lon: a.hotels.lon, descricao: `Hospedagem no ${a.hotels.name}`, ida: ci, volta: co ?? null, dias: co ? null : a.nights_min ?? null, pessoas: a.adults + a.children_ages.length, criancas: a.children_ages,
             valor: diariaMin != null ? `${brl(diariaMin)} por noite${totalMin != null ? `, ${brl(totalMin)} no total` : ""} (${a.hotels.name})` : null }; }} /> }}
         titulo={a.hotels?.name ?? "Hotel"}
         sub={<>{a.hotels?.city ? `${a.hotels.city} · ` : ""}{melhor ? periodoCurto(melhor.check_in, melhor.check_out) : datasTxt(a)} · {a.adults + a.children_ages.length} hóspede{a.adults + a.children_ages.length > 1 ? "s" : ""}</>}

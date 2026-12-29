@@ -7,14 +7,14 @@ import { CHAVE_PUBLICA, CHAVE_SERVIDOR } from "../_shared/ambiente.ts";
 import { accountLow, airportsFor, providerBlock } from "../check-flight-prices/serpReserve.ts";
 import {
   buscarAlertas, buscarClima, buscarF1, buscarFeriados, chamarIA, compararPreco, conferirCostumes, conferirEventos, consultasEventos, dataOk, janelaDeCompra, juntarEventos, lerAnalise, lerPaginas,
-  lugarDoCodigo, lugarDoNome, numerosDe, pergunta, pesquisarGoogle, riscosSazonais, somaDias, type Lugar, type Pagina,
+  lugarDaCidade, lugarDoCodigo, nomeCompleto, numerosDe, pergunta, pesquisarGoogle, riscosSazonais, somaDias, type Lugar, type Pagina,
 } from "../_shared/consultor.ts";
 
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type" };
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...cors, "Content-Type": "application/json" } });
 const URL_SB = Deno.env.get("SUPABASE_URL")!;
 const POR_DIA = 8;
-const VERSAO = "v2";
+const VERSAO = "v3";
 const hojeSP = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
 const IATA = /^[A-Z]{3}$/;
 const texto = (v: unknown, n: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, n) : null);
@@ -122,8 +122,7 @@ async function analisar(db: any, p: Pedido, precosDoApp: any, inicio: number) {
   let lugar: Lugar | null = null;
   if (voo) { if (codigo) lugar = await ok(lugarDoCodigo(codigo), null, "lugar", falhas); }
   else {
-    lugar = await ok(lugarDoNome(p.cidade!, p.pais), null, "lugar", falhas) ?? (p.pais ? await ok(lugarDoNome(p.cidade!, null), null, "lugar", falhas) : null);
-    if (p.lat != null && p.lon != null) lugar = { nome: p.cidade!, pais: lugar?.pais ?? p.pais, iso: lugar?.iso ?? null, lat: p.lat, lon: p.lon };
+    lugar = await ok(lugarDaCidade(p.cidade!, p.pais, p.lat != null && p.lon != null ? { lat: p.lat, lon: p.lon } : null), null, "lugar", falhas);
   }
   if (!lugar) return { erro: voo && !codigo ? "Não achei nenhum destino com preço nesse período. Escolha uma cidade ou outras datas." : "Não consegui localizar o destino. Tente de novo." };
   const l = lugar;
@@ -137,7 +136,7 @@ async function analisar(db: any, p: Pedido, precosDoApp: any, inicio: number) {
     ok(buscarF1(l, ida, volta), [], "Fórmula 1", falhas),
     ok(buscarFeriados(l, ida, volta), [], "feriados", falhas),
     ok((async () => {
-      const achados = chaveBD ? await guardado(db, `agenda|${l.iso}|${l.nome}|${mes}`, 72, async () => {
+      const achados = chaveBD ? await guardado(db, `agenda|${l.iso}|${nomeCompleto(l)}|${mes}`, 72, async () => {
         const r = await Promise.all(consultasEventos(l, ida).map(async (q) => (await reservar(db, "brightdata_ia")) ? await pesquisarGoogle(q, { brightdata: chaveBD, zona: Deno.env.get("BRIGHTDATA_ZONE") }).catch(() => []) : []));
         // Intercala as buscas para ler páginas de todas.
         const junto = Array.from({ length: 9 }, (_, i) => r.map((x) => x[i]).filter(Boolean)).flat();
@@ -162,7 +161,7 @@ async function analisar(db: any, p: Pedido, precosDoApp: any, inicio: number) {
   // 4) A IA analisa só o que veio. Se ela não responder, os dados aparecem do mesmo jeito.
   const dados = { destino: l, periodo: { ida, volta, voltaEstimada: !voltaReal }, comparacao: comparacao && { ...comparacao, historico: undefined }, melhor_periodo_para_comprar: janela && { de: janela.inicio, ate: janela.fim, hoje, situacao: { antes: "ainda não começou", agora: "é agora", passou: "já passou" }[janela.situacao], alta_temporada: janela.alta }, passagem: agora, companhias: precos.companhias, medias_por_mes: precos.meses, outras_datas: precos.outras.map((o) => ({ ida: o.ida, volta: o.volta, preco: o.preco })),
     outros_destinos: oportunidades.map((o) => ({ nome: o.nome, preco: o.preco })), valor_informado: p.valor, clima: clima && { historico: { ...clima, previsao: undefined }, previsao: clima.previsao }, riscos: { ativos_hoje: alertas.ativos, sazonais }, feriados, eventos: eventos.slice(0, 15).map((e) => ({ nome: e.nome, inicio: e.inicio, fim: e.fim, local: e.local, preco: e.preco })) };
-  const pedidoIA = { secao: p.secao, origem: p.origem, destino: `${l.nome}${l.pais ? `, ${l.pais}` : ""}`, detalhe: p.descricao, ida, volta, pessoas: p.pessoas, idades_criancas: p.criancas, preco_alvo_por_pessoa: voo ? p.alvo : null };
+  const pedidoIA = { secao: p.secao, origem: p.origem, destino: `${nomeCompleto(l)}${l.pais ? `, ${l.pais}` : ""}`, detalhe: p.descricao, ida, volta, pessoas: p.pessoas, idades_criancas: p.criancas, preco_alvo_por_pessoa: voo ? p.alvo : null };
   let ia = null, costumes: ReturnType<typeof conferirCostumes> = [];
   const chaveIA = Deno.env.get("GEMINI_API_KEY"), resta = 138000 - (Date.now() - inicio);
   if (chaveIA && resta > 8000 && await reservar(db, "gemini_ia")) {
@@ -179,7 +178,7 @@ async function analisar(db: any, p: Pedido, precosDoApp: any, inicio: number) {
   let pequenos = 0;
   eventos = eventos.sort((a, b) => nota(a) - nota(b) || a.inicio.localeCompare(b.inicio)).filter((e) => nota(e) < 3 || ++pequenos <= 4).slice(0, 14).sort((a, b) => a.inicio.localeCompare(b.inicio));
   return {
-    gerado_em: new Date().toISOString(), lugar: { nome: l.nome, pais: l.pais, codigo }, escolhido_pela_ia: voo && !p.destino, periodo: { ida, volta, volta_estimada: !voltaReal, flexivel: p.flexivel },
+    gerado_em: new Date().toISOString(), lugar: { nome: l.nome, estado: l.estado ?? null, pais: l.pais, codigo }, escolhido_pela_ia: voo && !p.destino, periodo: { ida, volta, volta_estimada: !voltaReal, flexivel: p.flexivel },
     ia, preco: voo ? { agora, comparacao, janela, melhor: melhor?.bruto ?? null, companhias: precos.companhias, meses: precos.meses, outras: precos.outras.map((o) => o.bruto) } : null, valor: p.valor,
     eventos, feriados, costumes,
     paginas: agenda.paginas.slice(0, 6).map((x) => ({ titulo: x.titulo, url: x.url, site: x.site })), clima, riscos: { ativos: alertas.ativos, sazonais, consultadas: alertas.consultadas, falhas: alertas.falhas }, oportunidades, falhas: [...new Set(falhas)],

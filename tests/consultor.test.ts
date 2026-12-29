@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { agendaEventbrite, alertasGdacs, conferirCostumes, compararPreco, conferirEventos, dentro, estacaoDoAno, eventosDaPagina, janelaDeCompra, lerAnalise, limparTexto, podeLer, resumirClima, riscosSazonais, trechos, urlPublica, type Pagina } from "../supabase/functions/_shared/consultor";
+import { agendaEventbrite, alertasGdacs, conferirCostumes, compararPreco, conferirEventos, dentro, escolherCidade, estacaoDoAno, eventosDaPagina, janelaDeCompra, lerAnalise, limparTexto, podeLer, resumirClima, riscosSazonais, trechos, urlPublica, type Pagina } from "../supabase/functions/_shared/consultor";
 
 const lugar = (lat: number, lon: number) => ({ nome: "X", pais: null, iso: null, lat, lon });
 test("riscos da época: furacão no Caribe em setembro, nada em Lisboa em janeiro", () => {
@@ -73,4 +73,13 @@ test("melhor período para comprar: por destino, por tipo de voo, situação e f
   assert.equal(janelaDeCompra("PAR", "BR", "FR", "2027-01-20", "2026-12-29")!.situacao, "passou");
   assert.ok(janelaDeCompra("REC", "BR", "BR", "2027-02-05", "2026-12-29", [{ data: "2027-02-08" }])!.alta);
   assert.equal(janelaDeCompra("LIS", "US", "PT", "2027-06-15", "2026-12-29"), null);
+});
+test("cidade do hotel: homônimo de outro país não entra (São Sebastião, SP × San Sebastián)", () => {
+  const c = (name: string, country_code: string, admin1: string, latitude: number, longitude: number, population: number) => ({ name, country_code, country: country_code === "BR" ? "Brasil" : "X", admin1, latitude, longitude, population });
+  const l = [c("São Sebastião", "ES", "País Basco", 43.3, -1.98, 186000), c("São Sebastião", "BR", "São Paulo", -23.76, -45.41, 80000), c("São Sebastião", "BR", "Alagoas", -9.93, -36.55, 32000), c("São Sebastião do Paraíso", "BR", "Minas Gerais", -20.92, -46.99, 70000)];
+  assert.equal(escolherCidade("São Sebastião", l, null, null).admin1, "São Paulo");
+  assert.equal(escolherCidade("São Sebastião", l, "BR", { lat: -20.91, lon: -46.98 }).admin1, "São Paulo"); // ponto do mapa errado
+  assert.equal(escolherCidade("São Sebastião", l, null, { lat: -9.9, lon: -36.5 }).admin1, "Alagoas");
+  assert.equal(escolherCidade("São Sebastião", l, "ES", null).admin1, "País Basco");
+  assert.equal(escolherCidade("Santiago", [c("Santiago", "BR", "RS", -29, -54, 50000), c("Santiago", "CL", "RM", -33, -70, 5000000)], null, null).country_code, "CL");
 });
