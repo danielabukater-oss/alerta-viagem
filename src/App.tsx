@@ -9,7 +9,6 @@ import Gerencia from "./pages/Gerencia";
 import Cruzeiros from "./pages/Cruzeiros";
 import MeusAlertas from "./pages/MeusAlertas";
 import Conta from "./pages/Conta";
-import Familias from "./pages/Familias";
 import NotFound from "./pages/NotFound";
 import ResetPassword from "./pages/ResetPassword";
 import { AuthProvider } from "@/hooks/useAuth";
@@ -35,7 +34,6 @@ const App = () => (
             <Route path="/cruzeiros" element={<Cruzeiros />} />
             <Route path="/meus-alertas" element={<MeusAlertas />} />
             <Route path="/conta" element={<Conta />} />
-            <Route path="/familias" element={<Familias />} />
             <Route path="/gerencia" element={<Gerencia />} />
             <Route path="/redefinir-senha" element={<ResetPassword />} />
             <Route path="*" element={<NotFound />} />

@@ -1,12 +1,10 @@
-// Famílias (Daniel, 29/12/2026): aba própria, fora da Conta, com cadastro simples: nome, adultos e crianças.
+// Famílias (Daniel, 29/12/2026): aba "Famílias" dentro da Conta, com cadastro simples: nome, adultos e crianças.
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Loader2, LogIn, Pencil, Plus, Trash2, Users } from "lucide-react";
 import { toast } from "sonner";
-import AuthDialog from "@/components/AuthDialog";
 import CampoNumero from "@/components/CampoNumero";
 import CriancasIdades, { idadesOk } from "@/components/CriancasIdades";
-import SiteHeader from "@/components/SiteHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -16,11 +14,10 @@ import { tabelaFamilias, useFamilias, type Familia } from "@/lib/familias";
 
 type Rascunho = Omit<Familia, "id"> & { id: string | null };
 
-export default function Familias() {
+export default function Familias({ onEntrar }: { onEntrar: () => void }) {
   const { user, loading } = useAuth();
   const qc = useQueryClient();
   const { data: familias, isLoading, isError, refetch } = useFamilias();
-  const [entrar, setEntrar] = useState(false);
   const [r, setR] = useState<Rascunho | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [excluindo, setExcluindo] = useState<string | null>(null);
@@ -64,11 +61,9 @@ export default function Familias() {
   );
 
   return (
-    <div className="min-h-screen bg-background">
-      <SiteHeader onLogin={() => setEntrar(true)} />
-      <main className="mx-auto max-w-3xl space-y-3 px-4 pb-10 pt-1">
+    <div className="space-y-3">
         <p className="text-sm text-muted-foreground">Cadastre quem viaja e escolha com um toque nas buscas de passagens, hotéis e cruzeiros.</p>
-        {!user ? !loading && <Button className="w-full" onClick={() => setEntrar(true)}><LogIn className="mr-1 h-4 w-4" aria-hidden />Entrar para cadastrar</Button>
+        {!user ? !loading && <Button className="w-full" onClick={onEntrar}><LogIn className="mr-1 h-4 w-4" aria-hidden />Entrar para cadastrar</Button>
           : isLoading ? <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" aria-hidden />Carregando…</p>
           : isError ? <div className="space-y-2 rounded-[14px] border bg-card p-3.5 text-sm"><p>Não consegui carregar as famílias.</p><Button variant="outline" onClick={() => void refetch()}>Tentar de novo</Button></div>
           : <>
@@ -95,8 +90,6 @@ export default function Familias() {
             </ul>
             {r && !r.id ? formulario : <Button className="h-12 w-full rounded-xl font-bold" onClick={nova}><Plus className="mr-1 h-4 w-4" aria-hidden />Nova família</Button>}
           </>}
-      </main>
-      <AuthDialog open={entrar && !user} onOpenChange={setEntrar} />
     </div>
   );
 }

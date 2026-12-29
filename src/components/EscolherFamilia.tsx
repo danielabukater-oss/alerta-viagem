@@ -20,7 +20,7 @@ export default function EscolherFamilia(p: Props) {
     <div className="space-y-1.5" role="group" aria-label="Quem vai">
       <div className="flex items-center justify-between gap-2">
         <p className="text-xs font-semibold text-muted-foreground">Quem vai?</p>
-        <Link to="/familias" className="py-1 text-xs font-semibold text-primary underline">{familias.length ? "Editar famílias" : "Cadastrar família"}</Link>
+        <Link to="/conta#familias" className="py-1 text-xs font-semibold text-primary underline">{familias.length ? "Editar famílias" : "Cadastrar família"}</Link>
       </div>
       {!!familias.length && (
         <div className="flex flex-wrap gap-1.5">
