@@ -33,7 +33,6 @@ jobs:
           APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
           SCRAPEDO_TOKEN: ${{ secrets.SCRAPEDO_TOKEN }}
           HASDATA_API_KEY: ${{ secrets.HASDATA_API_KEY }}
-      - run: npm ci --silent && npm i --no-save --silent playwright && npx playwright install --with-deps chromium >/dev/null
       - run: npx --yes tsx@4 scripts/testar-voos.ts
         env:
           ROTAS: ${{ inputs.rotas }}
