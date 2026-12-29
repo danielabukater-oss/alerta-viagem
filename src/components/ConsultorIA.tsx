@@ -24,6 +24,8 @@ const Externo = ({ url, children }: { url: string; children: React.ReactNode }) 
 const Marca = ({ cor, children }: { cor: string; children: React.ReactNode }) => <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold ${cor}`}>{children}</span>;
 const CINZA = "bg-slate-200 text-slate-800", VERDE = "bg-green-100 text-green-900", AMARELO = "bg-amber-100 text-amber-950", VERMELHO = "bg-red-100 text-red-900", AZUL = "bg-blue-100 text-blue-900";
 const dm = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
+const dma = (d: string) => `${dm(d)}/${d.slice(2, 4)}`;
+const somaData = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 const mes = (m: string) => `${m.slice(5, 7)}/${m.slice(0, 4)}`;
 
 function Secao({ Icone, titulo, resumo, children }: { Icone: LucideIcon; titulo: string; resumo: string; children: React.ReactNode }) {
@@ -41,18 +43,20 @@ function Secao({ Icone, titulo, resumo, children }: { Icone: LucideIcon; titulo:
 
 function Precos({ c, onUsar }: { c: Consulta; onUsar?: UsarViagem }) {
   const { engine } = usePreferredEngine();
-  const p = c.preco!, k = p.comparacao, nivel = k.nivel ? { baixo: ["abaixo do normal", VERDE], normal: ["dentro do normal", AZUL], alto: ["acima do normal", VERMELHO] }[k.nivel] : null;
+  const p = c.preco!, k = p.comparacao, j = p.janela, nivel = k.nivel ? { baixo: ["abaixo do normal", VERDE], normal: ["dentro do normal", AZUL], alto: ["acima do normal", VERMELHO] }[k.nivel] : null;
   const linha = (nome: string, v: React.ReactNode) => <div className="flex justify-between gap-3 border-b py-1.5 last:border-0"><span className="text-muted-foreground">{nome}</span><b className="text-right">{v}</b></div>;
   return (
     <Secao Icone={Plane} titulo="Preço da passagem" resumo={k.agora ? `${brl(k.agora)} por pessoa${nivel ? ` · ${nivel[0]}` : ""}` : "sem preço para essas datas"}>
       {k.agora == null && <p>Nenhuma fonte trouxe preço para essas datas agora. O alerta avisa quando aparecer.</p>}
       <div>
+        {j && linha("Melhor período para comprar", <>{dma(j.inicio)} a {dma(j.fim)} <Marca cor={{ antes: CINZA, agora: VERDE, passou: AMARELO }[j.situacao]}>{j.situacao === "agora" ? "é agora" : j.situacao === "antes" ? `começa em ${j.faltam} ${j.faltam === 1 ? "dia" : "dias"}` : "já passou"}</Marca></>)}
         {k.agora != null && linha("Agora", <>{brl(k.agora)} {nivel && <Marca cor={nivel[1]}>{nivel[0]}</Marca>}</>)}
         {k.faixa && linha("Normal da rota nessas datas", `${brl(k.faixa[0])} a ${brl(k.faixa[1])}`)}
         {k.media60 != null && linha("Últimos 60 dias", `média ${brl(k.media60)} · menor ${brl(k.min60!)}`)}
         {k.anoPassado && linha(`Ano passado (${mes(k.anoPassado.mes)})`, `média ${brl(k.anoPassado.media)} · menor ${brl(k.anoPassado.min)}`)}
         {k.alvo && linha("Seu preço-alvo", { abaixo: "abaixo do normal: pode demorar", dentro: "dentro do normal: possível", acima: "acima do normal: dá para baixar" }[k.alvo])}
       </div>
+      {j && <p className="text-xs text-muted-foreground">{j.dias[0]} a {j.dias[1]} dias antes da ida é quando {j.rota ? "este destino" : "este tipo de voo"} costuma ter os menores preços{j.sobe && j.situacao !== "passou" ? `; costuma subir a partir de ${dma(somaData(c.periodo.ida, -j.sobe))}` : ""}.{j.situacao === "passou" ? " Compre assim que achar um preço dentro do normal." : ""}{j.alta ? " Sua ida é em férias ou perto de feriado: acompanhe desde já, porque pode subir antes." : ""} É uma referência, não garantia. <Externo url={j.fonte.url}>{j.fonte.titulo}</Externo></p>}
       {k.historico.length > 1 && <GraficoPreco serie={k.historico.map((h) => ({ price: h.preco, t: `${h.data}T12:00:00Z` }))} formatar={brl} rotulo="Preço da rota nos últimos 60 dias" />}
       {c.ia?.compra && <p><b>Quando comprar:</b> {c.ia.compra}</p>}
       {p.melhor && c.preco && <Externo url={getPreferredLink(offerLinkInput(p.melhor, p.melhor.origin ?? ""), engine).url}>Ver no {getPreferredLink(offerLinkInput(p.melhor, p.melhor.origin ?? ""), engine).label}</Externo>}

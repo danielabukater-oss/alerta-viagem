@@ -108,6 +108,7 @@ function places() {
   return placesP;
 }
 async function placeName(code: string) {
+  if (code === "MEX" || code === "NLU") return "Cidade do México"; // a lista em português traz "Toluca"
   const { airports, cities } = await places();
   if (cities.has(code)) return cities.get(code)!;
   const a = airports.get(code);

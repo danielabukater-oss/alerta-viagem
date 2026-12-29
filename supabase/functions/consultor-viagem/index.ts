@@ -6,7 +6,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { CHAVE_PUBLICA, CHAVE_SERVIDOR } from "../_shared/ambiente.ts";
 import { accountLow, airportsFor, providerBlock } from "../check-flight-prices/serpReserve.ts";
 import {
-  buscarAlertas, buscarClima, buscarF1, buscarFeriados, chamarIA, compararPreco, conferirCostumes, conferirEventos, consultasEventos, dataOk, juntarEventos, lerAnalise, lerPaginas,
+  buscarAlertas, buscarClima, buscarF1, buscarFeriados, chamarIA, compararPreco, conferirCostumes, conferirEventos, consultasEventos, dataOk, janelaDeCompra, juntarEventos, lerAnalise, lerPaginas,
   lugarDoCodigo, lugarDoNome, numerosDe, pergunta, pesquisarGoogle, riscosSazonais, somaDias, type Lugar, type Pagina,
 } from "../_shared/consultor.ts";
 
@@ -14,7 +14,7 @@ const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...cors, "Content-Type": "application/json" } });
 const URL_SB = Deno.env.get("SUPABASE_URL")!;
 const POR_DIA = 8;
-const VERSAO = "v1";
+const VERSAO = "v2";
 const hojeSP = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
 const IATA = /^[A-Z]{3}$/;
 const texto = (v: unknown, n: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, n) : null);
@@ -131,7 +131,7 @@ async function analisar(db: any, p: Pedido, precosDoApp: any, inicio: number) {
   // 3) Tudo que não depende um do outro, ao mesmo tempo.
   const chaveBD = Deno.env.get("BRIGHTDATA_API_KEY"), mes = ida.slice(0, 7);
   const mesPassado = `${Number(mes.slice(0, 4)) - 1}${mes.slice(4)}`;
-  const [clima, alertas, f1, feriados, agenda, faixa, passado, outrosNomes] = await Promise.all([
+  const [clima, alertas, f1, feriados, agenda, faixa, passado, outrosNomes, saida, feriadosBR] = await Promise.all([
     ok(buscarClima(l, ida, volta, hoje), null, "clima", falhas),
     ok(buscarAlertas(l), { ativos: [], consultadas: [], falhas: ["alertas"] }, "alertas", falhas),
     ok(buscarF1(l, ida, volta), [], "Fórmula 1", falhas),
@@ -149,7 +149,10 @@ async function analisar(db: any, p: Pedido, precosDoApp: any, inicio: number) {
     voo && codigo ? ok(faixaDoGoogle(db, p.origem!, codigo, ida, voltaReal), null, "faixa de preço", falhas) : null,
     voo && codigo ? ok((async () => (await db.from("route_price_stats").select("avg_price,min_price,samples,sample_date").eq("origin", p.origem).eq("destination", codigo).eq("month", mesPassado)).data ?? [])(), [], "ano passado", falhas) : [],
     Promise.all(baratos.filter((b) => b.destino !== codigo).slice(0, 5).map(async (b) => { const x = await lugarDoCodigo(b.destino).catch(() => null); return x ? { ...b, nome: x.nome, pais: x.pais } : null; })),
+    voo ? lugarDoCodigo(p.origem!).catch(() => null) : null,
+    voo ? buscarFeriados({ ...l, iso: "BR" }, somaDias(ida, -4), somaDias(ida, 4)).catch(() => []) : [],
   ]);
+  const janela = voo && codigo ? janelaDeCompra(codigo, saida?.iso ?? null, l.iso, ida, hoje, feriadosBR) : null;
   const sazonais = riscosSazonais(l, ida, volta);
   const agora = melhor && melhor.destino === codigo ? melhor.preco : barato?.preco ?? null;
   const comparacao = voo ? compararPreco(agora, faixa, passado as any[], p.alvo, mesPassado) : null;
@@ -157,7 +160,7 @@ async function analisar(db: any, p: Pedido, precosDoApp: any, inicio: number) {
   const oportunidades = outrosNomes.filter((x): x is NonNullable<typeof x> => !!x);
 
   // 4) A IA analisa só o que veio. Se ela não responder, os dados aparecem do mesmo jeito.
-  const dados = { destino: l, periodo: { ida, volta, voltaEstimada: !voltaReal }, comparacao: comparacao && { ...comparacao, historico: undefined }, passagem: agora, companhias: precos.companhias, medias_por_mes: precos.meses, outras_datas: precos.outras.map((o) => ({ ida: o.ida, volta: o.volta, preco: o.preco })),
+  const dados = { destino: l, periodo: { ida, volta, voltaEstimada: !voltaReal }, comparacao: comparacao && { ...comparacao, historico: undefined }, melhor_periodo_para_comprar: janela && { de: janela.inicio, ate: janela.fim, hoje, situacao: { antes: "ainda não começou", agora: "é agora", passou: "já passou" }[janela.situacao], alta_temporada: janela.alta }, passagem: agora, companhias: precos.companhias, medias_por_mes: precos.meses, outras_datas: precos.outras.map((o) => ({ ida: o.ida, volta: o.volta, preco: o.preco })),
     outros_destinos: oportunidades.map((o) => ({ nome: o.nome, preco: o.preco })), valor_informado: p.valor, clima: clima && { historico: { ...clima, previsao: undefined }, previsao: clima.previsao }, riscos: { ativos_hoje: alertas.ativos, sazonais }, feriados, eventos: eventos.slice(0, 15).map((e) => ({ nome: e.nome, inicio: e.inicio, fim: e.fim, local: e.local, preco: e.preco })) };
   const pedidoIA = { secao: p.secao, origem: p.origem, destino: `${l.nome}${l.pais ? `, ${l.pais}` : ""}`, detalhe: p.descricao, ida, volta, pessoas: p.pessoas, idades_criancas: p.criancas, preco_alvo_por_pessoa: voo ? p.alvo : null };
   let ia = null, costumes: ReturnType<typeof conferirCostumes> = [];
@@ -177,7 +180,7 @@ async function analisar(db: any, p: Pedido, precosDoApp: any, inicio: number) {
   eventos = eventos.sort((a, b) => nota(a) - nota(b) || a.inicio.localeCompare(b.inicio)).filter((e) => nota(e) < 3 || ++pequenos <= 4).slice(0, 14).sort((a, b) => a.inicio.localeCompare(b.inicio));
   return {
     gerado_em: new Date().toISOString(), lugar: { nome: l.nome, pais: l.pais, codigo }, escolhido_pela_ia: voo && !p.destino, periodo: { ida, volta, volta_estimada: !voltaReal, flexivel: p.flexivel },
-    ia, preco: voo ? { agora, comparacao, melhor: melhor?.bruto ?? null, companhias: precos.companhias, meses: precos.meses, outras: precos.outras.map((o) => o.bruto) } : null, valor: p.valor,
+    ia, preco: voo ? { agora, comparacao, janela, melhor: melhor?.bruto ?? null, companhias: precos.companhias, meses: precos.meses, outras: precos.outras.map((o) => o.bruto) } : null, valor: p.valor,
     eventos, feriados, costumes,
     paginas: agenda.paginas.slice(0, 6).map((x) => ({ titulo: x.titulo, url: x.url, site: x.site })), clima, riscos: { ativos: alertas.ativos, sazonais, consultadas: alertas.consultadas, falhas: alertas.falhas }, oportunidades, falhas: [...new Set(falhas)],
   };
