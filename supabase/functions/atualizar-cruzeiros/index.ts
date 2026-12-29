@@ -138,7 +138,10 @@ async function fontesGratuitas(db: SupabaseClient) {
       }
     }
     if (ex) {
-      const r = await fetch(`https://api.apify.com/v2/datasets/${ex.defaultDatasetId}/items`, { headers: cab, signal: AbortSignal.timeout(15000) });
+      // A Apify às vezes devolve 502 aqui: pede só os campos usados e tenta até 3 vezes.
+      const pega = () => fetch(`https://api.apify.com/v2/datasets/${ex.defaultDatasetId}/items?fields=shipName,departureDate,arrivalDate,price`, { headers: cab, signal: AbortSignal.timeout(12000) });
+      let r = await pega();
+      for (let i = 0; i < 2 && r.status >= 500; i++) { await new Promise((ok) => setTimeout(ok, 2000)); r = await pega(); }
       if (!r.ok) throw new Error(`Costa (Apify, itens) respondeu ${r.status}`);
       const l = lerCosta(await r.json(), Date.parse(ex.startedAt)); // a data do preço é a da leitura
       lidosCosta = l.length; achados.push(...l);
