@@ -13,7 +13,7 @@ alter table public.consultas_ia enable row level security;
 revoke all on public.consultas_ia from anon, authenticated;
 grant all on public.consultas_ia to service_role;
 
--- Cotas: Bright Data (5.000/mês) dividida entre hotéis (3.700) e agenda de eventos da IA (1.100, 3 buscas por consulta).
+-- Cotas: Bright Data (5.000/mês) dividida entre hotéis (3.700) e agenda de eventos da IA (1.100, 4 buscas por consulta).
 CREATE OR REPLACE FUNCTION public.fonte_voo_reserve(p_fonte text, p_bloqueio text DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE

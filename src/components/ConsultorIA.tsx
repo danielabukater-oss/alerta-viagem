@@ -80,6 +80,8 @@ function Eventos({ c }: { c: Consulta }) {
   return (
     <Secao Icone={CalendarDays} titulo="Eventos no período" resumo={c.eventos.length ? `${c.eventos.length} com data encontrada${c.feriados.length ? ` · ${c.feriados.length} feriado(s)` : ""}` : n ? `${c.feriados.length} feriado(s)` : "nenhum com data confirmada ainda"}>
       {c.eventos.length ? <ul className="space-y-2">{c.eventos.map(linha)}</ul> : <p>Não achei evento com data publicada nesse período. Muitas agendas só saem alguns meses antes.</p>}
+      {!!c.costumes.length && <div className="space-y-1.5"><p className="flex items-center gap-1.5"><Marca cor={CINZA}>costumam acontecer</Marca><span className="text-xs text-muted-foreground">data deste ano não encontrada</span></p>
+        <ul className="space-y-1.5">{c.costumes.map((x) => <li key={x.nome}><b>{x.nome}</b>{x.quando ? ` · ${x.quando}` : ""} <Externo url={x.url}>{x.site}</Externo></li>)}</ul></div>}
       {!!c.feriados.length && <p><b>Feriados:</b> {c.feriados.map((f) => `${dm(f.data)} ${f.nome}`).join(" · ")}</p>}
       {!!c.paginas.length && <div><p className="text-xs font-semibold text-muted-foreground">Agendas para acompanhar</p><ul className="space-y-1 pt-1 text-xs">{c.paginas.map((p) => <li key={p.url}><Externo url={p.url}>{p.site}</Externo> <span className="text-muted-foreground">{p.titulo}</span></li>)}</ul></div>}
     </Secao>

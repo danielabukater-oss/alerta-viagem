@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { alertasGdacs, compararPreco, conferirEventos, dentro, estacaoDoAno, eventosDaPagina, lerAnalise, limparTexto, podeLer, resumirClima, riscosSazonais, trechos, urlPublica, type Pagina } from "../supabase/functions/_shared/consultor";
+import { agendaEventbrite, alertasGdacs, conferirCostumes, compararPreco, conferirEventos, dentro, estacaoDoAno, eventosDaPagina, lerAnalise, limparTexto, podeLer, resumirClima, riscosSazonais, trechos, urlPublica, type Pagina } from "../supabase/functions/_shared/consultor";
 
 const lugar = (lat: number, lon: number) => ({ nome: "X", pais: null, iso: null, lat, lon });
 test("riscos da época: furacão no Caribe em setembro, nada em Lisboa em janeiro", () => {
@@ -57,4 +57,12 @@ test("robots.txt, endereços internos e trechos do período", () => {
   assert.equal(urlPublica("http://127.0.0.1/x"), null); assert.equal(urlPublica("http://localhost/"), null); assert.ok(urlPublica("https://nosalive.com"));
   const t = trechos(`${"a ".repeat(600)} 10 de março de 2027 festa ${"b ".repeat(600)}`, "2027-03-05", "2027-03-12");
   assert.ok(t.includes("10 de março de 2027") && t.length < 600);
+});
+test("eventos de todo ano: só com trecho real e mês certo; agenda da Eventbrite nas datas", () => {
+  const p = { ...pag, texto: "Todos os anos, em junho, as Festas de Santo António enchem os bairros de Lisboa." };
+  const c = { nome: "Festas de Santo António", quando: "junho", fonte: 1, trecho: "as Festas de Santo António enchem os bairros" };
+  assert.equal(conferirCostumes([c], [p], "2027-06-10", "2027-06-15", []).length, 1);
+  assert.equal(conferirCostumes([c], [p], "2027-10-10", "2027-10-15", []).length, 0);
+  assert.equal(conferirCostumes([{ ...c, trecho: "desfile inventado das marchas" }], [p], "2027-06-10", "2027-06-15", []).length, 0);
+  assert.equal(agendaEventbrite([{ url: "https://www.eventbrite.com.br/b/portugal--lisboa/music/" }], "2027-06-10", "2027-06-15")!.url, "https://www.eventbrite.com.br/d/portugal--lisboa/all-events/?start_date=2027-06-10&end_date=2027-06-15");
 });

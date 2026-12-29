@@ -6,7 +6,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { CHAVE_PUBLICA, CHAVE_SERVIDOR } from "../_shared/ambiente.ts";
 import { accountLow, airportsFor, providerBlock } from "../check-flight-prices/serpReserve.ts";
 import {
-  buscarAlertas, buscarClima, buscarF1, buscarFeriados, chamarIA, compararPreco, conferirEventos, consultasEventos, dataOk, juntarEventos, lerAnalise, lerPaginas,
+  buscarAlertas, buscarClima, buscarF1, buscarFeriados, chamarIA, compararPreco, conferirCostumes, conferirEventos, consultasEventos, dataOk, juntarEventos, lerAnalise, lerPaginas,
   lugarDoCodigo, lugarDoNome, numerosDe, pergunta, pesquisarGoogle, riscosSazonais, somaDias, type Lugar, type Pagina,
 } from "../_shared/consultor.ts";
 
@@ -139,8 +139,8 @@ async function analisar(db: any, p: Pedido, precosDoApp: any, inicio: number) {
     ok((async () => {
       const achados = chaveBD ? await guardado(db, `agenda|${l.iso}|${l.nome}|${mes}`, 72, async () => {
         const r = await Promise.all(consultasEventos(l, ida).map(async (q) => (await reservar(db, "brightdata_ia")) ? await pesquisarGoogle(q, { brightdata: chaveBD, zona: Deno.env.get("BRIGHTDATA_ZONE") }).catch(() => []) : []));
-        // Intercala as 3 buscas para ler páginas de todas.
-        const junto = Array.from({ length: 8 }, (_, i) => r.map((x) => x[i]).filter(Boolean)).flat();
+        // Intercala as buscas para ler páginas de todas.
+        const junto = Array.from({ length: 9 }, (_, i) => r.map((x) => x[i]).filter(Boolean)).flat();
         return junto.length ? junto : null;
       }) : null;
       if (!achados) { falhas.push("agenda de eventos"); return { paginas: [] as Pagina[], eventos: [] }; }
@@ -160,19 +160,22 @@ async function analisar(db: any, p: Pedido, precosDoApp: any, inicio: number) {
   const dados = { destino: l, periodo: { ida, volta, voltaEstimada: !voltaReal }, comparacao: comparacao && { ...comparacao, historico: undefined }, passagem: agora, companhias: precos.companhias, medias_por_mes: precos.meses, outras_datas: precos.outras.map((o) => ({ ida: o.ida, volta: o.volta, preco: o.preco })),
     outros_destinos: oportunidades.map((o) => ({ nome: o.nome, preco: o.preco })), valor_informado: p.valor, clima: clima && { historico: { ...clima, previsao: undefined }, previsao: clima.previsao }, riscos: { ativos_hoje: alertas.ativos, sazonais }, feriados, eventos: eventos.slice(0, 15).map((e) => ({ nome: e.nome, inicio: e.inicio, fim: e.fim, local: e.local, preco: e.preco })) };
   const pedidoIA = { secao: p.secao, origem: p.origem, destino: `${l.nome}${l.pais ? `, ${l.pais}` : ""}`, detalhe: p.descricao, ida, volta, pessoas: p.pessoas, idades_criancas: p.criancas, preco_alvo_por_pessoa: voo ? p.alvo : null };
-  let ia = null;
+  let ia = null, costumes: ReturnType<typeof conferirCostumes> = [];
   const chaveIA = Deno.env.get("GEMINI_API_KEY"), resta = 138000 - (Date.now() - inicio);
   if (chaveIA && resta > 8000 && await reservar(db, "gemini_ia")) {
     const r = await chamarIA(pergunta({ pedido: pedidoIA, dados, paginas: agenda.paginas }), chaveIA, fetch, (t) => console.log("ia:", t), Math.min(resta, 60000));
     ia = lerAnalise(r, numerosDe([dados, pedidoIA]).concat(agora ? [agora * p.pessoas] : []));
-    if (r) eventos = juntarEventos([...eventos, ...conferirEventos(r.eventos, agenda.paginas, ida, volta)]);
+    if (r) {
+      eventos = juntarEventos([...eventos, ...conferirEventos(r.eventos, agenda.paginas, ida, volta)]);
+      costumes = conferirCostumes(r.costumes, agenda.paginas, ida, volta, eventos);
+    }
   }
   if (!ia) falhas.push("análise da IA");
   const nota = (e: { url: string; infantil: boolean; tipo: string; nome: string }) => (e.nome.startsWith("Fórmula 1") ? 0 : e.tipo !== "evento" ? 1 : 2);
   return {
     gerado_em: new Date().toISOString(), lugar: { nome: l.nome, pais: l.pais, codigo }, escolhido_pela_ia: voo && !p.destino, periodo: { ida, volta, volta_estimada: !voltaReal, flexivel: p.flexivel },
     ia, preco: voo ? { agora, comparacao, melhor: melhor?.bruto ?? null, companhias: precos.companhias, meses: precos.meses, outras: precos.outras.map((o) => o.bruto) } : null, valor: p.valor,
-    eventos: eventos.sort((a, b) => nota(a) - nota(b) || a.inicio.localeCompare(b.inicio)).slice(0, 14).sort((a, b) => a.inicio.localeCompare(b.inicio)), feriados,
+    eventos: eventos.sort((a, b) => nota(a) - nota(b) || a.inicio.localeCompare(b.inicio)).slice(0, 14).sort((a, b) => a.inicio.localeCompare(b.inicio)), feriados, costumes,
     paginas: agenda.paginas.slice(0, 6).map((x) => ({ titulo: x.titulo, url: x.url, site: x.site })), clima, riscos: { ativos: alertas.ativos, sazonais, consultadas: alertas.consultadas, falhas: alertas.falhas }, oportunidades, falhas: [...new Set(falhas)],
   };
 }
