@@ -21,6 +21,8 @@ import { ChevronDown } from "lucide-react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import AirlineMultiSelect from "@/components/AirlineMultiSelect";
 import ConsultorIA from "@/components/ConsultorIA";
+import { useNomesViagens } from "@/lib/viagens";
+import { useAplicarPadroes, type Padroes } from "@/lib/padroes";
 import EscolherFamilia from "@/components/EscolherFamilia";
 import CampoNumero from "@/components/CampoNumero";
 import { Segmentado } from "@/components/PriceVisuals";
@@ -72,13 +74,10 @@ const AlertForm = ({ onRequireLogin, onOpenProfile, editar, onFechar }: { onRequ
   const [tripSel, setTripSel] = useState(editar?.trip_name ?? "__none");
   const [newTrip, setNewTrip] = useState("");
   const [savedTrip, setSavedTrip] = useState<string | null>(null);
-  const { data: trips = [] } = useQuery({
-    queryKey: ["alerts", user?.id, "trips"], enabled: !!user,
-    queryFn: async () => {
-      const { data } = await supabase.from("flight_alerts").select("trip_name").not("trip_name", "is", null);
-      return [...new Set((data ?? []).map((t) => t.trip_name as string))].sort((a, b) => a.localeCompare(b, "pt-BR"));
-    },
-  });
+  const trips = useNomesViagens();
+  // Conta › Meus padrões: origem, família, canal e frequência já vêm preenchidos (só no que ainda está vazio).
+  const comPadroes = (x: ReturnType<typeof empty>, p: Padroes) => ({ ...x, ...(x.origin || x.originText ? {} : { origin: p.origem, originText: p.origemTexto }), frequency: p.frequencia, notifyChannel: p.canal, passengers: p.familia ? Math.min(9, p.familia.adultos + p.familia.idades.length) : x.passengers });
+  const padroes = useAplicarPadroes((p) => setF((x) => comPadroes(x, p)), !editar && !!user);
 
   // Troca de conta sem recarregar: o e-mail do aviso passa a ser o da conta nova (não o da anterior).
   const ultimoUsuario = useRef<string | null>(null);
@@ -244,7 +243,7 @@ const AlertForm = ({ onRequireLogin, onOpenProfile, editar, onFechar }: { onRequ
         });
       toast({ title: "Primeira busca iniciada" });
     }
-    setF(empty(user.email ?? "", profile?.notify_channel ?? "email"));
+    setF(comPadroes(empty(user.email ?? "", profile?.notify_channel ?? "email"), padroes));
     setSavedTrip(trip || null); setTripSel("__none"); setNewTrip("");
     qc.invalidateQueries({ queryKey: ["alerts"] });
   };
@@ -393,7 +392,7 @@ const AlertForm = ({ onRequireLogin, onOpenProfile, editar, onFechar }: { onRequ
             viagem={user ? { opcoes: trips, sel: tripSel === "__none" ? SEM_VIAGEM : tripSel === "__new" ? NOVA_VIAGEM : tripSel, setSel: (v) => setTripSel(v === SEM_VIAGEM ? "__none" : v === NOVA_VIAGEM ? "__new" : v), nova: newTrip, setNova: setNewTrip } : undefined}
             frequencia={{ valor: f.frequency, setValor: (v) => set("frequency", v) }}
             monitorAte={{ valor: f.monitorUntil, setValor: (v) => set("monitorUntil", v), min: todayStr(), dica: "Depois dessa data o alerta é pausado sozinho. Vazio = até a data da viagem." }}
-            extras={<div className="space-y-1"><label htmlFor="email" className="text-xs font-medium">E-mail para os avisos</label><Input id="email" type="email" value={user?.email ?? ""} readOnly aria-readonly="true" className="bg-muted" /><p className="text-[11px] text-muted-foreground">Os avisos vão para o e-mail da sua conta.</p></div>}
+            extras={f.notifyChannel !== "whatsapp" && <div className="space-y-1"><label htmlFor="email" className="text-xs font-medium">E-mail para os avisos</label><Input id="email" type="email" value={user?.email ?? ""} readOnly aria-readonly="true" className="bg-muted" /><p className="text-[11px] text-muted-foreground">Os avisos vão para o e-mail da sua conta.</p></div>}
             onConfigurarWhatsApp={onOpenProfile}
             antesDoBotao={<Button type="button" variant="outline" className="h-12 rounded-xl border-primary px-2 text-[15px] font-bold text-primary hover:text-primary" disabled={!canPreview || previewLoading} onClick={() => void searchPrices()}>
               {previewLoading ? <Loader2 className="mr-1 h-4 w-4 animate-spin" aria-hidden /> : <Search className="mr-1 h-4 w-4" aria-hidden />}Ver preços agora</Button>}

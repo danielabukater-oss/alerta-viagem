@@ -18,6 +18,8 @@ import HoteisPorCidade from "@/components/HoteisPorCidade";
 import { alertaAutomatico } from "@/lib/hotelAutomatico";
 import { normalizarBooking, type LinksAuto } from "@/lib/linksAuto";
 import ConsultorIA from "@/components/ConsultorIA";
+import { useNomesViagens } from "@/lib/viagens";
+import { useAplicarPadroes } from "@/lib/padroes";
 import EscolherFamilia from "@/components/EscolherFamilia";
 import CriancasIdades, { idadesOk } from "@/components/CriancasIdades";
 import HotelAlertsPanel, { useHotelAlerts, type HotelAlert } from "@/components/HotelAlertsPanel";
@@ -459,6 +461,7 @@ function BuscarPrecos({ hotel, userId, viagens, onSalvou }: { hotel: HotelRow; u
   const [canal, setCanal] = useState("");
   const [freq, setFreq] = useState<"6h" | "12h" | "24h">("24h");
   const [monitorAte, setMonitorAte] = useState("");
+  useAplicarPadroes((p) => { setFreq(p.frequencia); if (p.familia) { setAdultos(p.familia.adultos); setIdades(p.familia.idades); } });
   const [buscando, setBuscando] = useState(false);
   const [res, setRes] = useState<RespostaBusca | null>(null);
   const [verMais, setVerMais] = useState(false);
@@ -771,18 +774,8 @@ export default function Hoteis() {
     },
   });
 
-  const { data: viagens = [] } = useQuery({
-    queryKey: ["trip-names", user?.id],
-    enabled: !!user && visivel,
-    queryFn: async (): Promise<string[]> => {
-      const [h, f] = await Promise.all([
-        db.from("hotel_alerts").select("trip_name").not("trip_name", "is", null),
-        supabase.from("flight_alerts").select("trip_name").not("trip_name", "is", null),
-      ]);
-      const nomes = [...(h.data || []), ...(f.data || [])].map((r: { trip_name: string | null }) => r.trip_name).filter(Boolean) as string[];
-      return [...new Set(nomes)].sort((a, b) => a.localeCompare(b, "pt-BR"));
-    },
-  });
+  const viagens = useNomesViagens();
+
 
   const { data: salvas = [] } = useQuery({
     queryKey: ["hotel-saved-offers", user?.id],

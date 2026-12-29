@@ -5,7 +5,8 @@ import type { ReactNode } from "react";
 import { AlertTriangle, BellRing } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import CanalAviso from "@/components/CanalAviso";
+import BlocoRecolhivel from "@/components/BlocoRecolhivel";
+import CanalAviso, { CANAIS } from "@/components/CanalAviso";
 import { limparReais } from "@/lib/datas";
 import { useProfile } from "@/hooks/useProfile";
 
@@ -40,6 +41,8 @@ export default function SalvarAlerta(p: PropsSalvarAlerta) {
   const { data: perfil } = useProfile();
   const canalEfetivo = p.canal.valor || perfil?.notify_channel || "email";
   const faltaWa = canalEfetivo !== "email" && !!perfil && !(perfil.whatsapp_phone && perfil.callmebot_apikey);
+  const viagem = p.viagem && viagemEscolhida(p.viagem.sel, p.viagem.nova), ate = p.monitorAte.valor;
+  const resumo = [CANAIS.find((c) => c.id === canalEfetivo)?.nome, p.frequencia && ({ "24h": "1 vez por dia", "12h": "a cada 12 h", "6h": "a cada 6 h" } as Record<string, string>)[p.frequencia.valor], p.viagem && (viagem || "sem viagem"), ate && `até ${ate.slice(8, 10)}/${ate.slice(5, 7)}`].filter(Boolean).join(" · ");
   return (
     <section className="space-y-3" aria-label={p.titulo ?? "Salvar alerta"}>
       {/* 1) Preço-alvo */}
@@ -55,6 +58,8 @@ export default function SalvarAlerta(p: PropsSalvarAlerta) {
         {p.alvo.dica && <p className="text-[11px] text-muted-foreground">{p.alvo.dica}</p>}
       </div>
 
+      {/* Já vem preenchido de Conta › Meus padrões: fica fechado com o resumo e abre no toque (menos cliques; Daniel, 29/12/2026). */}
+      <BlocoRecolhivel id="sa-mais" rotulo="Aviso, viagem e frequência" Icone={BellRing} manterAberto={faltaWa || p.viagem?.sel === NOVA_VIAGEM} resumo={resumo}>
       {/* 2) Avisar por · 3) Viagem */}
       <div className={p.viagem ? "grid grid-cols-2 gap-2" : ""}>
         <CanalAviso id="sa-canal" valor={p.canal.valor} onChange={p.canal.setValor} semPadrao={p.canal.semPadrao} />
@@ -97,6 +102,7 @@ export default function SalvarAlerta(p: PropsSalvarAlerta) {
       </div>
       {p.monitorAte.dica && <p className="text-[11px] text-muted-foreground">{p.monitorAte.dica}</p>}
 
+      </BlocoRecolhivel>
       {p.extras}
       {p.rodape && <p className="text-[11px] text-muted-foreground">{p.rodape}</p>}
       <div className={p.antesDoBotao ? "grid grid-cols-2 gap-2 pt-1" : "pt-1"}>

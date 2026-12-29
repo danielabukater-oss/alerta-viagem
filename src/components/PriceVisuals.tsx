@@ -96,7 +96,7 @@ export const BotaoOferta = ({ url, children, className = "" }: { url: string; ch
   </a>
 );
 
-const ACAO = "inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-[10px] border border-input bg-card px-2 text-[13px] font-semibold text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+const ACAO = "inline-flex min-h-10 flex-1 items-center justify-center gap-1 rounded-[10px] border border-input bg-card px-1 text-[13px] font-semibold text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 /** Cartão da aba Meus alertas (igual nas 3 seções): resumo de uma linha; tocar abre os detalhes no mesmo cartão. */
 /** Ações rápidas do cartão fechado: abrir a oferta, editar e pausar/reativar sem precisar abrir os detalhes. */
 export interface AcoesAlerta { url?: string | null; onEditar: () => void; onPausar?: () => void; ativo: boolean; /** Botão "IA" (ConsultorIA). */ ia?: React.ReactNode }
@@ -119,8 +119,8 @@ export function CartaoAlerta({ aberto, onAlternar, titulo, sub, cor, rotulo, pre
       </button>
       {alvo && <p className="px-3 pb-2.5 text-xs">Alvo <b>{alvo.valor}</b>{alvo.diferenca && <> · <b className={cor.texto}>{alvo.diferenca.replace(/ do alvo$/, "")}</b></>}</p>}
       {!aberto && acoes && (
-        <div className="flex gap-2 border-t px-3 py-2">
-          {acoes.url && <BotaoOferta url={acoes.url} className="min-h-10 flex-1 whitespace-nowrap !px-2">Ver oferta</BotaoOferta>}
+        <div className="flex gap-1.5 border-t px-2.5 py-2">
+          {acoes.url && <BotaoOferta url={acoes.url} className="min-h-10 flex-1 whitespace-nowrap !gap-1 !px-1.5">Ver oferta</BotaoOferta>}
           <button type="button" onClick={acoes.onEditar} className={ACAO}><Pencil className="h-4 w-4" aria-hidden />Editar</button>
           {acoes.onPausar && <button type="button" onClick={acoes.onPausar} className={ACAO}>{acoes.ativo ? <><Pause className="h-4 w-4" aria-hidden />Pausar</> : <><Play className="h-4 w-4" aria-hidden />Reativar</>}</button>}
           {acoes.ia}

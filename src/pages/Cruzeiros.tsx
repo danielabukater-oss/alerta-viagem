@@ -26,6 +26,8 @@ import { ORDENS, diferencaAlvo, porSituacao, type OrdemAlertas, AbasSecao, Cabec
 import { useAuth } from "@/hooks/useAuth";
 import { useLinksCruzeiros } from "@/lib/linksCruzeiros";
 import BlocoRecolhivel from "@/components/BlocoRecolhivel";
+import { useNomesViagens } from "@/lib/viagens";
+import { useAplicarPadroes } from "@/lib/padroes";
 import ConsultorIA from "@/components/ConsultorIA";
 import type { PedidoConsultor } from "@/lib/consultor";
 import PassageirosCruzeiro, { type Passageiros } from "@/components/PassageirosCruzeiro";
@@ -1084,6 +1086,8 @@ export default function Cruzeiros() {
   const passageiros: Passageiros = { adultos, cabines, idades, tipo: tipoCabine };
   const mudarPassageiros = (v: Passageiros) => { setAdultos(v.adultos); setCabines(v.cabines); setIdades(v.idades); setTipoCabine(v.tipo); };
   const [pedido, setPedido] = useState<PedidoAlerta | null>(null);
+  const nomesViagens = useNomesViagens();
+  useAplicarPadroes((p) => { if (p.familia) { setAdultos(p.familia.adultos); setIdades(p.familia.idades); } }, !!user);
   const set = <K extends keyof FiltrosBusca>(k: K, v: FiltrosBusca[K]) => setF((x) => ({ ...x, [k]: v }));
 
   const hoje = hojeSP();
@@ -1366,7 +1370,7 @@ export default function Cruzeiros() {
 
       </main>
       {pedido && (
-        <DialogoAlerta key={pedido.saida?.id ?? "busca"} pedido={pedido} viagens={[...new Set((meus.data ?? []).map((m) => m.trip_name).filter(Boolean) as string[])]}
+        <DialogoAlerta key={pedido.saida?.id ?? "busca"} pedido={pedido} viagens={nomesViagens}
           pax={passageiros} onPax={mudarPassageiros} precoAtual={pedido.saida ? ultimoPreco(precos, pedido.saida.id)
             : pedido.filtros ? melhorPreco(filtrarPorPreco(filtrarSaidas(saidas, pedido.filtros, hoje).filter((x) => x.kind !== "escala"), precos, pedido.filtros.precoMax, pedido.filtros.moedaMax), precos)?.preco ?? null : null}
           alvoSugerido={(() => { const f = pedido.filtros ?? aplicado?.f; return f?.precoMax ? { valor: f.precoMax, moeda: f.moedaMax ?? "BRL" } : null; })()}

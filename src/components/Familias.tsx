@@ -1,7 +1,7 @@
-// Famílias (Daniel, 29/12/2026): aba "Famílias" dentro da Conta, com cadastro simples: nome, adultos e crianças.
+// Famílias (Daniel, 29/12/2026): em Conta › Meus padrões, com cadastro simples: nome, adultos e crianças. Uma é a padrão.
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Loader2, LogIn, Pencil, Plus, Trash2, Users } from "lucide-react";
+import { Loader2, Pencil, Plus, Star, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import CampoNumero from "@/components/CampoNumero";
 import CriancasIdades, { idadesOk } from "@/components/CriancasIdades";
@@ -9,13 +9,16 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/hooks/useAuth";
+import { useProfile } from "@/hooks/useProfile";
+import { useSalvarPerfil } from "@/lib/salvarPerfil";
 import { resumoFamilia } from "@/lib/familiaPura";
 import { tabelaFamilias, useFamilias, type Familia } from "@/lib/familias";
 
 type Rascunho = Omit<Familia, "id"> & { id: string | null };
 
-export default function Familias({ onEntrar }: { onEntrar: () => void }) {
-  const { user, loading } = useAuth();
+export default function Familias() {
+  const { user } = useAuth();
+  const { data: perfil } = useProfile(), salvarPerfil = useSalvarPerfil();
   const qc = useQueryClient();
   const { data: familias, isLoading, isError, refetch } = useFamilias();
   const [r, setR] = useState<Rascunho | null>(null);
@@ -32,9 +35,11 @@ export default function Familias({ onEntrar }: { onEntrar: () => void }) {
     if (!idadesOk(r.idades)) return void toast.error("Escolha a idade de cada criança.");
     setSalvando(true);
     const linha = { nome, adultos: r.adultos, idades: r.idades };
-    const { error } = r.id ? await tabelaFamilias().update(linha).eq("id", r.id) : await tabelaFamilias().insert({ ...linha, user_id: user.id });
+    const { data: criada, error } = r.id ? await tabelaFamilias().update(linha).eq("id", r.id) : await tabelaFamilias().insert({ ...linha, user_id: user.id }).select("id").single();
     setSalvando(false);
     if (error) return void toast.error(/Limite/.test(error.message) ? "Limite de 20 famílias atingido." : "Não consegui salvar. Tente de novo.");
+    // A primeira família já vira a padrão (um clique a menos).
+    if (!r.id && criada?.id && !perfil?.default_family) await salvarPerfil({ default_family: criada.id });
     toast.success("Família salva.");
     setR(null);
     void recarregar();
@@ -62,9 +67,7 @@ export default function Familias({ onEntrar }: { onEntrar: () => void }) {
 
   return (
     <div className="space-y-3">
-        <p className="text-sm text-muted-foreground">Cadastre quem viaja e escolha com um toque nas buscas de passagens, hotéis e cruzeiros.</p>
-        {!user ? !loading && <Button className="w-full" onClick={onEntrar}><LogIn className="mr-1 h-4 w-4" aria-hidden />Entrar para cadastrar</Button>
-          : isLoading ? <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" aria-hidden />Carregando…</p>
+        {isLoading ? <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" aria-hidden />Carregando…</p>
           : isError ? <div className="space-y-2 rounded-[14px] border bg-card p-3.5 text-sm"><p>Não consegui carregar as famílias.</p><Button variant="outline" onClick={() => void refetch()}>Tentar de novo</Button></div>
           : <>
             <ul className="space-y-2">
@@ -73,8 +76,9 @@ export default function Familias({ onEntrar }: { onEntrar: () => void }) {
                   {r?.id === f.id ? formulario : (
                     <div className="space-y-2 rounded-[14px] border bg-card p-3.5">
                       <div className="flex items-center gap-3">
-                        <Users className="h-5 w-5 shrink-0 text-primary" aria-hidden />
-                        <div className="min-w-0 flex-1"><p className="truncate font-bold">{f.nome}</p><p className="text-xs text-muted-foreground">{resumoFamilia(f)}</p></div>
+                        <button type="button" aria-pressed={perfil?.default_family === f.id} aria-label={perfil?.default_family === f.id ? `${f.nome} é a padrão; tocar para tirar` : `Usar ${f.nome} como padrão`} className="-m-1.5 flex h-11 w-9 shrink-0 items-center justify-center"
+                          onClick={() => void salvarPerfil({ default_family: perfil?.default_family === f.id ? null : f.id })}><Star className={`h-6 w-6 ${perfil?.default_family === f.id ? "fill-amber-400 text-amber-600" : "text-slate-400"}`} aria-hidden /></button>
+                        <div className="min-w-0 flex-1"><p className="truncate font-bold">{f.nome}</p><p className="text-xs text-muted-foreground">{perfil?.default_family === f.id ? "Padrão · " : ""}{resumoFamilia(f)}</p></div>
                         <Button size="icon" variant="outline" aria-label={`Editar ${f.nome}`} onClick={() => { setExcluindo(null); setR({ ...f }); }}><Pencil className="h-4 w-4" aria-hidden /></Button>
                         <Button size="icon" variant="outline" className="text-destructive hover:text-destructive" aria-label={`Excluir ${f.nome}`} onClick={() => setExcluindo(f.id)}><Trash2 className="h-4 w-4" aria-hidden /></Button>
                       </div>
@@ -88,7 +92,7 @@ export default function Familias({ onEntrar }: { onEntrar: () => void }) {
                 </li>
               ))}
             </ul>
-            {r && !r.id ? formulario : <Button className="h-12 w-full rounded-xl font-bold" onClick={nova}><Plus className="mr-1 h-4 w-4" aria-hidden />Nova família</Button>}
+            {r && !r.id ? formulario : <Button variant="outline" className="h-11 w-full rounded-xl font-bold" onClick={nova}><Plus className="mr-1 h-4 w-4" aria-hidden />Nova família</Button>}
           </>}
     </div>
   );

@@ -190,6 +190,7 @@ export default function ConsultorIA({ pedido, precos, onUsar, variante = "linha"
     if (!user) return void toast.error("Entre na sua conta para consultar a IA.");
     const p = pedido();
     if (typeof p === "string") return void toast.error(p);
+    toast.dismiss();
     setAberto({ pedido: p, precos: precos?.() ?? null });
     navigate(minha);
   };
@@ -197,7 +198,7 @@ export default function ConsultorIA({ pedido, precos, onUsar, variante = "linha"
   return (
     <>
       {variante === "acao" ? (
-        <button type="button" onClick={abrir} aria-label="Consultar IA sobre esta viagem" className="inline-flex min-h-10 shrink-0 items-center justify-center gap-1 rounded-[10px] border border-primary bg-card px-2.5 text-[13px] font-semibold text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><Sparkles className="h-4 w-4" aria-hidden />IA</button>
+        <button type="button" onClick={abrir} aria-label="Consultar IA sobre esta viagem" className="inline-flex min-h-10 shrink-0 items-center justify-center gap-1 rounded-[10px] border border-primary bg-card px-2 text-[13px] font-semibold text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><Sparkles className="h-4 w-4" aria-hidden />IA</button>
       ) : (
         <button type="button" onClick={abrir} className="flex min-h-12 w-full items-center gap-2.5 rounded-[14px] border bg-card px-3.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           <Sparkles className="h-5 w-5 shrink-0 text-primary" aria-hidden />

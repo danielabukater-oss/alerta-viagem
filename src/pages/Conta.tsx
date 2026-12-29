@@ -2,13 +2,13 @@
 // WhatsApp). Funciona também para quem ainda não entrou (preferências, app e ajuda).
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { LogIn, LogOut, ShieldCheck, User, Users } from "lucide-react";
+import { LogIn, LogOut, ShieldCheck, SlidersHorizontal, User } from "lucide-react";
 import Ajuda from "@/components/Ajuda";
 import { BotaoAtualizarVersao, RelatarProblema } from "@/components/AppRemoto";
 import AuthDialog from "@/components/AuthDialog";
 import BotaoMoeda from "@/components/BotaoMoeda";
-import Familias from "@/components/Familias";
 import { AbasSecao } from "@/components/PriceVisuals";
+import MeusPadroes from "@/components/MeusPadroes";
 import InstalarApp from "@/components/InstalarApp";
 import { DadosConta } from "@/components/ProfileDialog";
 import { CMB_MSG, NumerosRobo } from "@/components/WhatsAppGuide";
@@ -28,8 +28,8 @@ export default function Conta() {
   const { user, loading, signOut } = useAuth();
   const { hash } = useLocation();
   const navigate = useNavigate();
-  // Duas abas dentro da Conta: Meus dados e Famílias (/conta#familias). Daniel, 29/12/2026.
-  const aba = hash === "#familias" ? "familias" : "dados";
+  // Duas abas dentro da Conta: Meus dados e Meus padrões (/conta#padroes). Daniel, 29/12/2026.
+  const aba = hash === "#padroes" || hash === "#familias" ? "padroes" : "dados";
   const [entrar, setEntrar] = useState(false);
   // /conta#whatsapp abre direto o item da Ajuda.
   useEffect(() => {
@@ -40,9 +40,9 @@ export default function Conta() {
     <div className="min-h-screen bg-background">
       <SiteHeader onLogin={() => setEntrar(true)} />
       <main className="mx-auto max-w-3xl space-y-5 px-4 pb-10 pt-1">
-        <AbasSecao<"dados" | "familias"> rotulo="Seções da conta" ativa={aba} onChange={(v) => navigate(v === "familias" ? "/conta#familias" : "/conta", { replace: true })}
-          abas={[{ id: "dados", nome: "Meus dados", Icone: User }, { id: "familias", nome: "Famílias", Icone: Users }]} />
-        {aba === "familias" ? <Familias onEntrar={() => setEntrar(true)} /> : <>
+        <AbasSecao<"dados" | "padroes"> rotulo="Seções da conta" ativa={aba} onChange={(v) => navigate(v === "padroes" ? "/conta#padroes" : "/conta", { replace: true })}
+          abas={[{ id: "dados", nome: "Meus dados", Icone: User }, { id: "padroes", nome: "Meus padrões", Icone: SlidersHorizontal }]} />
+        {aba === "padroes" ? <MeusPadroes onEntrar={() => setEntrar(true)} /> : <>
         {user ? (
           <Bloco titulo="Seus dados">
             <p className="break-all text-sm font-semibold">{user.email}</p>
