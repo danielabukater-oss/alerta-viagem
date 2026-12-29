@@ -50,29 +50,39 @@ export async function lugarDoNome(nome: string, pais: string | null, buscar: Bus
   return p ? { nome: p.name, pais: p.country ?? null, iso: p.country_code ?? null, lat: p.latitude, lon: p.longitude } : null;
 }
 
+const UFS: Record<string, string> = { ac: "acre", al: "alagoas", ap: "amapa", am: "amazonas", ba: "bahia", ce: "ceara", df: "distrito federal", es: "espirito santo", go: "goias", ma: "maranhao", mt: "mato grosso", ms: "mato grosso do sul", mg: "minas gerais", pa: "para", pb: "paraiba", pr: "parana", pe: "pernambuco", pi: "piaui", rj: "rio de janeiro", rn: "rio grande do norte", rs: "rio grande do sul", ro: "rondonia", rr: "roraima", sc: "santa catarina", sp: "sao paulo", se: "sergipe", to: "tocantins" };
+const doEstado = (s: string) => { const k = simples(s).replace(/^(estado|state|provincia|distrito) (de|do|da|of) /, "").replace(/^state /, ""); return UFS[k] ?? k; };
+export interface PistasCidade { pais?: string | null; endereco?: string | null; ponto?: { lat: number; lon: number } | null }
 /**
- * Cidade de um hotel ou porto (Daniel, 29/12/2026: "São Sebastião" virou San Sebastián, na Espanha). Só nome igual, nesta ordem:
- * país conhecido (link da Booking ou cadastro) → perto do ponto do mapa → Brasil → a maior do mundo. O ponto do mapa sozinho
- * não vale: há hotel cadastrado com o ponto em outro estado.
+ * Cidade de um hotel ou porto (Daniel, 29/12/2026: "São Sebastião" virou San Sebastián, na Espanha, e depois a do DF). Só nome igual,
+ * nesta ordem: país conhecido → estado do endereço cadastrado → perto do ponto do mapa → Brasil → a maior. O ponto do mapa sozinho
+ * não vale (há hotel com o ponto em outro estado). `duvida` = cidades parecidas em tamanho: quem chama pergunta, nunca chuta.
  */
-export function escolherCidade(nome: string, achados: any[], pais: string | null, ponto: { lat: number; lon: number } | null): any | null {
-  const iguais = achados.filter((x) => simples(x.name ?? "") === simples(nome)), maior = (l: any[]) => [...l].sort((a, b) => (b.population ?? 0) - (a.population ?? 0))[0] ?? null;
-  const doPais = pais ? iguais.filter((x) => simples(x.country ?? "") === simples(pais) || simples(x.country_code ?? "") === simples(pais)) : [];
-  const base = doPais.length ? doPais : pais ? [] : iguais;
+export function escolherCidade(nome: string, achados: any[], { pais = null, endereco = null, ponto = null }: PistasCidade): { cidade: any | null; duvida: any[] } {
+  const vistos = new Set<string>(), iguais = achados.filter((x) => { const k = `${x.latitude},${x.longitude}`; return simples(x.name ?? "") === simples(nome) && !vistos.has(k) && !!vistos.add(k); });
+  const partes = (endereco ?? "").split(/,|\s-\s|\//).map((x) => x.trim()).filter(Boolean), ordem = (l: any[]) => [...l].sort((a, b) => (b.population ?? 0) - (a.population ?? 0));
+  const ehPais = (x: any, p: string) => simples(x.country ?? "") === simples(p) || simples(x.country_code ?? "") === simples(p);
+  const paisEnd = partes.map((p) => (/^bra[sz]il$/i.test(p) ? "BR" : p)).reverse().find((p) => p.length > 2 || p === "BR" ? iguais.some((x) => ehPais(x, p)) : false) ?? null;
+  const qual = pais ?? paisEnd, base = qual ? iguais.filter((x) => ehPais(x, qual)) : iguais;
+  // O estado vem depois da cidade no endereço: tira UMA parte igual ao nome dela (São Paulo, São Paulo).
+  const resto = partes.map(doEstado), n = resto.indexOf(simples(nome)); if (n >= 0) resto.splice(n, 1);
+  const uf = ordem(base.filter((x) => x.admin1 && resto.includes(doEstado(x.admin1))))[0];
+  if (uf) return { cidade: uf, duvida: [] };
   const perto = ponto ? base.map((x) => ({ x, km: distanciaKm(ponto, { lat: x.latitude, lon: x.longitude }) })).filter((c) => c.km <= 60).sort((a, b) => a.km - b.km)[0]?.x : null;
-  if (perto) return perto;
-  if (pais) return maior(base);
-  const br = maior(base.filter((x) => x.country_code === "BR")), mundo = maior(base);
+  if (perto) return { cidade: perto, duvida: [] };
+  const mundo = ordem(base)[0] ?? null, br = ordem(base.filter((x) => x.country_code === "BR")), pop = (x: any) => x?.population ?? 0;
   // Cidade gigante com o mesmo nome (Santiago do Chile × Santiago, RS) vence; senão, Brasil.
-  return br && !((mundo?.population ?? 0) > 1e6 && mundo.population > (br.population ?? 0) * 20) ? br : mundo;
+  const lista = !qual && br.length && !(pop(mundo) > 1e6 && pop(mundo) > pop(br[0]) * 20) ? br : ordem(base);
+  return { cidade: lista[0] ?? null, duvida: lista.length > 1 && pop(lista[1]) > 0 && pop(lista[1]) * 5 >= pop(lista[0]) ? lista.filter((x) => pop(x) * 5 >= pop(lista[0])).slice(0, 5) : [] };
 }
-export async function lugarDaCidade(cidade: string, pais: string | null, ponto: { lat: number; lon: number } | null, buscar: Buscar = fetch): Promise<Lugar | null> {
+export async function lugarDaCidade(cidade: string, pistas: PistasCidade, buscar: Buscar = fetch): Promise<{ lugar: Lugar | null; duvida: { estado: string; pais: string }[] }> {
   const nome = cidade.split(/[,(–]|\s-\s/)[0].trim(), url = (x: Record<string, string>) => `https://geocoding-api.open-meteo.com/v1/search?${new URLSearchParams({ name: nome, count: "50", language: "pt", ...x })}`;
-  const [br, mundo] = await Promise.all([json(buscar, url({ countryCode: "BR" })).catch(() => null), json(buscar, url({}))]);
-  const p = escolherCidade(nome, [...(br?.results ?? []), ...(mundo?.results ?? [])], pais, ponto);
-  if (!p) return null;
-  const aqui = ponto && distanciaKm(ponto, { lat: p.latitude, lon: p.longitude }) <= 60 ? ponto : { lat: p.latitude, lon: p.longitude };
-  return { nome: p.name, pais: p.country ?? null, iso: p.country_code ?? null, estado: p.admin1 ?? null, ...aqui };
+  const pedir = (x: Record<string, string>) => json(buscar, url(x), 8000).catch(() => json(buscar, url(x), 8000));
+  const [br, mundo] = await Promise.all([pedir({ countryCode: "BR" }), pedir({})]);
+  const { cidade: p, duvida } = escolherCidade(nome, [...(br?.results ?? []), ...(mundo?.results ?? [])], pistas);
+  if (!p) return { lugar: null, duvida: [] };
+  const o = pistas.ponto, aqui = o && distanciaKm(o, { lat: p.latitude, lon: p.longitude }) <= 60 ? o : { lat: p.latitude, lon: p.longitude };
+  return { lugar: { nome: p.name, pais: p.country ?? null, iso: p.country_code ?? null, estado: p.admin1 ?? null, ...aqui }, duvida: duvida.map((x) => ({ estado: String(x.admin1 ?? ""), pais: String(x.country ?? "") })) };
 }
 
 // ---------- Clima ----------

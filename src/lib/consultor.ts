@@ -3,13 +3,15 @@ import type { FlightOffer } from "@/components/OfferCard";
 
 export interface PedidoConsultor {
   secao: "passagens" | "hoteis" | "cruzeiros"; flexivel?: boolean; ida?: string; volta?: string | null; de?: string; ate?: string; dias?: number | null;
-  origem?: string; destino?: string; regiao?: string; cidade?: string; pais?: string | null; lat?: number | null; lon?: number | null;
+  origem?: string; destino?: string; regiao?: string; cidade?: string; pais?: string | null; /** Endereço cadastrado: diz o estado e o país. */ endereco?: string | null; lat?: number | null; lon?: number | null;
   descricao?: string; pessoas: number; criancas?: number[]; alvo?: number | null; valor?: string | null;
 }
 /** País do link da Booking (…/hotel/br/…). */
 export const paisDaBooking = (url: string | null | undefined) => url?.match(/booking\.com\/hotel\/([a-z]{2})\//i)?.[1].toUpperCase() ?? null;
 type Fonte = { titulo: string; url: string };
 export interface EventoIA { nome: string; inicio: string; fim: string; local: string | null; preco: string | null; url: string; site: string; tipo: string; infantil: boolean; confirmado: boolean }
+/** Há cidades de mesmo nome: a pessoa escolhe o estado. */
+export interface EscolherCidade { escolher: { cidade: string; opcoes: { estado: string; pais: string }[] } }
 export interface Consulta {
   gerado_em: string; lugar: { nome: string; estado?: string | null; pais: string | null; codigo: string | null }; escolhido_pela_ia: boolean; periodo: { ida: string; volta: string; volta_estimada: boolean; flexivel: boolean };
   ia: { veredito: "sim" | "depende" | "nao"; resumo: string; porques: string[]; compra: string | null; clima: string | null; riscos: string | null; dicas: string[] } | null;

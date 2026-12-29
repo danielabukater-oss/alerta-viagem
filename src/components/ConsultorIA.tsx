@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/useAuth";
 import { usePreferredEngine } from "@/hooks/usePreferredEngine";
 import { supabase } from "@/integrations/supabase/client";
-import type { Consulta, EventoIA, PedidoConsultor } from "@/lib/consultor";
+import type { Consulta, EscolherCidade, EventoIA, PedidoConsultor } from "@/lib/consultor";
 import { periodoCurto } from "@/lib/datas";
 import { brl, getPreferredLink } from "@/lib/flightLinks";
 
@@ -148,8 +148,9 @@ function Resultado({ c, onUsar }: { c: Consulta; onUsar?: UsarViagem }) {
   );
 }
 
-function Tela({ pedido, precos, onFechar, onUsar }: { pedido: PedidoConsultor; precos: unknown; onFechar: () => void; onUsar?: UsarViagem }) {
+function Tela({ pedido: inicial, precos, onFechar, onUsar }: { pedido: PedidoConsultor; precos: unknown; onFechar: () => void; onUsar?: UsarViagem }) {
   const topo = useRef<HTMLButtonElement>(null);
+  const [pedido, setPedido] = useState(inicial);
   const q = useQuery({
     queryKey: ["consultor", JSON.stringify(pedido)], retry: false, staleTime: 36e5, gcTime: 36e5, refetchOnWindowFocus: false, refetchOnReconnect: false,
     queryFn: async () => {
@@ -159,7 +160,7 @@ function Tela({ pedido, precos, onFechar, onUsar }: { pedido: PedidoConsultor; p
         const msg = ctx instanceof Response ? await ctx.json().then((x) => x?.error as string, () => null) : null;
         throw new Error(msg || "Não consegui concluir a consulta agora. Tente de novo.");
       }
-      return data as Consulta;
+      return data as Consulta | EscolherCidade;
     },
   });
   useEffect(() => {
@@ -180,7 +181,10 @@ function Tela({ pedido, precos, onFechar, onUsar }: { pedido: PedidoConsultor; p
           <div className="space-y-3 py-16 text-center"><Loader2 className="mx-auto h-8 w-8 animate-spin text-primary" aria-hidden /><p className="font-bold">Consultando preços, eventos, clima e riscos</p><p className="text-sm text-muted-foreground">Pode levar até 2 minutos. Você pode voltar: ao abrir de novo, o resultado estará aqui.</p></div>
         ) : q.error ? (
           <div className="space-y-3 py-16 text-center"><p>{(q.error as Error).message}</p><Button type="button" variant="outline" onClick={() => void q.refetch()}>Tentar de novo</Button></div>
-        ) : q.data ? <Resultado c={q.data} onUsar={onUsar} /> : null}
+        ) : q.data && "escolher" in q.data ? (
+          <div className="space-y-2 py-8"><p className="text-lg font-bold">Qual {q.data.escolher.cidade}?</p><p className="text-sm text-muted-foreground">Há mais de uma cidade com esse nome.</p>
+            {q.data.escolher.opcoes.map((o) => <Button key={o.estado + o.pais} type="button" variant="outline" className="h-12 w-full justify-start rounded-xl" onClick={() => setPedido({ ...pedido, pais: o.pais, endereco: `${pedido.cidade}, ${o.estado}, ${o.pais}` })}><MapPin className="mr-2 h-4 w-4 text-primary" aria-hidden />{o.estado}, {o.pais}</Button>)}</div>
+        ) : q.data ? <Resultado c={q.data as Consulta} onUsar={onUsar} /> : null}
       </main>
     </div>, document.body);
 }

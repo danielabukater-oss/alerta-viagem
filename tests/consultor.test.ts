@@ -77,9 +77,12 @@ test("melhor período para comprar: por destino, por tipo de voo, situação e f
 test("cidade do hotel: homônimo de outro país não entra (São Sebastião, SP × San Sebastián)", () => {
   const c = (name: string, country_code: string, admin1: string, latitude: number, longitude: number, population: number) => ({ name, country_code, country: country_code === "BR" ? "Brasil" : "X", admin1, latitude, longitude, population });
   const l = [c("São Sebastião", "ES", "País Basco", 43.3, -1.98, 186000), c("São Sebastião", "BR", "São Paulo", -23.76, -45.41, 80000), c("São Sebastião", "BR", "Alagoas", -9.93, -36.55, 32000), c("São Sebastião do Paraíso", "BR", "Minas Gerais", -20.92, -46.99, 70000)];
-  assert.equal(escolherCidade("São Sebastião", l, null, null).admin1, "São Paulo");
-  assert.equal(escolherCidade("São Sebastião", l, "BR", { lat: -20.91, lon: -46.98 }).admin1, "São Paulo"); // ponto do mapa errado
-  assert.equal(escolherCidade("São Sebastião", l, null, { lat: -9.9, lon: -36.5 }).admin1, "Alagoas");
-  assert.equal(escolherCidade("São Sebastião", l, "ES", null).admin1, "País Basco");
-  assert.equal(escolherCidade("Santiago", [c("Santiago", "BR", "RS", -29, -54, 50000), c("Santiago", "CL", "RM", -33, -70, 5000000)], null, null).country_code, "CL");
+  assert.equal(escolherCidade("São Sebastião", l, { endereco: "São Sebastião, Estado de São Paulo, Brasil" }).cidade.admin1, "São Paulo");
+  assert.equal(escolherCidade("São Sebastião", l, { pais: "BR", endereco: "São Sebastião - SP", ponto: { lat: -20.91, lon: -46.98 } }).cidade.admin1, "São Paulo"); // ponto do mapa errado
+  assert.equal(escolherCidade("São Sebastião", l, { ponto: { lat: -9.9, lon: -36.5 } }).cidade.admin1, "Alagoas");
+  assert.equal(escolherCidade("São Sebastião", l, { pais: "ES" }).cidade.admin1, "País Basco");
+  const d = escolherCidade("São Sebastião", [...l, c("São Sebastião", "BR", "Distrito Federal", -15.9, -47.8, 98000)], {});
+  assert.deepEqual(d.duvida.map((x) => x.admin1), ["Distrito Federal", "São Paulo", "Alagoas"]); // pergunta, não chuta
+  assert.equal(escolherCidade("São Paulo", [c("São Paulo", "BR", "São Paulo", -23.5, -46.6, 12000000)], { endereco: "São Paulo, São Paulo, Brasil" }).cidade.admin1, "São Paulo");
+  assert.equal(escolherCidade("Santiago", [c("Santiago", "BR", "RS", -29, -54, 50000), c("Santiago", "CL", "RM", -33, -70, 5000000)], {}).cidade.country_code, "CL");
 });

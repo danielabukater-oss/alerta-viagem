@@ -14,7 +14,7 @@ const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...cors, "Content-Type": "application/json" } });
 const URL_SB = Deno.env.get("SUPABASE_URL")!;
 const POR_DIA = 8;
-const VERSAO = "v3";
+const VERSAO = "v4";
 const hojeSP = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
 const IATA = /^[A-Z]{3}$/;
 const texto = (v: unknown, n: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, n) : null);
@@ -30,7 +30,7 @@ function ler(b: any, hoje: string) {
   const p = {
     secao, flexivel: flex, ida: ini as string, volta: fim as string | null, dias: numero(b.dias, 1, 60),
     origem: IATA.test(b.origem ?? "") ? b.origem as string : null, destino: IATA.test(b.destino ?? "") ? b.destino as string : null, regiao: /^[A-Z_]{3,20}$/.test(b.regiao ?? "") ? b.regiao as string : null,
-    cidade: texto(b.cidade, 80), pais: texto(b.pais, 60), lat: numero(b.lat, -90, 90), lon: numero(b.lon, -180, 180), descricao: texto(b.descricao, 200),
+    cidade: texto(b.cidade, 80), pais: texto(b.pais, 60), endereco: texto(b.endereco, 200), lat: numero(b.lat, -90, 90), lon: numero(b.lon, -180, 180), descricao: texto(b.descricao, 200),
     pessoas: numero(b.pessoas, 1, 30) ?? 1, criancas: (Array.isArray(b.criancas) ? b.criancas : []).map(Number).filter((n: number) => n >= 0 && n <= 17).slice(0, 10) as number[],
     alvo: numero(b.alvo, 1, 1e7), valor: texto(b.valor, 160),
   };
@@ -122,7 +122,9 @@ async function analisar(db: any, p: Pedido, precosDoApp: any, inicio: number) {
   let lugar: Lugar | null = null;
   if (voo) { if (codigo) lugar = await ok(lugarDoCodigo(codigo), null, "lugar", falhas); }
   else {
-    lugar = await ok(lugarDaCidade(p.cidade!, p.pais, p.lat != null && p.lon != null ? { lat: p.lat, lon: p.lon } : null), null, "lugar", falhas);
+    const r = await ok(lugarDaCidade(p.cidade!, { pais: p.pais, endereco: p.endereco, ponto: p.lat != null && p.lon != null ? { lat: p.lat, lon: p.lon } : null }), null, "lugar", falhas);
+    if (r?.duvida.length && p.secao === "hoteis") return { escolher: { cidade: p.cidade, opcoes: r.duvida } };
+    lugar = r?.lugar ?? null;
   }
   if (!lugar) return { erro: voo && !codigo ? "Não achei nenhum destino com preço nesse período. Escolha uma cidade ou outras datas." : "Não consegui localizar o destino. Tente de novo." };
   const l = lugar;
@@ -210,6 +212,8 @@ Deno.serve(async (req) => {
     if (eIns) return json({ error: "Consulta indisponível agora. Tente mais tarde." }, 503);
     const r = await analisar(db, p, corpo.precos, inicio);
     if ("erro" in r) return json({ error: r.erro }, 422);
+    // Só faltou saber o estado: não gasta a consulta do dia.
+    if ("escolher" in r) { await db.from("consultas_ia").delete().eq("id", linha.id); return json(r); }
     // Sem a análise da IA não guarda: a próxima tentativa refaz (as buscas públicas continuam guardadas).
     if (r.ia) await db.from("consultas_ia").update({ dados: r }).eq("id", linha.id);
     void db.from("consultas_ia").delete().lt("criado_em", new Date(Date.now() - 14 * 864e5).toISOString()).then(() => {});

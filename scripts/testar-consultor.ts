@@ -3,7 +3,7 @@ import * as C from "../supabase/functions/_shared/consultor";
 const E = process.env, hoje = new Date().toISOString().slice(0, 10);
 for (const linha of (E.CONSULTOR ?? "").split(";").map((x) => x.trim()).filter(Boolean).slice(0, 4)) {
   const [cod, ida, volta] = linha.split("|"), t = Date.now();
-  const l = cod.includes("@") ? await C.lugarDaCidade(cod.split("@")[0], cod.split("@")[1] || null, null) : await C.lugarDoCodigo(cod); // "São Sebastião@BR" testa cidade de hotel
+  const l = cod.includes("@") ? (await C.lugarDaCidade(cod.split("@")[0], { endereco: cod.split("@")[1] || null })).lugar : await C.lugarDoCodigo(cod); // "São Sebastião@São Sebastião, São Paulo, Brasil" testa cidade de hotel
   if (!l) { console.log(`» ${cod}: lugar não achado`); continue; }
   const [clima, alertas, f1, feriados, achados] = await Promise.all([C.buscarClima(l, ida, volta, hoje), C.buscarAlertas(l), C.buscarF1(l, ida, volta).catch((e) => (console.log("f1", e), [])), C.buscarFeriados(l, ida, volta),
     Promise.all(C.consultasEventos(l, ida).map((q) => C.pesquisarGoogle(q, { brightdata: E.BRIGHTDATA_API_KEY!, zona: E.BRIGHTDATA_ZONE }).catch((e) => (console.log("google", String(e)), []))))]);
