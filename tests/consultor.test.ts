@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { agendaEventbrite, alertasGdacs, conferirCostumes, compararPreco, conferirEventos, dentro, escolherCidade, estacaoDoAno, eventosDaPagina, janelaDeCompra, lerAnalise, limparTexto, podeLer, resumirClima, riscosSazonais, trechos, urlPublica, type Pagina } from "../supabase/functions/_shared/consultor";
+import { agendaEventbrite, alertasGdacs, conferirCostumes, compararPreco, conferirEventos, dentro, escolherCidade, estacaoDoAno, eventosDaPagina, janelaDeCompra, lerAnalise, limparTexto, podeLer, resumirClima, riscosSazonais, semDescartados, trechos, urlPublica, type Pagina } from "../supabase/functions/_shared/consultor";
 
 const lugar = (lat: number, lon: number) => ({ nome: "X", pais: null, iso: null, lat, lon });
 test("riscos da época: furacão no Caribe em setembro, nada em Lisboa em janeiro", () => {
@@ -85,4 +85,10 @@ test("cidade do hotel: homônimo de outro país não entra (São Sebastião, SP 
   assert.deepEqual(d.duvida.map((x) => x.admin1), ["Distrito Federal", "São Paulo", "Alagoas"]); // pergunta, não chuta
   assert.equal(escolherCidade("São Paulo", [c("São Paulo", "BR", "São Paulo", -23.5, -46.6, 12000000)], { endereco: "São Paulo, São Paulo, Brasil" }).cidade.admin1, "São Paulo");
   assert.equal(escolherCidade("Santiago", [c("Santiago", "BR", "RS", -29, -54, 50000), c("Santiago", "CL", "RM", -33, -70, 5000000)], {}).cidade.country_code, "CL");
+});
+test("evento descartado some também do texto da análise", () => {
+  const ia = { veredito: "depende" as const, resumo: "Verão quente. A Festa do Padroeiro ocorre no período.", porques: ["Festa do Padroeiro de São Sebastião", "Máxima de 30°C"], compra: null, clima: "Leve protetor.", riscos: null, dicas: ["Aproveite a Festa do Padroeiro."] };
+  const r = semDescartados(ia, [{ nome: "Festa do Padroeiro de São Sebastião" }], []);
+  assert.equal(r.resumo, "Verão quente."); assert.deepEqual(r.porques, ["Máxima de 30°C"]); assert.deepEqual(r.dicas, []);
+  assert.equal(semDescartados(ia, [{ nome: "Festa do Padroeiro de São Sebastião" }], [{ nome: "Festa do Padroeiro de São Sebastião" }]).porques.length, 2);
 });

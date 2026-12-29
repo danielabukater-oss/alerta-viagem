@@ -7,14 +7,14 @@ import { CHAVE_PUBLICA, CHAVE_SERVIDOR } from "../_shared/ambiente.ts";
 import { accountLow, airportsFor, providerBlock } from "../check-flight-prices/serpReserve.ts";
 import {
   buscarAlertas, buscarClima, buscarF1, buscarFeriados, chamarIA, compararPreco, conferirCostumes, conferirEventos, consultasEventos, dataOk, janelaDeCompra, juntarEventos, lerAnalise, lerPaginas,
-  lugarDaCidade, lugarDoCodigo, nomeCompleto, numerosDe, pergunta, pesquisarGoogle, riscosSazonais, somaDias, type Lugar, type Pagina,
+  lugarDaCidade, lugarDoCodigo, nomeCompleto, semDescartados, numerosDe, pergunta, pesquisarGoogle, riscosSazonais, somaDias, type Lugar, type Pagina,
 } from "../_shared/consultor.ts";
 
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type" };
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...cors, "Content-Type": "application/json" } });
 const URL_SB = Deno.env.get("SUPABASE_URL")!;
 const POR_DIA = 8;
-const VERSAO = "v4";
+const VERSAO = "v5";
 const hojeSP = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
 const IATA = /^[A-Z]{3}$/;
 const texto = (v: unknown, n: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, n) : null);
@@ -172,6 +172,7 @@ async function analisar(db: any, p: Pedido, precosDoApp: any, inicio: number) {
     if (r) {
       eventos = juntarEventos([...eventos, ...conferirEventos(r.eventos, agenda.paginas, ida, volta)]);
       costumes = conferirCostumes(r.costumes, agenda.paginas, ida, volta, eventos);
+      if (ia) ia = semDescartados(ia, r.eventos, eventos.filter((e) => e.confirmado));
     }
   }
   if (!ia) falhas.push("análise da IA");
