@@ -1,16 +1,10 @@
 export {};
 const E=process.env;
-const UA="Mozilla/5.0 (compatible; AlertaDeViagem/1.0; +https://danielabukater-oss.github.io/alerta-viagem/)";
-const bd=async(q:string)=>{const r=await fetch("https://api.brightdata.com/request",{method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${E.BRIGHTDATA_API_KEY}`},body:JSON.stringify({zone:E.BRIGHTDATA_ZONE||"serp_api1",url:`https://www.google.com/search?${new URLSearchParams({q,hl:"pt",gl:"br",brd_json:"1"})}`,format:"raw"})});return r.json()};
-for(const q of ["Lisboa junho 2027 festival concerto","Miami May 2027 festival concerts tickets","Formula 1 calendário 2027 datas GP"]){
- const x:any=await bd(q);console.log("\n### "+q);
- for(const o of (x.organic??[]).slice(0,8)){
-  const {link,display_link,source,title,description}=o;let fim=link,st="",info="";
-  try{
-   if(/google\.[a-z.]+\/goto/.test(link)){const h=await fetch(link,{redirect:"manual",headers:{"User-Agent":UA}});st=String(h.status);fim=h.headers.get("location")??"SEM "+(await h.text()).slice(0,100)}
-   if(/^https?:/.test(fim)&&!/google\./.test(new URL(fim).host)){const p=await fetch(fim,{headers:{"User-Agent":UA,"Accept-Language":"pt-BR,pt,en"},signal:AbortSignal.timeout(9000)});const h=await p.text();
-    const ld=[...h.matchAll(/<script[^>]*application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)].map(m=>m[1]).join("");info=`${p.status} html=${h.length} eventosLD=${(ld.match(/"startDate"/g)??[]).length} ex=${(ld.match(/"startDate"\s*:\s*"[^"]*"/g)??[]).slice(0,3)}`}
-  }catch(e){info="erro "+e}
-  console.log(JSON.stringify({display_link,source,title,d:(description??"").slice(0,150),st,fim:String(fim).slice(0,140),info}));
- }}
-for(const u of ["https://api.jolpi.ca/ergast/f1/2027/races.json","https://api.openf1.org/v1/meetings?year=2027","https://api.jolpi.ca/ergast/f1/2026/races.json?limit=2"]){const r=await fetch(u);console.log(u,r.status,(await r.text()).slice(0,500))}
+const ver=async(n:string,u:string,o:RequestInit={},k=900)=>{try{const t=Date.now();const r=await fetch(u,{...o,signal:AbortSignal.timeout(60000),headers:{"User-Agent":"Mozilla/5.0","Accept-Language":"pt-BR",...(o.headers??{})}});const b=Buffer.from(await r.arrayBuffer());console.log(`\n### ${n} ${r.status} ${r.headers.get("content-type")} ${b.length} ${Date.now()-t}ms ${r.url}`);const s=b.toString("latin1");console.log(s.slice(0,k));return s}catch(e){console.log(`\n### ${n} FALHA ${e} ${(e as any).cause??""}`);return ""}};
+const h=await ver("sas download","https://sas.anac.gov.br/sas/downloads/view/frmDownload.aspx",{},200);
+for(const m of h.matchAll(/<option[^>]*>[^<]*/g))console.log(m[0]);
+for(const m of h.matchAll(/(href|name)="[^"]*(tarif|TEMA|__EVENT)[^"]*"/gi))console.log(m[0].slice(0,200));
+await ver("sistemas","https://sistemas.anac.gov.br/sas/downloads/view/frmDownload.aspx",{},300);
+for(const t of ["https://www.gov.br/anac/pt-br/assuntos/dados-e-estatisticas/microdados-de-tarifas-aereas-comercializadas","https://sistemas.anac.gov.br/dadosabertos/","https://sistemas.anac.gov.br/dadosabertos/Voos%20e%20opera%C3%A7%C3%B5es%20a%C3%A9reas/","https://sas.anac.gov.br/sas/tarifadomestica/"]){const s=await ver(t,t,{},150);console.log([...s.matchAll(/href="([^"]*)"/g)].map(m=>m[1]).filter(x=>/tarif|csv|zip|Voos|download/i.test(x)).slice(0,60).join("\n"))}
+const g:any=await (await fetch(`https://serpapi.com/search.json?${new URLSearchParams({engine:"google_flights",departure_id:"GRU",arrival_id:"LIS",outbound_date:"2027-05-10",return_date:"2027-05-20",currency:"BRL",hl:"pt-br",gl:"br",api_key:E.SERPAPI_KEY!})}`)).json();
+console.log("\n### insights",JSON.stringify({p:g.price_insights&&{...g.price_insights,price_history:[g.price_insights.price_history?.length,...(g.price_insights.price_history??[]).slice(0,2)]},n:g.best_flights?.length,e:g.error}));
