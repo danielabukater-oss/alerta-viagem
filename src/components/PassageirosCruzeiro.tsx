@@ -2,6 +2,7 @@
 // Começa em 2 adultos; o resumo fica sempre à vista e o bloco cinza abre no toque (Daniel, 23/12/2026).
 import { Users } from "lucide-react";
 import BlocoRecolhivel from "@/components/BlocoRecolhivel";
+import EscolherFamilia from "@/components/EscolherFamilia";
 import CampoNumero from "@/components/CampoNumero";
 import CriancasIdades, { idadesOk } from "@/components/CriancasIdades";
 import { Label } from "@/components/ui/label";
@@ -15,6 +16,8 @@ export default function PassageirosCruzeiro({ id, valor, onChange }: { id: strin
   const total = valor.adultos + valor.idades.length;
   const set = (x: Partial<Passageiros>) => onChange({ ...valor, ...x });
   return (
+    <div className="space-y-2">
+    <EscolherFamilia adultos={valor.adultos} idades={valor.idades} onEscolher={(x) => set({ adultos: x.adultos, idades: x.idades })} />
     <BlocoRecolhivel id={`${id}-bloco`} rotulo="Passageiros e cabines" Icone={Users} manterAberto={!idadesOk(valor.idades)}
       resumo={`${total} ${total === 1 ? "pessoa" : "pessoas"} · ${valor.cabines} ${valor.cabines === 1 ? "cabine" : "cabines"}${TIPOS[valor.tipo ?? "qualquer"] ?? ""}`}>
       <div className="grid grid-cols-2 gap-3">
@@ -28,5 +31,6 @@ export default function PassageirosCruzeiro({ id, valor, onChange }: { id: strin
         </select></div>
       {total > valor.cabines * 4 && <p className="text-xs text-amber-800">Mais de 4 pessoas por cabine costuma não ser permitido; aumente as cabines.</p>}
     </BlocoRecolhivel>
+    </div>
   );
 }

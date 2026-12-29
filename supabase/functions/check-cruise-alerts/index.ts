@@ -46,7 +46,7 @@ function linkCompra(s: any, a: any): string {
   if (s.official_url) return s.official_url;
   const dmy = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
   const linha = String(s.line ?? "").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-  const direto = linkDaSaidaNaCompanhia(s, Number(a.adults) || 2, a.children_ages?.length ?? 0);
+  const direto = linkDaSaidaNaCompanhia(s);
   if (direto) return direto;
   const l = LINHAS.find(([k]) => linha.startsWith(k));
   if (l) return l[1];

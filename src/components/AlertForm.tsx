@@ -20,6 +20,7 @@ import { ToastAction } from "@/components/ui/toast";
 import { ChevronDown } from "lucide-react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import AirlineMultiSelect from "@/components/AirlineMultiSelect";
+import EscolherFamilia from "@/components/EscolherFamilia";
 import CampoNumero from "@/components/CampoNumero";
 import { Segmentado } from "@/components/PriceVisuals";
 import SalvarAlerta, { NOVA_VIAGEM, SEM_VIAGEM } from "@/components/SalvarAlerta";
@@ -374,6 +375,8 @@ const AlertForm = ({ onRequireLogin, onOpenProfile, editar, onFechar }: { onRequ
             </CollapsibleContent>
           </Collapsible>
 
+          {/* O voo só usa o total de pessoas (crianças contam como passageiros). */}
+          <EscolherFamilia total={f.passengers} onEscolher={(x) => set("passengers", Math.min(9, x.adultos + x.idades.length))} />
           {/* Bloco padrão "Salvar alerta" (igual em Hotéis e Cruzeiros). */}
           <SalvarAlerta
             alvo={{ valor: f.targetPrice, setValor: (v) => set("targetPrice", v), tipo: f.targetType, setTipo: (v) => set("targetType", v), obrigatorio: true,

@@ -96,7 +96,7 @@ test("alvo: por pessoa compara direto; total = por pessoa × passageiros; moeda 
 test("links: filtros da MSC Brasil e Celebrity no formato visto nos sites; mundo sempre tem Google", () => {
   const l = linksDeBusca({ ...FILTROS_PADRAO, regiao: "brasil", porto: "Santos", de: "2027-01-01", ate: "2027-01-31", noitesMin: 3, noitesMax: 7 }, { adultos: 2, criancas: 1 });
   const msc = l.find((x) => x.fonte.startsWith("MSC Cruzeiros"))!;
-  assert.ok(msc.url.includes("area=SOA") && msc.url.includes("departureDateFrom=01%2F01%2F2027") && msc.url.includes("passengers=2%7C1%7C0%7C0"));
+  assert.ok(msc.url.includes("area=SOA") && msc.url.includes("departureDateFrom=01%2F01%2F2027") && msc.url.includes("passengers=2%7C0%7C0%7C0") && msc.url.includes("embkPort=SSZ") && msc.url.includes("nights=3%2C4%2C5%2C6%2C7"));
   const cel = l.find((x) => x.fonte === "Celebrity Cruises")!;
   assert.ok(cel.url.includes("nights:3~7") && cel.url.includes("startDate:2027-01-01~2027-01-31"));
   assert.ok(l.some((x) => x.tipo === "google" && x.url.includes("Santos")));
@@ -218,7 +218,7 @@ test("link de compra abre a saída: oficial, senão MSC na mesma data, senão bu
   assert.equal(msc.hostname, "www.msccruzeiros.com.br");
   assert.equal(msc.searchParams.get("departureDateFrom"), "15/12/2026");
   assert.equal(msc.searchParams.get("departureDateTo"), "15/12/2026");
-  assert.equal(msc.searchParams.get("passengers"), "2|1|0|0");
+  assert.equal(msc.searchParams.get("passengers"), "2|0|0|0");
   // Corazul não tem site próprio de venda: vai para o site de promoção (nunca direto para o Google).
   const outro = linkCompraSaida({ ...base, line: "Corazul Cruceros", ship: "Buenavista", official_url: null }, pax);
   assert.equal(outro.url, PROMOCOES.corazul);
@@ -263,13 +263,26 @@ test("melhores opções: junta datas do mesmo cruzeiro com o mesmo preço e comp
 
 test("link da saída na companhia: navio, data e noites; escala procura a viagem de dias antes", async () => {
   const { linkDaSaidaNaCompanhia: f } = await import("../supabase/functions/_shared/linkCruzeiro");
-  const u = new URL(f({ line: "MSC", ship: "MSC Divina", embark_date: "2027-03-14", nights: 3 }, 2, 1)!);
-  assert.deepEqual(["ships", "nights", "departureDateFrom", "departureDateTo", "passengers", "area"].map((k) => u.searchParams.get(k)), ["DI", "2,3,4", "14/03/2027", "14/03/2027", "2|1|0|0", null]);
+  const u = new URL(f({ line: "MSC", ship: "MSC Divina", embark_date: "2027-03-14", nights: 3 })!);
+  assert.deepEqual(["ships", "nights", "departureDateFrom", "departureDateTo", "passengers", "area"].map((k) => u.searchParams.get(k)), ["DI", "2,3,4", "14/03/2027", "14/03/2027", "2|0|0|0", null]);
   assert.equal(new URL(f({ line: "MSC", ship: "MSC Música", embark_date: "2027-03-14", nights: 1 })!).searchParams.get("nights"), "1,2");
   const e = new URL(f({ line: "MSC", ship: "MSC Musica", embark_date: "2027-03-14", nights: null, kind: "escala" })!);
   assert.equal(e.searchParams.get("departureDateFrom"), "04/03/2027");
   assert.match(f({ line: "Costa", ship: "Costa Serena", embark_date: "2027-04-05", nights: null, kind: "escala" })!, /2027-04-01,2027-04-01,MONTH,0/);
-  assert.match(f({ line: "Costa", ship: "Costa Serena", embark_port: "Buenos Aires", embark_date: "2027-04-05", nights: 3 })!, /shipId=SE&%7B!tag=embarkTag%7DembarkPortCode=BUE&%7B!tag=durationTag%7Dduration=2-7$/);
-  assert.match(f({ line: "Costa", ship: "Costa Diadema", embark_port: "Santos", embark_date: "2027-02-21", nights: 7 })!, /duration=8-8$/);
+  assert.match(f({ line: "Costa", ship: "Costa Serena", embark_port: "Buenos Aires", embark_date: "2027-04-05", nights: 3 })!, /MONTH,0.*shipId=SE$/);
+  assert.match(f({ line: "Costa", ship: "Costa Diadema", embark_port: "Santos", embark_date: "2027-02-21", nights: 7 })!, /2027-02-01,2027-02-01,MONTH,0.*shipId=DI$/);
   assert.equal(f({ line: "Viking", ship: "Viking Sea", embark_date: "2027-04-05", nights: 7 }), null);
+});
+
+test("busca com navio, porto e companhia: MSC filtrada primeiro, sem outras companhias; outras datas do navio", () => {
+  const f = { ...FILTROS_PADRAO, regiao: "brasil" as const, companhia: "MSC", navio: "MSC Divina", porto: "Santos", de: "2027-01-01", ate: "2027-01-31" };
+  const l = linksDeBusca(f, { adultos: 2, criancas: 2 });
+  const u = new URL(l[0].url);
+  assert.deepEqual(["ships", "embkPort", "passengers"].map((k) => u.searchParams.get(k)), ["DI", "SSZ", "2|0|0|0"]);
+  assert.ok(!l.some((x) => /^(Costa|Celebrity|Royal|Princess)/.test(x.fonte)));
+  const costa = linksDeBusca({ ...f, companhia: "Costa", navio: "Costa Serena", porto: "" }, { adultos: 2, criancas: 0 });
+  assert.match(costa[0].url, /2027-01-01,2027-01-01,MONTH,0.*shipId=SE$/);
+  const s = linksOrdenadosSaida({ line: "MSC", ship: "MSC Musica", embark_port: "Paranaguá", embark_country: "Brasil", embark_date: "2027-02-20", nights: 7, official_url: null }, { adultos: 2, criancas: 2 }, new Set());
+  const o = new URL(s[1].url);
+  assert.deepEqual(["departureDateFrom", "departureDateTo", "ships", "embkPort"].map((k) => o.searchParams.get(k)), ["01/02/2027", "28/02/2027", "MU", "PNG"]);
 });

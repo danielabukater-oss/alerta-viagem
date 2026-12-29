@@ -17,6 +17,7 @@ import { hojeSP, lerReais } from "@/lib/datas";
 import HoteisPorCidade from "@/components/HoteisPorCidade";
 import { alertaAutomatico } from "@/lib/hotelAutomatico";
 import { normalizarBooking, type LinksAuto } from "@/lib/linksAuto";
+import EscolherFamilia from "@/components/EscolherFamilia";
 import CriancasIdades, { idadesOk } from "@/components/CriancasIdades";
 import HotelAlertsPanel, { useHotelAlerts, type HotelAlert } from "@/components/HotelAlertsPanel";
 import HotelBestOffers, { contarOfertasHotel, ofertasDeHotel } from "@/components/HotelBestOffers";
@@ -626,6 +627,7 @@ function BuscarPrecos({ hotel, userId, viagens, onSalvou }: { hotel: HotelRow; u
           <p className="col-span-2 text-[11px] text-muted-foreground">São testadas até 6 combinações de datas; cada oferta mostra as datas exatas.</p>
         </div>
       )}
+      <EscolherFamilia adultos={adultos} idades={idades} onEscolher={(x) => { setAdultos(x.adultos); setIdades(x.idades); }} />
       <BlocoRecolhivel id="h-hospedes" rotulo="Hóspedes e quartos" Icone={Users} manterAberto={!idadesOk(idades)}
         resumo={`${adultos + idades.length} ${adultos + idades.length === 1 ? "pessoa" : "pessoas"} · ${quartos} ${quartos === 1 ? "quarto" : "quartos"}`}>
         <div className="grid grid-cols-2 gap-3">

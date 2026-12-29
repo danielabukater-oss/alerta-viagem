@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, Copy, ExternalLink, FolderInput, FolderPlus, Loader2, Pause, Pencil, Play, Search, Trash2, Ungroup } from "lucide-react";
 import CampoNumero from "@/components/CampoNumero";
 import { hojeSP, periodoCurto, lerReais, limparReais } from "@/lib/datas";
+import EscolherFamilia from "@/components/EscolherFamilia";
 import CriancasIdades, { idadesOk } from "@/components/CriancasIdades";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -691,6 +692,7 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
                   <div><Label className="text-xs">Noites máx.</Label><CampoNumero aria-label="Noites máx." min={1} max={60} value={edit.nights_max} onChange={(n) => setEdit((x) => (x ? { ...x, nights_max: n } : x))} /></div>
                 </div>
               )}
+              <EscolherFamilia adultos={edit.adults} idades={edit.ages} onEscolher={(v) => setEdit((x) => (x ? { ...x, adults: v.adultos, ages: v.idades } : x))} />
               <div className="grid grid-cols-2 gap-2">
                 <div><Label className="text-xs">Adultos</Label><CampoNumero aria-label="Adultos" min={1} max={16} value={edit.adults} onChange={(n) => setEdit((x) => (x ? { ...x, adults: n } : x))} /></div>
                 <div><Label className="text-xs">Quartos</Label><CampoNumero aria-label="Quartos" min={1} max={8} value={edit.rooms} onChange={(n) => setEdit((x) => (x ? { ...x, rooms: n } : x))} /></div>

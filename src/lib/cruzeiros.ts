@@ -2,7 +2,7 @@
 // Regras: nunca inventar preço/itinerário; preço sempre com fonte, moeda, data e base de cálculo.
 // Links: só usamos parâmetros de URL vistos nos sites (docs/cruzeiros/cruzeiros_links.json);
 // quando não verificados, vai a página base da companhia + busca no Google, marcados como "busca".
-import { linkDaSaidaNaCompanhia } from "../../supabase/functions/_shared/linkCruzeiro";
+import { linkBuscaCosta, linkBuscaMsc, linkDaSaidaNaCompanhia, linkOutrasDatas } from "../../supabase/functions/_shared/linkCruzeiro";
 import { converter, fmtExibir, fmtMoeda, paraBRL } from "./cambio";
 
 export interface Navio {
@@ -263,7 +263,7 @@ export function lerValor(v: string): number | null {
 }
 
 /** Monta os links de busca para os filtros (qualquer porto/região do mundo). */
-export function linksDeBusca(f: FiltrosBusca, pax: { adultos: number; criancas: number }): LinkBusca[] {
+export function linksDeBusca(f: FiltrosBusca, _pax: { adultos: number; criancas: number }): LinkBusca[] {
   const out: LinkBusca[] = [];
   const de = f.de || "";
   // Sem data final: último dia do mês da data inicial (nunca antes dela).
@@ -281,15 +281,7 @@ export function linksDeBusca(f: FiltrosBusca, pax: { adultos: number; criancas: 
 
   // MSC Brasil (verificado): área América do Sul + datas + passageiros.
   if (temReg("brasil", "america_do_sul", "mundo")) {
-    const p = new URLSearchParams();
-    p.set("area", "SOA");
-    if (temDatas) {
-      p.set("departureDateFrom", ddmmyyyy(de, "/"));
-      p.set("departureDateTo", ddmmyyyy(ate, "/"));
-    }
-    p.set("passengers", `${pax.adultos}|${pax.criancas}|0|0`);
-    p.set("page", "1");
-    out.push({ fonte: "MSC Cruzeiros (Brasil)", url: `https://www.msccruzeiros.com.br/Search-Result?${p.toString()}`, tipo: "filtrado" });
+    out.push({ fonte: "MSC Cruzeiros (Brasil)", url: linkBuscaMsc({ de, ate, navio: f.navio, porto: f.porto, noitesMin: f.noitesMin, noitesMax: f.noitesMax }), tipo: "filtrado" });
   }
   // MSC internacional (verificado): datas e noites.
   if (regs.some((r) => r !== "brasil" && r !== "america_do_sul")) {
@@ -330,7 +322,9 @@ export function linksDeBusca(f: FiltrosBusca, pax: { adultos: number; criancas: 
     const en = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"][mes - 1];
     out.push({ fonte: "Cruise Critic (por mês)", url: `https://www.cruisecritic.com/find-a-cruise/month-${en}-${ano}`, tipo: "filtrado" });
   }
-  for (const p of PAGINAS) out.push({ fonte: p.fonte, url: p.url, tipo: "pagina" });
+  // Costa: mês (quando o período cabe em um mês) e navio.
+  const costaMes = temDatas && de.slice(0, 7) === ate.slice(0, 7);
+  for (const p of PAGINAS) out.push(p.site === "costacruzeiros.com" && costaMes ? { fonte: p.fonte, url: linkBuscaCosta(de, f.navio), tipo: "filtrado" } : { fonte: p.fonte, url: p.url, tipo: "pagina" });
   // Vacations To Go (ofertas/descontos; pedido do Daniel): ticker de ofertas + região.
   out.push({ fonte: "Vacations To Go — ofertas (90-Day Ticker)", url: LINKS_VTG.ticker, tipo: "pagina" });
   if (temReg("brasil", "america_do_sul", "mundo")) {
@@ -344,6 +338,14 @@ export function linksDeBusca(f: FiltrosBusca, pax: { adultos: number; criancas: 
   for (const site of ["carnival.com", "disneycruise.disney.go.com", "cunard.com", "virginvoyages.com", "oceaniacruises.com", "vikingcruises.com", "decolar.com"]) {
     if (f.companhia && !norm(site).includes(norm(f.companhia).split(" ")[0])) continue;
     out.push({ fonte: `Google em ${site}`, url: `https://www.google.com/search?q=${q(`${termos} site:${site}`)}`, tipo: "google" });
+  }
+  // Companhia escolhida: os links das outras companhias só atrapalham; a dela vem primeiro.
+  const CIAS = ["msc", "celebrity", "norwegian", "holland", "royal", "costa", "princess"];
+  const cia = CIAS.find((c) => norm(f.companhia ?? "").startsWith(c));
+  if (f.companhia) {
+    const daCia = (l: LinkBusca) => l.tipo !== "google" && CIAS.find((c) => norm(l.fonte).startsWith(c));
+    const dela = out.filter((l) => cia && daCia(l) === cia);
+    return [...dela, ...out.filter((l) => !daCia(l))];
   }
   // Vacations To Go primeiro (pedido do Daniel), depois as demais na ordem acima.
   const vtg = out.filter((l) => l.fonte.includes("Vacations To Go") || l.url.includes("vacationstogo"));
@@ -411,15 +413,17 @@ type SaidaLink = Pick<Saida, "line" | "ship" | "embark_port" | "embark_date" | "
  * O botão principal ("Ver esta saída" / "Ver oferta" / "Reservar") usa o 1º da lista. Links que o
  * verificador automático do site marcou como quebrados (app_settings 'links_cruzeiros') vão para o fim.
  */
-export function linksOrdenadosSaida(s: SaidaLink, pax: { adultos: number; criancas: number }, quebrados: ReadonlySet<string> = QUEBRADOS): (LinkBusca & { grupo: "companhia" | "promocao" | "busca" })[] {
+export function linksOrdenadosSaida(s: SaidaLink, _pax: { adultos: number; criancas: number }, quebrados: ReadonlySet<string> = QUEBRADOS): (LinkBusca & { grupo: "companhia" | "promocao" | "busca" })[] {
   const out: (LinkBusca & { grupo: "companhia" | "promocao" | "busca" })[] = [];
   const linha = norm(s.line);
   const brasil = s.embark_country == null || ehBrasil(s.embark_country);
   // 1) Companhia
   if (s.official_url) out.push({ fonte: `${s.line} — página oficial desta saída`, url: s.official_url, tipo: "pagina", grupo: "companhia" });
-  const direto = linkDaSaidaNaCompanhia({ line: s.line, ship: s.ship, embark_date: s.embark_date, nights: s.nights, kind: s.kind, embark_port: s.embark_port }, pax.adultos, pax.criancas);
+  const direto = linkDaSaidaNaCompanhia({ line: s.line, ship: s.ship, embark_date: s.embark_date, nights: s.nights, kind: s.kind, embark_port: s.embark_port });
   if (direto) {
-    out.push({ fonte: `${linha === "msc" ? "MSC Cruzeiros" : LINHAS.find((x) => linha.startsWith(x.chave))?.nome ?? s.line} (mesma data)`, url: direto, tipo: "filtrado", grupo: "companhia" });
+    out.push({ fonte: `${linha === "msc" ? "MSC Cruzeiros" : LINHAS.find((x) => linha.startsWith(x.chave))?.nome ?? s.line} ${linha.startsWith("costa") ? "(navio e mês)" : "(mesma data)"}`, url: direto, tipo: "filtrado", grupo: "companhia" });
+    const outras = linkOutrasDatas(s);
+    if (outras) out.push({ fonte: "MSC Cruzeiros (outras datas deste navio)", url: outras, tipo: "filtrado", grupo: "companhia" });
   } else {
     const l = LINHAS.find((x) => linha.startsWith(x.chave));
     if (l) out.push({ fonte: l.verificado ? l.nome : `${l.nome} (página da companhia)`, url: l.url, tipo: "pagina", grupo: "companhia" });

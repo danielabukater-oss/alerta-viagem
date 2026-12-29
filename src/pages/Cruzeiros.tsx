@@ -308,7 +308,7 @@ function OpcaoLinha({ o, m, paxN, pax }: { o: OpcaoCruzeiro; m: Monitorado; paxN
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <a href={principal.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 rounded-md bg-green-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-green-800">
-          Ver em {principal.fonte.replace(/ \(mesma data\)| — página oficial desta saída| \(página da companhia\)/, "")} · {dm(s0.embark_date)} <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+          Ver em {principal.fonte.replace(/ \((?:mesma data|navio e mês)\)| — página oficial desta saída| \(página da companhia\)/, "")} · {dm(s0.embark_date)} <ExternalLink className="h-3.5 w-3.5" aria-hidden />
         </a>
         <span className="text-[11px] text-muted-foreground">{o.preco.source} · coletado {dataHora(o.preco.observed_at)}</span>
       </div>
@@ -535,7 +535,7 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
           <span className="col-span-2">{preco ? `Fonte: ${preco.source} · preço de ${dataHora(preco.observed_at)}` : "Ainda sem preço confirmado"}{m.last_checked_at ? ` · conferido ${dataHora(m.last_checked_at)}` : ""}</span>
         </div>
         {/* Links de compra e gráfico, como nos alertas de Passagens. */}
-        <LinksCompra principal={compra ? { rotulo: `Ver esta saída · ${compra.fonte.replace(/ \(mesma data\)| — página oficial/, "")}${preco ? ` · ${textoNaBase(preco, m.target_basis, m.adults + m.children_ages.length, m.cabins, saida?.nights)}` : ""}`, url: compra.url }
+        <LinksCompra principal={compra ? { rotulo: `Ver esta saída · ${compra.fonte.replace(/ \((?:mesma data|navio e mês)\)| — página oficial/, "")}${preco ? ` · ${textoNaBase(preco, m.target_basis, m.adults + m.children_ages.length, m.cabins, saida?.nights)}` : ""}`, url: compra.url }
             : preco?.source_url ? { rotulo: `Ver melhor preço · ${preco.source}`, url: preco.source_url } : null}
           outros={[...(preco?.source_url ? [{ nome: `Fonte do preço (${preco.source})`, url: preco.source_url }] : []), ...links.map((l) => ({ nome: l.fonte, url: l.url }))]} />
         {(() => {

@@ -1,7 +1,7 @@
-// Barra de baixo (celular, no site e no app instalado): Passagens · Hotéis · Cruzeiros · Conta.
+// Barra de baixo (celular, no site e no app instalado): Passagens · Hotéis · Cruzeiros · Famílias · Conta.
 // No computador ela não aparece: a troca fica no topo (SiteHeader).
 import { Link, useLocation } from "react-router-dom";
-import { BedDouble, Plane, Ship, User } from "lucide-react";
+import { BedDouble, Plane, Ship, User, Users } from "lucide-react";
 import { useTemBarra } from "@/lib/app";
 import { hoteisVisiveis } from "@/lib/features";
 
@@ -13,6 +13,7 @@ export default function BarraApp() {
     { to: "/", rotulo: "Passagens", Icone: Plane },
     ...(hoteisVisiveis() ? [{ to: "/hoteis", rotulo: "Hotéis", Icone: BedDouble }] : []),
     { to: "/cruzeiros", rotulo: "Cruzeiros", Icone: Ship },
+    { to: "/familias", rotulo: "Famílias", Icone: Users },
     { to: "/conta", rotulo: "Conta", Icone: User },
   ];
   return (

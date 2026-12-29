@@ -1,5 +1,5 @@
 import { Link, useLocation } from "react-router-dom";
-import { BedDouble, Bell, LogIn, LogOut, Plane, ShieldCheck, Ship, User } from "lucide-react";
+import { BedDouble, Bell, LogIn, LogOut, Plane, ShieldCheck, Ship, User, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/useAuth";
 import { hoteisVisiveis } from "@/lib/features";
@@ -11,6 +11,7 @@ const PAGINAS = [
   { to: "/hoteis", titulo: "Hotéis", Icone: BedDouble },
   { to: "/cruzeiros", titulo: "Cruzeiros", Icone: Ship },
   { to: "/meus-alertas", titulo: "Meus alertas", Icone: Bell },
+  { to: "/familias", titulo: "Famílias", Icone: Users },
   { to: "/conta", titulo: "Conta", Icone: User },
   { to: "/gerencia", titulo: "Gerência", Icone: ShieldCheck },
 ];
@@ -47,11 +48,13 @@ const SiteHeader = ({ onLogin }: Props) => {
           <div className="flex items-center gap-2">
             {isAdminEmail(user.email) && <Link to="/gerencia" aria-label="Gerência" className={quadrado}><ShieldCheck className="h-5 w-5" aria-hidden /></Link>}
             <Link to="/meus-alertas" aria-label="Meus alertas: todas as seções juntas" className={quadrado}><Bell className="h-5 w-5" aria-hidden /></Link>
+            <Link to="/familias" aria-label="Famílias" className={`${quadrado} app-esconder`}><Users className="h-5 w-5" aria-hidden /></Link>
             <Link to="/conta" aria-label="Conta" className={`${quadrado} app-esconder`}><User className="h-5 w-5" aria-hidden /></Link>
             <button type="button" onClick={signOut} aria-label="Sair" className={`${quadrado} app-esconder`}><LogOut className="h-5 w-5" aria-hidden /></button>
           </div>
         ) : (
           <div className="flex items-center gap-2">
+            <Link to="/familias" aria-label="Famílias" className={`${quadrado} app-esconder`}><Users className="h-5 w-5" aria-hidden /></Link>
             <Link to="/conta" aria-label="Conta e ajuda" className={`${quadrado} app-esconder`}><User className="h-5 w-5" aria-hidden /></Link>
             <Button onClick={onLogin}><LogIn className="mr-1 h-4 w-4" aria-hidden />Entrar</Button>
           </div>
