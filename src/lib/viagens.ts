@@ -1,4 +1,5 @@
-// Grupos de viagem das 3 seções juntos (o trip_name dos alertas + os criados em Conta › Meus padrões).
+// Lista única de viagens (Daniel, 29/12/2026): a de Conta › Meus padrões › Grupos de viagem é a mesma de Passagens, Hotéis e
+// Cruzeiros. Criar, renomear, juntar, mover e desfazer passam sempre por useMudarGrupos; o banco cadastra o que vier dos alertas.
 import { useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/useAuth";
@@ -46,6 +47,8 @@ export function useMudarGrupos() {
     criar: (nome: string) => rodar(db.from("viagens").upsert({ user_id: user?.id, nome }, { onConflict: "user_id,nome", ignoreDuplicates: true })),
     /** Renomeia; se o nome novo já existe, junta os dois; nulo desfaz o grupo (os alertas ficam). */
     mudar: (de: string, para: string | null) => rodar(db.rpc("viagem_mudar", { p_de: de, p_para: para })),
-    mover: (a: AlertaGrupo[], para: string | null) => { const ids = (s: AlertaGrupo["secao"]) => a.filter((x) => x.secao === s).map((x) => x.id); return rodar(db.rpc("viagem_mover", { p_voos: ids("voo"), p_hoteis: ids("hotel"), p_cruzeiros: ids("cruzeiro"), p_para: para })); },
+    /** Depois de excluir os alertas do grupo numa seção: some do cadastro só se nenhuma seção tem mais alerta dele. */
+    limpar: (nome: string) => rodar(db.rpc("viagem_limpar", { p_nome: nome })),
+    mover: (a: Pick<AlertaGrupo, "id" | "secao">[], para: string | null) => { const ids = (s: AlertaGrupo["secao"]) => a.filter((x) => x.secao === s).map((x) => x.id); return rodar(db.rpc("viagem_mover", { p_voos: ids("voo"), p_hoteis: ids("hotel"), p_cruzeiros: ids("cruzeiro"), p_para: para })); },
   };
 }

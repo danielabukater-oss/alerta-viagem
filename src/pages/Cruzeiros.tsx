@@ -26,7 +26,8 @@ import { ORDENS, diferencaAlvo, porSituacao, type OrdemAlertas, AbasSecao, Cabec
 import { useAuth } from "@/hooks/useAuth";
 import { useLinksCruzeiros } from "@/lib/linksCruzeiros";
 import BlocoRecolhivel from "@/components/BlocoRecolhivel";
-import { useNomesViagens } from "@/lib/viagens";
+import { useMudarGrupos, useNomesViagens } from "@/lib/viagens";
+import { chaveViagem, nomesDeViagens } from "@/lib/viagensPuro";
 import { useAplicarPadroes } from "@/lib/padroes";
 import ConsultorIA from "@/components/ConsultorIA";
 import type { PedidoConsultor } from "@/lib/consultor";
@@ -374,25 +375,25 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
     },
   });
   const histDe = (id: string) => (historico.data ?? []).filter((h) => h.alert_id === id);
-  const viagens = useMemo(() => [...new Set(itens.map((i) => i.trip_name).filter(Boolean) as string[])].sort((a, b) => a.localeCompare(b, "pt-BR")), [itens]);
+  // As viagens são as de Conta › Grupos de viagem (lista única das 3 seções), mesmo as que ainda não têm cruzeiro.
+  const cadastro = useNomesViagens(), mudarGrupos = useMudarGrupos();
+  const viagens = useMemo(() => nomesDeViagens(cadastro, itens.map((i) => i.trip_name)), [cadastro, itens]);
   const avaliado = useMemo(() => avaliarAlertas(itens, saidas, precos, hoje), [itens, precos, saidas, hoje]);
   const ativos = itens.filter((m) => m.status !== "pausado").length;
   const sitDe = (a: Avaliado) => (a.encerrado ? "sem_preco" : situacaoAlerta(a.preco, a.m.target_price, a.m.target_basis, a.m.currency, a.m.adults + a.m.children_ages.length, a.m.cabins, a.saida?.nights));
   const sitChip = (a: Avaliado) => (a.m.status === "pausado" || a.encerrado ? "pausado" : sitDe(a));
-  const nomeUsado = (n: string, exceto?: string | null) => viagens.some((v) => v.toLocaleLowerCase("pt-BR") === n.toLocaleLowerCase("pt-BR") && v !== exceto);
+  const nomeUsado = (n: string, exceto?: string | null) => viagens.some((v) => chaveViagem(v) === chaveViagem(n) && v !== exceto);
 
   const atualizar = async (ids: string[], campos: Record<string, unknown>, ok: string) => {
-    // "europa 2027" e "Europa 2027" são a mesma viagem: reaproveita a grafia que já existe.
-    if (typeof campos.trip_name === "string") {
-      const igual = viagens.find((v) => v.toLocaleLowerCase("pt-BR") === (campos.trip_name as string).toLocaleLowerCase("pt-BR"));
-      if (igual) campos = { ...campos, trip_name: igual };
-    }
     const { error } = await db.from("cruise_alerts").update(campos).in("id", ids);
     if (error) { toast.error(error.message.includes("Limite") ? "Limite de 30 alertas de cruzeiro." : "Não foi possível salvar."); return false; }
     if (ok) toast.success(ok);
     onMudou();
     return true;
   };
+
+  const mudou = (deuCerto: boolean, msg: string) => { if (deuCerto) toast.success(msg); else toast.error("Não foi possível salvar."); return deuCerto; };
+  const moverPara = async (ids: string[], nome: string | null, msg: string) => mudou(await mudarGrupos.mover(ids.map((id) => ({ id, secao: "cruzeiro" as const })), nome), msg);
 
   // "Buscar agora": recarrega os preços mais recentes, recalcula e salva o melhor preço de cada alerta escolhido.
   const buscarAgora = async (lista: Monitorado[]) => {
@@ -441,13 +442,14 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
     toast.success(`${alvo.length} alerta(s) reativado(s)`);
   };
 
-  const excluir = (lista: Monitorado[]) => setCaixa({
+  const excluir = (lista: Monitorado[], grupo?: string) => setCaixa({
     titulo: lista.length > 1 ? `Excluir ${lista.length} alertas` : "Excluir alerta", perigo: true, acao: "Excluir",
-    texto: lista.length > 1 ? `Excluir ${lista.length} alertas? Esta ação não pode ser desfeita.` : `Excluir o alerta "${lista[0].label}"?`,
+    texto: grupo ? `Excluir os ${lista.length} alertas de cruzeiro da viagem "${grupo}"? Passagens e hotéis da mesma viagem continuam. Esta ação não pode ser desfeita.` : lista.length > 1 ? `Excluir ${lista.length} alertas? Esta ação não pode ser desfeita.` : `Excluir o alerta "${lista[0].label}"?`,
     rodar: async () => {
       const { error } = await db.from("cruise_alerts").delete().in("id", lista.map((m) => m.id));
       if (error) return void toast.error("Não foi possível excluir.");
-      toast.success(lista.length > 1 ? "Alertas excluídos" : "Alerta excluído");
+      if (grupo) await mudarGrupos.limpar(grupo);
+      toast.success(lista.length === 1 ? "Alerta excluído" : lista.length ? "Alertas excluídos" : "Viagem excluída");
       onMudou();
     },
   });
@@ -457,27 +459,27 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
     if (dlg.modo === "nova") {
       const nome = nomeTxt.trim().slice(0, 60);
       if (!nome) return void toast.error("Dê um nome para a viagem.");
-      if (nomeUsado(nome)) return void toast.error("Já existe uma viagem com esse nome.");
-      if (!novaSel.size) return void toast.error("Escolha ao menos 1 alerta.");
-      if (await atualizar([...novaSel], { trip_name: nome }, `Viagem "${nome}" criada`)) setDlg(null);
+      if (!novaSel.size && nomeUsado(nome)) return void toast.error("Essa viagem já existe. Marque os alertas que entram nela.");
+      const msg = `Viagem "${nome}" salva`;
+      if (novaSel.size ? await moverPara([...novaSel], nome, msg) : mudou(await mudarGrupos.criar(nome), msg)) setDlg(null);
       return;
     }
     if (dlg.modo === "renomear") {
       const nome = nomeTxt.trim().slice(0, 60);
       if (!nome) return void toast.error("Dê um nome para a viagem.");
-      const ids = dlg.grupo.itens.map((a) => a.m.id);
+      const de = dlg.grupo.nome!;
       if (nomeUsado(nome, dlg.grupo.nome)) {
-        const existente = viagens.find((v) => v.toLocaleLowerCase("pt-BR") === nome.toLocaleLowerCase("pt-BR"))!;
+        const existente = viagens.find((v) => chaveViagem(v) === chaveViagem(nome) && v !== de)!;
         setCaixa({ titulo: "Juntar viagens?", acao: "Juntar", texto: `Já existe a viagem "${existente}". Juntar "${dlg.grupo.nome}" com ela?`,
-          rodar: async () => { if (await atualizar(ids, { trip_name: existente }, `Viagens juntadas em "${existente}"`)) setDlg(null); } });
+          rodar: async () => { if (mudou(await mudarGrupos.mudar(de, existente), `Viagens juntadas em "${existente}"`)) setDlg(null); } });
         return;
       }
-      if (await atualizar(ids, { trip_name: nome }, "Viagem renomeada")) { if (filtro === dlg.grupo.chave) setFiltro(nome); setDlg(null); }
+      if (mudou(await mudarGrupos.mudar(de, nome), "Viagem renomeada")) { if (filtro === dlg.grupo.chave) setFiltro(nome); setDlg(null); }
       return;
     }
     const nome = destino === "__nova__" ? nomeTxt.trim().slice(0, 60) : destino === SEM_VIAGEM ? null : destino;
     if (destino === "__nova__" && !nome) return void toast.error("Dê um nome para a nova viagem.");
-    if (await atualizar(dlg.ids, { trip_name: nome }, nome ? `Movido para "${nome}"` : "Movido para Sem viagem")) setDlg(null);
+    if (await moverPara(dlg.ids, nome, nome ? `Movido para "${nome}"` : "Movido para Sem viagem")) setDlg(null);
   };
 
   const abrirMover = (ids: string[], rotulo: string, atual: string | null) => { setDestino(atual ?? SEM_VIAGEM); setNomeTxt(""); setDlg({ modo: "mover", ids, rotulo }); };
@@ -492,13 +494,13 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
     modo === "lista" ? [{ chave: "todos", titulo: "Todos os alertas", nome: null, itens: avaliado }]
     : modo === "situacao" ? ordemSit.map((k) => ({ chave: k, titulo: COR_SITUACAO[k].rotulo, nome: null, itens: avaliado.filter((a) => sitDe(a) === k) }))
     : modo === "destino" ? [...new Set(avaliado.map(portoDe))].sort().map((p) => ({ chave: p, titulo: `Saindo de ${p}`, nome: null, itens: avaliado.filter((a) => portoDe(a) === p) }))
-    : [...viagens.map((v) => ({ chave: v, titulo: v, nome: v as string | null, itens: avaliado.filter((a) => a.m.trip_name === v) })),
+    : [...viagens.map((v) => ({ chave: v, titulo: v, nome: v as string | null, itens: avaliado.filter((a) => !!a.m.trip_name && chaveViagem(a.m.trip_name) === chaveViagem(v)) })),
        { chave: SEM_VIAGEM, titulo: "Sem viagem", nome: null, itens: avaliado.filter((a) => !a.m.trip_name) }]
-  ).filter((g) => g.itens.length).map((g) => ({ ...g, itens: ordenar(g.itens) }));
+  ).filter((g) => g.itens.length || (modo === "viagem" && !!g.nome)).map((g) => ({ ...g, itens: ordenar(g.itens) }));
   // Se a viagem filtrada sumiu (excluída, juntada, esvaziada), volta para "Todas".
   const filtroEf = grupos.some((g) => g.chave === filtro) ? filtro : "todas";
   const visiveis = (modo === "viagem" && filtroEf !== "todas" ? grupos.filter((g) => g.chave === filtroEf) : grupos)
-    .map((g) => ({ ...g, itens: fSit === "todos" ? g.itens : g.itens.filter((a) => sitChip(a) === fSit) })).filter((g) => g.itens.length);
+    .map((g) => ({ ...g, itens: fSit === "todos" ? g.itens : g.itens.filter((a) => sitChip(a) === fSit) })).filter((g) => g.itens.length || (modo === "viagem" && fSit === "todos" && !!g.nome));
   // "Buscar agora" (de qualquer grupo) busca TODOS os alertas da tela (sem filtro = todos), não só os daquele grupo.
   const todosNaTela = [...new Map(visiveis.flatMap((g) => g.itens.map((a) => a.m)).map((m) => [m.id, m])).values()];
 
@@ -681,12 +683,12 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
             { nome: "Reativar todos", Icone: Play, desligado: ativosG.length === g.itens.length, onClick: () => void reativarTodos(g.itens) },
             ...(modo === "viagem" && g.nome ? [
               { nome: "Renomear", Icone: Pencil, onClick: () => { setNomeTxt(g.nome ?? ""); setDlg({ modo: "renomear", grupo: g }); } },
-              { nome: "Desfazer viagem", Icone: Ungroup, onClick: () => setCaixa({ titulo: "Desfazer viagem", acao: "Desfazer viagem", texto: `Desfazer a viagem "${g.nome}"? Os alertas continuam salvos em "Sem viagem".`,
-                rodar: async () => { if (await atualizar(ms.map((m) => m.id), { trip_name: null }, "Viagem desfeita") && filtro === g.chave) setFiltro("todas"); } }) },
-              { nome: "Excluir grupo", Icone: Trash2, perigo: true, onClick: () => excluir(ms) },
+              { nome: "Desfazer viagem", Icone: Ungroup, onClick: () => setCaixa({ titulo: "Desfazer viagem", acao: "Desfazer viagem", texto: `Desfazer a viagem "${g.nome}" em Passagens, Hotéis e Cruzeiros? Os alertas continuam salvos em "Sem viagem".`,
+                rodar: async () => { if (mudou(await mudarGrupos.mudar(g.nome!, null), "Viagem desfeita") && filtro === g.chave) setFiltro("todas"); } }) },
+              { nome: "Excluir grupo", Icone: Trash2, perigo: true, onClick: () => excluir(ms, g.nome!) },
             ] : []),
           ]} />} />
-        {!fechado && <ul className="grid gap-3">{g.itens.map((a) => cartao(a))}</ul>}
+        {!fechado && (g.itens.length ? <ul className="grid gap-3">{g.itens.map((a) => cartao(a))}</ul> : <p className="text-sm text-muted-foreground">Nenhum alerta de cruzeiro nesta viagem.</p>)}
       </section>
     );
   };
@@ -737,7 +739,7 @@ function MeusAlertas({ itens, saidas, precos, onMudou, onBuscar, onRecarregar }:
             )}
             {dlg?.modo === "nova" && (
               <fieldset className="space-y-2">
-                <legend className="mb-1 font-medium">Alertas que entram nela</legend>
+                <legend className="mb-1 font-medium">Alertas que entram nela (opcional)</legend>
                 {itens.map((m) => (
                   <label key={m.id} className="flex cursor-pointer items-start gap-2 rounded-md border p-2">
                     <input type="checkbox" className="mt-0.5 h-4 w-4" checked={novaSel.has(m.id)} onChange={(e) => { const n = new Set(novaSel); if (e.target.checked) n.add(m.id); else n.delete(m.id); setNovaSel(n); }} />
@@ -816,7 +818,7 @@ function EditarAlertaCruzeiro({ m, viagens, onFechar, onSalvar }: {
     const viagem = viagemEscolhida(viagemSel, novaViagem);
     await onSalvar({
       label: nome.trim() || m.label, target_price: valor, target_basis: base, currency: moeda, monitor_until: ate || null, notify_channel: canal || null,
-      trip_name: viagem ? (viagens.find((v) => v.toLocaleLowerCase("pt-BR") === viagem.toLocaleLowerCase("pt-BR")) ?? viagem) : null,
+      trip_name: viagem || null,
       adults: adultos, cabins: cabines, cabin_type: tipoCabine, children_ages: idades,
       ...(flexivel ? { search: { ...f, regioes: f.regioes?.length ? f.regioes : ["mundo"], precoMax: null } } : {}),
       // Mudou o alerta: pode avisar de novo no próximo preço que bater.
@@ -1157,13 +1159,14 @@ export default function Cruzeiros() {
     const { error } = await db.from("cruise_alerts").insert({
       user_id: user.id, sailing_id: s?.id ?? null, label: d.nome, search: pedido.filtros ?? {}, adults: adultos, children_ages: idades, cabins: cabines,
       cabin_type: tipoCabine, target_price: d.alvo, target_basis: d.base, currency: d.moeda, monitor_until: d.ate, notify_channel: d.canal || null,
-      trip_name: d.viagem ? ((meus.data ?? []).map((x) => x.trip_name).find((v) => v && v.toLocaleLowerCase("pt-BR") === d.viagem!.toLocaleLowerCase("pt-BR")) ?? d.viagem) : null,
+      trip_name: d.viagem || null, // o banco usa a grafia já cadastrada em Conta › Grupos de viagem
       last_price: ult?.price ?? null, last_price_currency: ult?.currency ?? null, last_checked_at: ult ? ult.observed_at : null,
     });
     if (error) return void toast.error(error.message.includes("Limite") ? "Limite de 30 alertas de cruzeiro." : "Não foi possível salvar o alerta.");
     toast.success("Alerta criado! Veja em Meus alertas.");
     setPedido(null);
     qc.invalidateQueries({ queryKey: ["cruise-alerts"] });
+    qc.invalidateQueries({ queryKey: ["grupos-viagem"] });
   };
 
   const naBr = (navios.data ?? []).filter((n) => situacaoNavio(n, hoje) === "no_brasil").length;
@@ -1354,7 +1357,7 @@ export default function Cruzeiros() {
         ) : meus.isError ? (
           <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm">Não foi possível carregar seus alertas. <button type="button" className="underline" onClick={() => meus.refetch()}>Tentar de novo</button></div>
         ) : (
-          <MeusAlertas itens={meus.data ?? []} saidas={saidas} precos={precos} onMudou={() => qc.invalidateQueries({ queryKey: ["cruise-alerts"] })} onBuscar={() => setAba("buscar")}
+          <MeusAlertas itens={meus.data ?? []} saidas={saidas} precos={precos} onMudou={() => { void qc.invalidateQueries({ queryKey: ["cruise-alerts"] }); void qc.invalidateQueries({ queryKey: ["grupos-viagem"] }); }} onBuscar={() => setAba("buscar")}
             onRecarregar={async () => {
               const [sq, pq] = await Promise.all([saidasQ.refetch(), precosQ.refetch()]);
               if (sq.isError || pq.isError) throw new Error("sem conexão");

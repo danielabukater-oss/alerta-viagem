@@ -432,6 +432,7 @@ export default function MeusAlertas() {
     if (error) return void toast.error(error.message.includes("Limite") ? "Você chegou ao limite de alertas ativos desse site. Pause outro antes." : "Não foi possível alterar. Tente de novo.");
     toast.success(reativar ? "Alerta reativado" : "Alerta pausado");
     qc.invalidateQueries({ queryKey: t.chave });
+    qc.invalidateQueries({ queryKey: ["grupos-viagem"] });
   };
   const excluir = async (i: Item) => {
     const t = TABELA[i.tipo];
@@ -442,6 +443,7 @@ export default function MeusAlertas() {
     setSel((s) => { const n = new Set(s); n.delete(i.id); return n; });
     toast.success("Alerta excluído");
     qc.invalidateQueries({ queryKey: t.chave });
+    qc.invalidateQueries({ queryKey: ["grupos-viagem"] });
   };
 
   const alternar = (ids: string[], marcar: boolean) => setSel((s) => { const n = new Set(s); for (const id of ids) { if (marcar) n.add(id); else n.delete(id); } return n; });

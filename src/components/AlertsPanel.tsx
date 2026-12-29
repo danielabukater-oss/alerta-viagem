@@ -28,6 +28,8 @@ import { CabecalhoGrupo, CartaoAlerta, ChaveAgrupar, Chip, ChipsSituacao, COR_SI
 import { periodoVoo, precoAlternativoVoo } from "@/lib/agruparAlertas";
 import { passageirosDe } from "@/lib/alvo";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { useMudarGrupos, useNomesViagens } from "@/lib/viagens";
+import { chaveViagem, nomesDeViagens } from "@/lib/viagensPuro";
 import PeriodoDialog from "@/components/PeriodoDialog";
 
 type Offer = FlightOffer;
@@ -53,12 +55,13 @@ const cheapestOffer = (a: Alert) => [...(a.last_offers ?? [])].filter((o) => !o.
 const destLabel = (a: Alert) => a.destination_type === "region" ? regionLabel(a.destination) : a.destination;
 
 /** Agrupa por trip_name; viagens pela data de ida mais próxima (futuras primeiro) e "Sem viagem" por último. */
-function groupAlerts(alerts: Alert[]): Group[] {
+function groupAlerts(alerts: Alert[], nomes: string[]): Group[] {
   const today = hojeSP();
-  const map = new Map<string, Group>();
+  const map = new Map<string, Group>(nomes.map((n) => [n, { key: n, name: n, alerts: [], nextDate: "" }]));
+  const porChave = new Map(nomes.map((n) => [chaveViagem(n), n]));
   for (const a of alerts) {
-    const key = a.trip_name ?? NONE;
-    if (!map.has(key)) map.set(key, { key, name: a.trip_name, alerts: [], nextDate: "" });
+    const nome = a.trip_name ? porChave.get(chaveViagem(a.trip_name)) ?? a.trip_name : null, key = nome ?? NONE;
+    if (!map.has(key)) map.set(key, { key, name: nome, alerts: [], nextDate: "" });
     map.get(key)!.alerts.push(a);
   }
   const rank = (g: Group) => {
@@ -107,6 +110,7 @@ const AlertsPanel = ({ onOpenProfile }: { onOpenProfile?: () => void } = {}) => 
 
   const { data, isLoading, isError, refetch } = useFlightAlerts();
 
+  const cadastro = useNomesViagens(), mudarGrupos = useMudarGrupos();
   const [busyGroup, setBusyGroup] = useState<string | null>(null);
   const [openOffers, setOpenOffers] = useState<Record<string, boolean>>({});
   // Cada alerta começa resumido (como na aba Ofertas); a seta abre gráfico, melhores opções e ações.
@@ -132,8 +136,9 @@ const AlertsPanel = ({ onOpenProfile }: { onOpenProfile?: () => void } = {}) => 
 
   const alerts = data?.alerts ?? [];
   const activeCount = alerts.filter((a) => a.status === "active").length;
-  const groups = groupAlerts(alerts);
-  const tripNames = groups.filter((g) => g.name).map((g) => g.name as string).sort((a, b) => a.localeCompare(b, "pt-BR"));
+  // As viagens são as de Conta › Grupos de viagem (lista única das 3 seções), mesmo as que ainda não têm alerta aqui.
+  const tripNames = nomesDeViagens(cadastro, alerts.map((a) => a.trip_name));
+  const groups = groupAlerts(alerts, tripNames);
   // Alvo por pessoa ou total (preço por pessoa × passageiros), como em Hotéis.
   const sitOf = (a: Alert) => situacaoPreco(valorParaAlvoVoo(a, a.last_price), Number(a.target_price), paradoPorOutroMotivo(a));
   const ordenar = (lista: Alert[]) => ordem === "preco"
@@ -145,11 +150,11 @@ const AlertsPanel = ({ onOpenProfile }: { onOpenProfile?: () => void } = {}) => 
     : [...new Set(alerts.map(destLabel))].sort((x, y) => x.localeCompare(y, "pt-BR")).map((d) => ({ key: `__dest_${d}`, name: null, label: d, alerts: alerts.filter((a) => destLabel(a) === d), nextDate: "" }))
   ).map((g) => ({ ...g, alerts: ordenar(g.alerts) }));
   const doFiltro = modo !== "viagem" || filter === "all" ? viewGroups : viewGroups.filter((g) => g.key === filter);
-  const shown = (doFiltro.length ? doFiltro : viewGroups).map((g) => ({ ...g, alerts: fSit === "todos" ? g.alerts : g.alerts.filter((a) => sitOf(a) === fSit) })).filter((g) => g.alerts.length);
+  const shown = (doFiltro.length ? doFiltro : viewGroups).map((g) => ({ ...g, alerts: fSit === "todos" ? g.alerts : g.alerts.filter((a) => sitOf(a) === fSit) })).filter((g) => g.alerts.length || (modo === "viagem" && fSit === "todos" && !!g.name));
   // "Buscar agora" (de qualquer grupo) busca TODOS os alertas da tela (sem filtro = todos), não só os daquele grupo.
   const todosNaTela: Group = { key: "__buscar_todos", name: null, label: "Todos", nextDate: "",
     alerts: [...new Map(shown.flatMap((g) => g.alerts).map((a) => [a.id, a])).values()] };
-  const refresh = () => qc.invalidateQueries({ queryKey: ["alerts"] });
+  const refresh = () => { void qc.invalidateQueries({ queryKey: ["grupos-viagem"] }); return qc.invalidateQueries({ queryKey: ["alerts"] }); };
   const salvarPeriodo = async (a: Alert, d: string | null) => {
     const { error } = await supabase.from("flight_alerts").update({ monitor_until: d } as never).eq("id", a.id);
     toast(error ? { title: "Não foi possível salvar o período", variant: "destructive" } : { title: d ? `Monitorando até ${fmtDate(d)}` : "Período removido" });
@@ -224,8 +229,8 @@ const AlertsPanel = ({ onOpenProfile }: { onOpenProfile?: () => void } = {}) => 
   };
 
   const ungroup = async (g: Group) => {
-    if (!confirm(`Desfazer a viagem "${g.name}"? Os alertas continuam salvos em "Sem viagem".`)) return;
-    const { error } = await supabase.from("flight_alerts").update({ trip_name: null }).in("id", g.alerts.map((a) => a.id));
+    if (!confirm(`Desfazer a viagem "${g.name}" em Passagens, Hotéis e Cruzeiros? Os alertas continuam salvos em "Sem viagem".`)) return;
+    const error = !(await mudarGrupos.mudar(g.name!, null));
     toast(error ? { title: "Erro ao desfazer a viagem", variant: "destructive" } : { title: "Viagem desfeita" });
     if (filter === g.key) setFilter("all");
     refresh();
@@ -240,28 +245,28 @@ const AlertsPanel = ({ onOpenProfile }: { onOpenProfile?: () => void } = {}) => 
 
   const deleteGroup = (g: Group) => setConfirmBox({
     title: "Excluir viagem",
-    desc: `Excluir a viagem "${g.name}" e os ${g.alerts.length} alertas dela? Esta ação não pode ser desfeita.`,
+    desc: `Excluir os ${g.alerts.length} alertas de passagem da viagem "${g.name}"? Hotéis e cruzeiros da mesma viagem continuam. Esta ação não pode ser desfeita.`,
     action: "Excluir", destructive: true,
     run: async () => {
       // O histórico (flight_price_history) sai junto por FK em cascata.
       const { error } = await supabase.from("flight_alerts").delete().in("id", g.alerts.map((a) => a.id));
+      if (!error) await mudarGrupos.limpar(g.name!);
       toast(error ? { title: "Erro ao excluir a viagem", description: "Tente novamente.", variant: "destructive" } : { title: `Viagem "${g.name}" excluída` });
       if (!error && filter === g.key) setFilter("all");
       refresh();
     },
   });
 
-  const nameTaken = (name: string, except?: string | null) => tripNames.some((n) => n.toLocaleLowerCase("pt-BR") === name.toLocaleLowerCase("pt-BR") && n !== except);
+  const nameTaken = (name: string, except?: string | null) => tripNames.some((n) => chaveViagem(n) === chaveViagem(name) && n !== except);
 
   const openNew = () => { setNewName(""); setNewSel({}); setNewOpen(true); };
   const saveNew = async () => {
     const name = validName(newName);
     if (!name) return toast({ title: "Nome inválido", description: "Use de 1 a 60 caracteres.", variant: "destructive" });
-    if (nameTaken(name)) return toast({ title: "Nome já usado", description: "Já existe uma viagem com esse nome.", variant: "destructive" });
     const ids = Object.keys(newSel).filter((k) => newSel[k]);
-    if (!ids.length) return toast({ title: "Selecione ao menos 1 alerta", variant: "destructive" });
+    if (!ids.length && nameTaken(name)) return toast({ title: "Essa viagem já existe", description: "Marque os alertas que entram nela.", variant: "destructive" });
     setSaving(true);
-    const { error } = await supabase.from("flight_alerts").update({ trip_name: name }).in("id", ids);
+    const error = !(await (ids.length ? mudarGrupos.mover(ids.map((id) => ({ id, secao: "voo" as const })), name) : mudarGrupos.criar(name)));
     setSaving(false);
     if (error) return toast({ title: "Não foi possível criar a viagem", variant: "destructive" });
     toast({ title: `Viagem "${name}" criada` });
@@ -280,14 +285,14 @@ const AlertsPanel = ({ onOpenProfile }: { onOpenProfile?: () => void } = {}) => 
       if (!name) return toast({ title: "Nome inválido", description: "Use de 1 a 60 caracteres.", variant: "destructive" });
     } else name = moveSel === NONE ? null : moveSel;
     if (dialog.mode === "rename" && name && nameTaken(name, dialog.group.name)) {
-      const existing = tripNames.find((n) => n.toLocaleLowerCase("pt-BR") === name!.toLocaleLowerCase("pt-BR"))!;
+      const existing = tripNames.find((n) => chaveViagem(n) === chaveViagem(name!) && n !== dialog.group.name)!;
       const d = dialog;
       setConfirmBox({
         title: "Juntar viagens?",
         desc: `Já existe a viagem "${existing}". Deseja juntar "${d.group.name}" com ela?`,
         action: "Juntar",
         run: async () => {
-          const { error } = await supabase.from("flight_alerts").update({ trip_name: existing }).in("id", d.group.alerts.map((a) => a.id));
+          const error = !(await mudarGrupos.mudar(d.group.name!, existing));
           toast(error ? { title: "Não foi possível juntar", variant: "destructive" } : { title: `Viagens juntadas em "${existing}"` });
           if (!error) { setDialog(null); if (filter === d.group.key) setFilter(existing); }
           refresh();
@@ -296,8 +301,7 @@ const AlertsPanel = ({ onOpenProfile }: { onOpenProfile?: () => void } = {}) => 
       return;
     }
     setSaving(true);
-    const ids = dialog.mode === "rename" ? dialog.group.alerts.map((a) => a.id) : [dialog.alert.id];
-    const { error } = await supabase.from("flight_alerts").update({ trip_name: name }).in("id", ids);
+    const error = !(await (dialog.mode === "rename" ? mudarGrupos.mudar(dialog.group.name!, name) : mudarGrupos.mover([{ id: dialog.alert.id, secao: "voo" }], name)));
     setSaving(false);
     if (error) return toast({ title: "Não foi possível salvar", description: "Tente novamente.", variant: "destructive" });
     toast({ title: dialog.mode === "rename" ? "Viagem renomeada" : name ? `Movido para "${name}"` : "Movido para Sem viagem" });
@@ -443,7 +447,7 @@ const AlertsPanel = ({ onOpenProfile }: { onOpenProfile?: () => void } = {}) => 
             { nome: "Excluir grupo", Icone: Trash2, onClick: () => deleteGroup(g), perigo: true },
           ] : []),
         ]} />} />
-        {!isClosed && <div className="grid gap-3">{g.alerts.map((a) => renderAlert(a))}</div>}
+        {!isClosed && (g.alerts.length ? <div className="grid gap-3">{g.alerts.map((a) => renderAlert(a))}</div> : <p className="text-sm text-muted-foreground">Nenhum alerta de passagem nesta viagem.</p>)}
       </section>
     );
   };
@@ -506,7 +510,7 @@ const AlertsPanel = ({ onOpenProfile }: { onOpenProfile?: () => void } = {}) => 
           <DialogHeader>
             <DialogTitle>{dialog?.mode === "rename" ? "Renomear viagem" : "Mover para viagem"}</DialogTitle>
             <DialogDescription>
-              {dialog?.mode === "rename" ? "O novo nome vale para todos os alertas desta viagem." : dialog?.mode === "move" ? `${dialog.alert.origin} → ${destLabel(dialog.alert)}` : ""}
+              {dialog?.mode === "rename" ? "O novo nome vale em Passagens, Hotéis, Cruzeiros e na Conta." : dialog?.mode === "move" ? `${dialog.alert.origin} → ${destLabel(dialog.alert)}` : ""}
             </DialogDescription>
           </DialogHeader>
           <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void saveDialog(); }}>
@@ -540,13 +544,13 @@ const AlertsPanel = ({ onOpenProfile }: { onOpenProfile?: () => void } = {}) => 
         <DialogContent className="max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Nova viagem</DialogTitle>
-            <DialogDescription>Dê um nome e escolha os alertas que entram nela. A viagem precisa ter pelo menos 1 alerta.</DialogDescription>
+            <DialogDescription>Vale para Passagens, Hotéis e Cruzeiros. Marque os alertas que já entram nela, se quiser.</DialogDescription>
           </DialogHeader>
           <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void saveNew(); }}>
             <div className="space-y-1">
               <Label htmlFor="new-trip-name">Nome da viagem</Label>
               <Input id="new-trip-name" value={newName} maxLength={60} onChange={(e) => setNewName(e.target.value)} placeholder="Ex.: Viagem Outubro" autoFocus />
-              {newName.trim() && nameTaken(newName.trim()) && <p className="text-xs text-destructive">Já existe uma viagem com esse nome.</p>}
+              {newName.trim() && nameTaken(newName.trim()) && <p className="text-xs text-destructive">Essa viagem já existe: os marcados entram nela.</p>}
             </div>
             <fieldset className="space-y-2">
               <legend className="text-sm font-medium mb-1">Alertas</legend>
@@ -565,7 +569,7 @@ const AlertsPanel = ({ onOpenProfile }: { onOpenProfile?: () => void } = {}) => 
             <p className="text-xs text-muted-foreground">{Object.values(newSel).filter(Boolean).length} selecionado(s)</p>
             <DialogFooter className="gap-2">
               <Button type="button" variant="outline" onClick={() => setNewOpen(false)}>Cancelar</Button>
-              <Button type="submit" disabled={saving || !Object.values(newSel).some(Boolean)}>{saving && <Loader2 className="w-4 h-4 mr-1 animate-spin" aria-hidden />}Criar viagem</Button>
+              <Button type="submit" disabled={saving || !newName.trim()}>{saving && <Loader2 className="w-4 h-4 mr-1 animate-spin" aria-hidden />}Criar viagem</Button>
             </DialogFooter>
           </form>
         </DialogContent>

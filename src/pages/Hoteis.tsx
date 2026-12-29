@@ -794,7 +794,7 @@ export default function Hoteis() {
 
   const aposSalvar = () => {
     qc.invalidateQueries({ queryKey: ["hotel-alerts"] });
-    qc.invalidateQueries({ queryKey: ["trip-names"] });
+    qc.invalidateQueries({ queryKey: ["grupos-viagem"] });
     qc.invalidateQueries({ queryKey: ["hotel-saved-offers"] });
   };
 

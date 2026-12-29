@@ -199,6 +199,7 @@ const AlertForm = ({ onRequireLogin, onOpenProfile, editar, onFechar }: { onRequ
       setSaving(false);
       if (e2) return toast({ title: e2.message.includes("Limite") ? "Limite atingido" : "Erro ao salvar", description: e2.message.includes("Limite") ? "Você já tem 10 alertas ativos. Pause ou exclua algum para reativar este." : "Tente novamente em instantes.", variant: "destructive" });
       toast({ title: "Alerta atualizado" });
+      qc.invalidateQueries({ queryKey: ["grupos-viagem"] });
       qc.invalidateQueries({ queryKey: ["alerts"] });
       void supabase.functions.invoke("check-flight-prices", { body: { alert_id: editar.id } }).then(() => qc.invalidateQueries({ queryKey: ["alerts"] }));
       onFechar?.();
@@ -245,6 +246,7 @@ const AlertForm = ({ onRequireLogin, onOpenProfile, editar, onFechar }: { onRequ
     }
     setF(comPadroes(empty(user.email ?? "", profile?.notify_channel ?? "email"), padroes));
     setSavedTrip(trip || null); setTripSel("__none"); setNewTrip("");
+    qc.invalidateQueries({ queryKey: ["grupos-viagem"] });
     qc.invalidateQueries({ queryKey: ["alerts"] });
   };
 

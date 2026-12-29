@@ -49,7 +49,7 @@ export default function MeusPadroes({ onEntrar }: { onEntrar: () => void }) {
       <p className="text-sm text-muted-foreground">Todo alerta novo já vem preenchido com estes dados. Em cada alerta você pode mudar sem alterar o padrão.</p>
       <Bloco titulo="Quem viaja" sub="A família marcada como padrão entra sozinha nas buscas."><Familias /></Bloco>
       <Bloco titulo="Como receber os alertas" sub="Salva sozinho ao escolher."><ComoReceber /></Bloco>
-      <Bloco titulo="Grupos de viagem" sub="Junte passagens, hotéis e cruzeiros da mesma viagem."><GruposViagem /></Bloco>
+      <Bloco titulo="Grupos de viagem" sub="A mesma lista em Passagens, Hotéis e Cruzeiros: o que muda aqui muda lá, e vice-versa."><GruposViagem /></Bloco>
     </div>
   );
 }
