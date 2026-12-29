@@ -385,7 +385,7 @@ export const LINHAS: { chave: string; nome: string; url: string; verificado: boo
   { chave: "disney", nome: "Disney Cruise Line", url: "https://disneycruise.disney.go.com/cruises-destinations/list/", verificado: false },
   { chave: "cunard", nome: "Cunard", url: "https://www.cunard.com/en-us/find-a-cruise", verificado: false },
   { chave: "virgin", nome: "Virgin Voyages", url: "https://www.virginvoyages.com/book/voyage-planner/find-a-voyage", verificado: false },
-  { chave: "oceania", nome: "Oceania Cruises", url: "https://www.oceaniacruises.com/find-a-cruise", verificado: false },
+  { chave: "oceania", nome: "Oceania Cruises", url: "https://www.oceaniacruises.com/cruise-finder", verificado: false },
   { chave: "viking", nome: "Viking", url: "https://www.vikingcruises.com/oceans/search-cruises/index.html", verificado: false },
   { chave: "aida", nome: "AIDA", url: "https://aida.de/kreuzfahrt", verificado: false },
 ];

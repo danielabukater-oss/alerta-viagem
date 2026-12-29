@@ -1,5 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { CHAVE_PUBLICA, CHAVE_SERVIDOR, SITE } from "../_shared/ambiente.ts";
+import { enviarWhatsApp } from "../_shared/whatsapp.ts";
 const corsHeaders = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-cron-secret", "Access-Control-Allow-Methods": "POST, OPTIONS" };
 import { compatibleOffers, mergeOfferLevels, priceSummary } from "./offerSelection.ts";
 import { airportsFor, createSerpReserve, reserveDates } from "./serpReserve.ts";
@@ -920,10 +921,9 @@ async function sendWhatsApp(a: any, phone: string | null, key: string | null, r:
     const bo = bestOf(r);
     const bp = bo ? prefLink(bo, eng) : { label: "Google Voos", url: r.best_link };
     const text = `Ver melhor preço no ${bp.label} ${brl(r.best_price!)}: ${bp.url}\n✈️ Alerta de Viagem: ${routeLabel(a)} a partir de ${brl(r.best_price!)} (seu alvo ${brl(a.target_price)}${a.target_type === "total" ? ` no total, ${Math.max(1, Number(a.passengers) || 1)} pessoa(s)` : " por pessoa"})\n${lines}${air ? `\nMenor preço por companhia:\n${air}` : ""}\nNº do voo do 1º trecho; confirme no site da companhia.\n${SITE}`;
-    const res = await fetch(`https://api.callmebot.com/whatsapp.php?phone=${encodeURIComponent(String(phone).replace(/^\+/, ""))}&text=${encodeURIComponent(text)}&apikey=${encodeURIComponent(key)}`);
-    const body = await res.text();
+    const { ok, status, corpo: body } = await enviarWhatsApp(phone, key, text);
     // Só conta como enviado se a CallMeBot confirmar a fila ("Message queued"); senão tenta de novo na próxima verificação.
-    if (!res.ok || !/queued|message sent/i.test(body) || /error|invalid|too many|wait/i.test(body)) { console.error(`CallMeBot falhou ${a.id}: ${res.status} ${body.slice(0, 200)}`); return false; }
+    if (!ok) { console.error(`CallMeBot falhou ${a.id}: ${status} ${body.slice(0, 200)}`); return false; }
     return true;
   } catch (e) { console.error(`CallMeBot erro ${a.id}:`, e instanceof Error ? e.message : e); return false; }
 }

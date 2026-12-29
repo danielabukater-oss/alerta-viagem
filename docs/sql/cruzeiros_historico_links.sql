@@ -91,7 +91,7 @@ values ('links_cruzeiros', jsonb_build_object('urls', jsonb_build_array(
   'https://www.ncl.com/vacations','https://www.celebritycruises.com/cruises','https://www.princess.com/cruise-search/',
   'https://www.hollandamerica.com/en/us/find-a-cruise','https://www.carnival.com/cruise-search',
   'https://disneycruise.disney.go.com/cruises-destinations/list/','https://www.cunard.com/en-us/find-a-cruise',
-  'https://www.virginvoyages.com/book/voyage-planner/find-a-voyage','https://www.oceaniacruises.com/find-a-cruise',
+  'https://www.virginvoyages.com/book/voyage-planner/find-a-voyage','https://www.oceaniacruises.com/cruise-finder',
   'https://www.vikingcruises.com/oceans/search-cruises/index.html','https://aida.de/kreuzfahrt',
   'https://www.melhoresdestinos.com.br/cruzeiros-brasil-temporada-2026-27.html',
   'https://www.melhoresdestinos.com.br/corazul-cruzeiros-brasil-valores.html',

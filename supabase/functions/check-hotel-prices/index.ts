@@ -5,6 +5,7 @@
 // (só roda se app_settings.hoteis_liberado = true). Avisos por CallMeBot (WhatsApp) e Brevo (e-mail).
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { CHAVE_PUBLICA, CHAVE_SERVIDOR, SITE } from "../_shared/ambiente.ts";
+import { enviarWhatsApp } from "../_shared/whatsapp.ts";
 import { cabeNoGoogle, criarFontesHotel, ORDEM_HOTEL, type Tarifa } from "../_shared/precoHotel.ts";
 import { ehBooking, idBooking, linkBooking } from "../_shared/linkHotel.ts";
 
@@ -506,12 +507,10 @@ async function sendWhatsApp(phone: string | null, key: string | null, a: any, ho
       ...av.links.slice(0, 3).map((l) => `${l.label}: ${l.url}`),
       `${SITE}/hoteis`,
     ].filter(Boolean).join("\n");
-    const res = await fetch(`https://api.callmebot.com/whatsapp.php?phone=${encodeURIComponent(String(phone).replace(/^\+/, ""))}&text=${encodeURIComponent(text)}&apikey=${encodeURIComponent(key)}`);
-    const body = await res.text();
+    const { ok, status, corpo: body } = await enviarWhatsApp(phone, key, text);
     // Só conta como enviado se a CallMeBot confirmar a fila ("Message queued"); senão o alerta segue ativo e tenta de novo.
-    const ok = res.ok && /queued|message sent/i.test(body) && !/error|invalid|too many|wait/i.test(body);
-    await registrarEnvio({ user_id: a.user_id, site: "hotel", alert_id: a.id, channel: "whatsapp", ok, reply: `${res.status} ${body.replace(/<[^>]+>/g, " ").slice(0, 300)}` });
-    if (!ok) { console.error(`CallMeBot falhou ${a.id}: ${res.status} ${body.slice(0, 200)}`); return false; }
+    await registrarEnvio({ user_id: a.user_id, site: "hotel", alert_id: a.id, channel: "whatsapp", ok, reply: `${status} ${body.replace(/<[^>]+>/g, " ").slice(0, 300)}` });
+    if (!ok) { console.error(`CallMeBot falhou ${a.id}: ${status} ${body.slice(0, 200)}`); return false; }
     return true;
   } catch (e) { console.error(`CallMeBot erro ${a.id}:`, e instanceof Error ? e.message : e); return false; }
 }
@@ -656,7 +655,11 @@ async function rodarCron(admin: SupabaseClient) {
         last_error: semNada && res.erros.length ? res.erros.map((e) => `${e.fonte}: ${e.erro}`).join("; ").slice(0, 500) : null,
       };
       const av = decidirAviso(a, await comBooking(admin, a, res));
-      if (av && (await avisar(admin, a, a.hotels, av))) {
+      const avisou = !!av && (await avisar(admin, a, a.hotels, av));
+      // Aviso não saiu: tenta na próxima hora, uma vez só (falha seguida, ex.: chave errada, volta ao intervalo normal e poupa a cota).
+      const vindoDeFalha = a.last_checked_at && agora.getTime() - Date.parse(a.last_checked_at) < 2 * 3600e3;
+      if (av && !avisou && !vindoDeFalha) update.next_check_at = new Date(agora.getTime() + 55 * 60e3).toISOString();
+      if (av && avisou) {
         update.last_notified_at = res.checked_at;
         update.last_notified_price = av.preco ?? a.last_notified_price;
         if (a.target_price) update.status = "triggered"; // sem alvo continua procurando

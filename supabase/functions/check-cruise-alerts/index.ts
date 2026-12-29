@@ -12,6 +12,7 @@
 import { linkDaSaidaNaCompanhia } from "../_shared/linkCruzeiro.ts";
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { CHAVE_SERVIDOR, SITE } from "../_shared/ambiente.ts";
+import { enviarWhatsApp } from "../_shared/whatsapp.ts";
 import { FILTRO_PADRAO, filtrarSaidas } from "../_shared/buscaCruzeiro.ts";
 
 const cors = {
@@ -39,7 +40,7 @@ const LINHAS: [string, string][] = [
   ["ncl", "https://www.ncl.com/vacations"], ["celebrity", "https://www.celebritycruises.com/cruises"], ["princess", "https://www.princess.com/cruise-search/"],
   ["holland", "https://www.hollandamerica.com/en/us/find-a-cruise"], ["carnival", "https://www.carnival.com/cruise-search"],
   ["disney", "https://disneycruise.disney.go.com/cruises-destinations/list/"], ["cunard", "https://www.cunard.com/en-us/find-a-cruise"],
-  ["virgin", "https://www.virginvoyages.com/book/voyage-planner/find-a-voyage"], ["oceania", "https://www.oceaniacruises.com/find-a-cruise"],
+  ["virgin", "https://www.virginvoyages.com/book/voyage-planner/find-a-voyage"], ["oceania", "https://www.oceaniacruises.com/cruise-finder"],
   ["viking", "https://www.vikingcruises.com/oceans/search-cruises/index.html"], ["aida", "https://aida.de/kreuzfahrt"],
 ];
 function linkCompra(s: any, a: any): string {
@@ -221,11 +222,9 @@ ${linkFonte ? `<p style="font-size:12px;margin:0 0 12px"><a href="${esc(linkFont
     if (phone && key) {
       const text = [`🚢 Cruzeiro no alvo: ${s.ship}`, rota, `${preco}${naFonte ? ` · ${naFonte}` : ""}`, `Fonte: ${fonte}`, `Reservar: ${link}`].join("\n");
       try {
-        const r = await fetch(`https://api.callmebot.com/whatsapp.php?phone=${encodeURIComponent(String(phone).replace(/^\+/, ""))}&text=${encodeURIComponent(text)}&apikey=${encodeURIComponent(key)}`);
-        const b = await r.text();
-        const ok = r.ok && /queued|message sent/i.test(b) && !/error|invalid|too many|wait/i.test(b);
-        await admin.from("notification_log").insert({ user_id: a.user_id, site: "cruzeiro", alert_id: a.id, channel: "whatsapp", ok, reply: `${r.status} ${b.replace(/<[^>]+>/g, " ").slice(0, 300)}` }).then(() => {}, () => {});
-        if (ok) enviado = true; else console.error(`CallMeBot ${r.status}: ${b.slice(0, 200)}`);
+        const { ok, status, corpo: b } = await enviarWhatsApp(phone, key, text);
+        await admin.from("notification_log").insert({ user_id: a.user_id, site: "cruzeiro", alert_id: a.id, channel: "whatsapp", ok, reply: `${status} ${b.replace(/<[^>]+>/g, " ").slice(0, 300)}` }).then(() => {}, () => {});
+        if (ok) enviado = true; else console.error(`CallMeBot ${status}: ${b.slice(0, 200)}`);
       } catch (e) { console.error("CallMeBot erro:", e instanceof Error ? e.message : e); }
     } else console.error(`Cruzeiro ${a.id}: WhatsApp sem telefone ou chave.`);
   }
