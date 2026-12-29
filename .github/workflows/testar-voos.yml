@@ -12,6 +12,9 @@ on:
       app:
         description: "sim = testar também a busca do app publicado"
         required: false
+      consultor:
+        description: "Consultar IA: código|ida|volta separados por ; (ex.: LIS|2027-07-05|2027-07-15). Gasta 3 buscas e 1 pergunta à IA cada"
+        required: false
 permissions:
   contents: read
 jobs:
@@ -22,10 +25,28 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: npx --yes tsx@4 scripts/sonda.mts
+      - name: Planos e cotas (não gasta busca)
+        run: npx --yes tsx@4 scripts/conferir-planos.ts
         env:
           BRIGHTDATA_API_KEY: ${{ secrets.BRIGHTDATA_API_KEY }}
           BRIGHTDATA_ZONE: ${{ secrets.BRIGHTDATA_ZONE }}
+          APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
+          SCRAPEDO_TOKEN: ${{ secrets.SCRAPEDO_TOKEN }}
+          HASDATA_API_KEY: ${{ secrets.HASDATA_API_KEY }}
+      - run: npx --yes tsx@4 scripts/testar-voos.ts
+        env:
+          ROTAS: ${{ inputs.rotas }}
+          APP: ${{ inputs.app }}
+          HOTEIS: ${{ inputs.hoteis }}
+          BRIGHTDATA_API_KEY: ${{ secrets.BRIGHTDATA_API_KEY }}
+          BRIGHTDATA_ZONE: ${{ secrets.BRIGHTDATA_ZONE }}
+          APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
+          SCRAPEDO_TOKEN: ${{ secrets.SCRAPEDO_TOKEN }}
+          HASDATA_API_KEY: ${{ secrets.HASDATA_API_KEY }}
+      - if: ${{ inputs.consultor != '' }}
+        run: npx --yes tsx@4 scripts/testar-consultor.ts
+        env:
+          CONSULTOR: ${{ inputs.consultor }}
+          BRIGHTDATA_API_KEY: ${{ secrets.BRIGHTDATA_API_KEY }}
+          BRIGHTDATA_ZONE: ${{ secrets.BRIGHTDATA_ZONE }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          SERPAPI_KEY: ${{ secrets.SERPAPI_KEY }}
-          TRAVELPAYOUTS_TOKEN: ${{ secrets.TRAVELPAYOUTS_TOKEN }}

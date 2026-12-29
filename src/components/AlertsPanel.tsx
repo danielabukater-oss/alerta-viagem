@@ -1,3 +1,4 @@
+import ConsultorIA from "@/components/ConsultorIA";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { cedoDemais, mesAno, quandoAbre } from "@/lib/antecedencia";
 import { Card, CardContent } from "@/components/ui/card";
@@ -413,7 +414,10 @@ const AlertsPanel = ({ onOpenProfile }: { onOpenProfile?: () => void } = {}) => 
     return (
       <CartaoAlerta key={a.id} aberto={aberto} onAlternar={() => setAbertos((o) => ({ ...o, [a.id]: !aberto }))} cor={COR_SITUACAO[sit]} rotulo={rotulo} apagado={sit === "pausado"}
         alvo={a.target_price ? { valor: rotuloAlvoVoo(a, brl), diferenca: diferencaAlvo(valorParaAlvoVoo(a, a.last_price), Number(a.target_price), brl) } : null}
-        acoes={{ url: best ? getPreferredLink(offerLinkInput(best, a.origin), engine).url : null, onEditar: () => setEditando(a), onPausar: () => void toggle(a), ativo: a.status === "active" }}
+        acoes={{ url: best ? getPreferredLink(offerLinkInput(best, a.origin), engine).url : null, onEditar: () => setEditando(a), onPausar: () => void toggle(a), ativo: a.status === "active",
+          ia: <ConsultorIA variante="acao" precos={() => ({ offers: a.last_offers, month_stats: a.month_stats })} pedido={() => ({ secao: "passagens", origem: a.origin, destino: a.destination_type === "region" ? undefined : a.destination, regiao: a.destination_type === "region" ? a.destination : undefined,
+            pessoas: pax, alvo: a.target_price ? Number(a.target_price) / (a.target_type === "total" ? pax : 1) : null,
+            ...(a.search_mode === "flexible" ? { flexivel: true, de: departOf(a) ?? undefined, ate: a.depart_to ?? undefined, dias: a.trip_days ?? null } : { ida: a.departure_date ?? undefined, volta: a.return_date ?? null }) })} /> }}
         titulo={<>{a.origin} → {best?.city || destLabel(a)}{a.destination_type === "region" ? <span className="font-normal text-muted-foreground"> ({destLabel(a)})</span> : null}</>}
         sub={<>{best ? periodoCurto(best.depart_at, best.return_at) : periodoVoo(a)} · {pax} pessoa{pax > 1 ? "s" : ""}{a.search_mode === "flexible" ? " · flexível" : ""}</>}
         preco={<PrecoDestaque valor={a.last_price != null ? brl(Number(a.last_price) * pax) : null} situacao={sit} verde rotulo={pax > 1 ? `total · ${pax} pessoas` : "por pessoa"}

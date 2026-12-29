@@ -99,7 +99,7 @@ export const BotaoOferta = ({ url, children, className = "" }: { url: string; ch
 const ACAO = "inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-[10px] border border-input bg-card px-2 text-[13px] font-semibold text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 /** Cartão da aba Meus alertas (igual nas 3 seções): resumo de uma linha; tocar abre os detalhes no mesmo cartão. */
 /** Ações rápidas do cartão fechado: abrir a oferta, editar e pausar/reativar sem precisar abrir os detalhes. */
-export interface AcoesAlerta { url?: string | null; onEditar: () => void; onPausar?: () => void; ativo: boolean }
+export interface AcoesAlerta { url?: string | null; onEditar: () => void; onPausar?: () => void; ativo: boolean; /** Botão "IA" (ConsultorIA). */ ia?: React.ReactNode }
 export function CartaoAlerta({ aberto, onAlternar, titulo, sub, cor, rotulo, preco, alvo, acoes, apagado = false, children, como: Como = "div" }: {
   aberto: boolean; onAlternar: () => void; titulo: React.ReactNode; sub: React.ReactNode; cor: { selo: string; texto: string; faixa?: string }; rotulo: string; preco: React.ReactNode;
   /** Linha do alvo ("Alvo R$ 2.000 · R$ 500 acima do alvo"). */
@@ -123,9 +123,10 @@ export function CartaoAlerta({ aberto, onAlternar, titulo, sub, cor, rotulo, pre
           {acoes.url && <BotaoOferta url={acoes.url} className="min-h-10 flex-1 whitespace-nowrap !px-2">Ver oferta</BotaoOferta>}
           <button type="button" onClick={acoes.onEditar} className={ACAO}><Pencil className="h-4 w-4" aria-hidden />Editar</button>
           {acoes.onPausar && <button type="button" onClick={acoes.onPausar} className={ACAO}>{acoes.ativo ? <><Pause className="h-4 w-4" aria-hidden />Pausar</> : <><Play className="h-4 w-4" aria-hidden />Reativar</>}</button>}
+          {acoes.ia}
         </div>
       )}
-      {aberto && <div className="space-y-4 px-3 pb-3 text-sm">{children}</div>}
+      {aberto && <div className="space-y-4 px-3 pb-3 text-sm">{children}{acoes?.ia && <div className="flex justify-end">{acoes.ia}</div>}</div>}
     </Como>
   );
 }
