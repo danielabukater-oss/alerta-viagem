@@ -16,7 +16,7 @@ import {
   configDoMes, escolherPaginas, escolherProvedor, lerResposta, montarPergunta, robotsPermite, textoDeHtml,
   type ConfigIa, type PaginaCandidata, type Provedor, type SaidaRef,
 } from "./logica.ts";
-import { escolherNovos, FONTE_COSTA, lerCosta, lerCPC, lerTabelasMD, PAGINAS_MD, SEM_IA, type Achado, type SaidaBase, type Ultimo } from "./fontes.ts";
+import { escolherNovos, lerCosta, lerCPC, lerTabelasMD, PAGINAS_MD, SEM_IA, type Achado, type SaidaBase, type Ultimo } from "./fontes.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -120,25 +120,36 @@ async function fontesGratuitas(db: SupabaseClient) {
     for (const ship of navios) try { await cpc({ ship }, 3); } catch { /* companhia que esta fonte não cobre */ }
   } catch (e) { erros.push((e as Error).message); }
 
-  // 3) Site da Costa pela Apify (crédito grátis), 1 vez por semana: uma leitura traz a América do Sul inteira.
+  // 3) Site da Costa pela Apify (crédito grátis): uma leitura por semana traz a América do Sul inteira.
+  // Os itens são lidos da última execução (de graça), que só é refeita depois de 6 dias.
   const token = Deno.env.get("APIFY_TOKEN");
-  const costa = base.filter((s) => /^costa /i.test(s.ship));
-  const lidaHaPouco = costa.some((s) => { const u = ultimo.get(s.id); return u?.source === FONTE_COSTA && agora - Date.parse(u.observed_at) < 6 * 864e5; });
-  if (token && costa.length && !lidaHaPouco) {
-    const { data: vaga, error } = await db.rpc("fonte_voo_reserve", { p_fonte: "apify_cruzeiro" });
-    if (!error && vaga?.allowed) try {
-      const r = await fetch("https://api.apify.com/v2/acts/sercul~costa-cruises/run-sync-get-dataset-items?timeout=60&maxItems=120&maxTotalChargeUsd=0.25", { method: "POST", signal: AbortSignal.timeout(65000),
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ region: "it_IT", destinations: ["SA"], maxRows: 120 }) });
-      if (!r.ok) throw new Error(`Costa (Apify) respondeu ${r.status}`);
-      achados.push(...lerCosta(await r.json(), agora));
-    } catch (e) { erros.push((e as Error).message); }
-  }
+  let lidosCosta = 0;
+  if (token && base.some((s) => /^costa /i.test(s.ship))) try {
+    const ator = "https://api.apify.com/v2/acts/sercul~costa-cruises/runs", cab = { "Content-Type": "application/json", Authorization: `Bearer ${token}` };
+    const ultima = async () => { const r = await fetch(`${ator}/last?status=SUCCEEDED`, { headers: cab, signal: AbortSignal.timeout(15000) }); return r.ok ? (await r.json()).data : null; };
+    let ex = await ultima();
+    if (!ex || agora - Date.parse(ex.startedAt) > 6 * 864e5) {
+      const { data: vaga, error } = await db.rpc("fonte_voo_reserve", { p_fonte: "apify_cruzeiro" });
+      if (!error && vaga?.allowed) {
+        const r = await fetch(`${ator}?waitForFinish=50&timeout=60&maxItems=120&maxTotalChargeUsd=0.25`, { method: "POST", signal: AbortSignal.timeout(60000), headers: cab, body: JSON.stringify({ region: "it_IT", destinations: ["SA"], maxRows: 120 }) });
+        if (!r.ok) throw new Error(`Costa (Apify) respondeu ${r.status}`);
+        ex = (await r.json()).data;
+        if (ex?.status !== "SUCCEEDED") throw new Error(`Costa (Apify): ${ex?.status}`);
+      }
+    }
+    if (ex) {
+      const r = await fetch(`https://api.apify.com/v2/datasets/${ex.defaultDatasetId}/items`, { headers: cab, signal: AbortSignal.timeout(15000) });
+      if (!r.ok) throw new Error(`Costa (Apify, itens) respondeu ${r.status}`);
+      const l = lerCosta(await r.json(), Date.parse(ex.startedAt)); // a data do preço é a da leitura
+      lidosCosta = l.length; achados.push(...l);
+    }
+  } catch (e) { erros.push((e as Error).message); }
 
   const { novos, cobertas } = escolherNovos(achados, base, ultimo, agora);
   if (novos.length) { const { error } = await db.from("cruise_prices").insert(novos); if (error) throw new Error(error.message); }
   const porFonte: Record<string, number> = {};
   for (const n of novos) porFonte[n.source] = (porFonte[n.source] ?? 0) + 1;
-  const r = { quando: new Date().toISOString(), saidas: base.length, com_fonte: cobertas.size, precos_novos: novos.length, por_fonte: porFonte, erros: erros.slice(0, 5) };
+  const r = { quando: new Date().toISOString(), saidas: base.length, com_fonte: cobertas.size, precos_novos: novos.length, lidos_costa: lidosCosta, por_fonte: porFonte, erros: erros.slice(0, 5) };
   console.log("Fontes de cruzeiros:", JSON.stringify(r));
   return r;
 }
