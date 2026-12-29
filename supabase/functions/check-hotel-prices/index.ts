@@ -6,6 +6,7 @@
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { CHAVE_PUBLICA, CHAVE_SERVIDOR, SITE } from "../_shared/ambiente.ts";
 import { cabeNoGoogle, criarFontesHotel, ORDEM_HOTEL, type Tarifa } from "../_shared/precoHotel.ts";
+import { ehBooking, idBooking, linkBooking } from "../_shared/linkHotel.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -83,10 +84,8 @@ export function linkMotor(engine: string | null, engineId: string | null, site: 
 
 // ---------- (C) links de busca externa ----------
 
-export function linksExternos(nome: string, cidade: string | null, p: Pedido): { source: string; url: string }[] {
+export function linksExternos(nome: string, cidade: string | null, p: Pedido, bookingUrl: string | null = null): { source: string; url: string }[] {
   const q = encodeURIComponent([nome, cidade].filter(Boolean).join(" "));
-  const nCh = p.children_ages.length;
-  const idades = p.children_ages.map((i) => `&age=${i}`).join("");
   return [
     {
       source: "Google Hotels",
@@ -94,8 +93,7 @@ export function linksExternos(nome: string, cidade: string | null, p: Pedido): {
     },
     {
       source: "Booking.com",
-      url: `https://www.booking.com/searchresults.pt-br.html?ss=${q}&checkin=${p.check_in}&checkout=${p.check_out}` +
-        `&group_adults=${p.adults}&group_children=${nCh}${idades}&no_rooms=${p.rooms}&selected_currency=BRL`,
+      url: linkBooking({ name: nome, city: cidade, booking_url: bookingUrl }, p),
     },
     { source: "Decolar", url: `https://www.google.com/search?q=${q}+site%3Adecolar.com` },
     { source: "Trivago", url: `https://www.trivago.com.br/pt-BR/srl?search=${q}` },
@@ -332,7 +330,7 @@ export async function buscar(admin: SupabaseClient, hotel: any, datas: { check_i
         if (!rates.length) erros.push({ fonte: "Xotelo", erro: `sem tarifas para ${p.check_in} → ${p.check_out}` });
         const n = noites(p.check_in, p.check_out);
         for (const r of rates) {
-          ofertas.push({ ...meta(p), source: r.name, tipo: "ota_api", price_night: r.rate, price_total: Math.round(r.rate * n * 100) / 100, url: `https://www.tripadvisor.com.br/Hotel_Review-${g}-${d}`, promo_text: null });
+          ofertas.push({ ...meta(p), source: r.name, tipo: "ota_api", price_night: r.rate, price_total: Math.round(r.rate * n * 100) / 100, url: ehBooking(r.name) ? linkBooking(hotel, p) : `https://www.tripadvisor.com.br/Hotel_Review-${g}-${d}`, promo_text: null });
         }
       } catch (e) {
         erros.push({ fonte: "Xotelo", erro: (e as Error).message });
@@ -346,7 +344,9 @@ export async function buscar(admin: SupabaseClient, hotel: any, datas: { check_i
     fontes.push("Google Hotéis");
     await Promise.all(semPreco.map(async (p) => {
       const r = await precoGoogle(admin, hotel, p);
-      for (const t of r.tarifas) ofertas.push({ ...meta(p), source: `${t.site} (Google Hotéis)`, tipo: "ota_api", price_night: t.diaria, price_total: t.total, url: t.url ?? linksExternos(hotel.name, hotel.city, p)[0]?.url ?? null, promo_text: null });
+      const nota = p.children_ages.length ? "Google Hotéis, crianças como adultos" : "Google Hotéis";
+      for (const t of r.tarifas) ofertas.push({ ...meta(p), source: `${t.site} (${nota})`, tipo: "ota_api", price_night: t.diaria, price_total: t.total,
+        url: ehBooking(t.site) ? linkBooking(hotel, p, idBooking(t.url)) : t.url ?? linksExternos(hotel.name, hotel.city, p)[0]?.url ?? null, promo_text: null });
       if (!r.tarifas.length && r.erro) erros.push({ fonte: "Google Hotéis", erro: r.erro });
     }));
   }
@@ -398,7 +398,7 @@ export async function buscar(admin: SupabaseClient, hotel: any, datas: { check_i
   }
 
   // (C) Busca externa (preço não confirmado) — datas da combinação de referência
-  for (const l of linksExternos(hotel.name, hotel.city, ref)) {
+  for (const l of linksExternos(hotel.name, hotel.city, ref, hotel.booking_url)) {
     ofertas.push({ ...meta(ref), source: `${l.source} — busca externa, preço não confirmado`, tipo: "busca_externa", price_total: null, price_night: null, url: l.url, promo_text: null });
   }
   fontes.push("Links de busca externa");
@@ -451,7 +451,7 @@ async function comBooking(admin: SupabaseClient, a: any, res: Awaited<ReturnType
   const melhor = [...extras].sort((x, y) => (x.price_night ?? x.price_total!) - (y.price_night ?? y.price_total!))[0];
   const hotel = a.hotels ?? {};
   const pedido = { check_in: melhor.check_in, check_out: melhor.check_out, adults: a.adults, children_ages: a.children_ages || [], rooms: a.rooms } as Pedido;
-  const externos: Oferta[] = hotel.name ? linksExternos(hotel.name, hotel.city ?? null, pedido).map((l) => ({
+  const externos: Oferta[] = hotel.name ? linksExternos(hotel.name, hotel.city ?? null, pedido, hotel.booking_url).map((l) => ({
     source: `${l.source} — busca externa, preço não confirmado`, tipo: "busca_externa" as Tipo, price_total: null, price_night: null,
     currency: "BRL", url: l.url, promo_text: null, checked_at: melhor.checked_at, check_in: melhor.check_in, check_out: melhor.check_out,
     pensao: NAO_INFORMADO, estacionamento: NAO_INFORMADO, cancelamento: NAO_INFORMADO,
@@ -584,15 +584,17 @@ export function decidirAviso(a: any, res: { ofertas: Oferta[]; promo: string | n
   }
   const links: { label: string; url: string }[] = [];
   if (oferta?.url) links.push({ label: /tripadvisor\./.test(oferta.url) ? `Ver ${oferta.source} pelo TripAdvisor` : `Ver ${oferta.source}`, url: oferta.url });
+  // O link da Booking (hotel e datas certos) vai sempre, mesmo quando o melhor preço é de outro site.
+  if (oferta && a.hotels && !ehBooking(oferta.source)) links.push({ label: "Conferir na Booking.com", url: linkBooking(a.hotels, { check_in: oferta.check_in, check_out: oferta.check_out, adults: a.adults, children_ages: a.children_ages || [], rooms: a.rooms }) });
   // Site oficial e buscas externas só com as MESMAS datas da oferta.
   const h = a.hotels;
   const pedido = oferta ? { check_in: oferta.check_in, check_out: oferta.check_out, adults: a.adults, children_ages: a.children_ages || [], rooms: a.rooms } : null;
   const oficialUrl = pedido && h ? linkMotor(h.booking_engine ?? null, h.booking_engine_id ?? null, h.official_url ?? null, pedido)
     : res.ofertas.find((o) => o.tipo === "oficial" && o.url)?.url ?? null;
   if (oficialUrl) links.push({ label: "Reservar no site oficial", url: oficialUrl });
-  const externos = pedido && h ? linksExternos(h.name, h.city ?? null, pedido)
+  const externos = pedido && h ? linksExternos(h.name, h.city ?? null, pedido, h.booking_url)
     : res.ofertas.filter((x) => x.tipo === "busca_externa" && x.url).map((x) => ({ source: x.source.split(" — ")[0], url: x.url! }));
-  for (const l of externos) if (links.length < 3 && l.source !== oferta?.source) links.push({ label: l.source, url: l.url });
+  for (const l of externos) if (links.length < 3 && l.source !== "Booking.com") links.push({ label: l.source, url: l.url });
   return { motivo: motivos.join(" · "), preco: oferta?.price_total ?? null, queda: queda && queda > 0 ? queda : null, oferta, promo: promoNova, links };
 }
 

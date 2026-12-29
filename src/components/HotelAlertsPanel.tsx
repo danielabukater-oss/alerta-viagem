@@ -439,8 +439,7 @@ const HotelAlertsPanel = ({ onEditarSite }: { onEditarSite?: (hotelId: string, u
     const coL = melhor?.check_out ?? a.check_out ?? (ciL ? new Date(Date.parse(`${ciL}T12:00:00Z`) + (a.nights_min ?? 2) * 864e5).toISOString().slice(0, 10) : null);
     const linksHotel = [
       ...(a.hotels?.official_url ? [{ nome: "Site oficial", url: a.hotels.official_url }] : []),
-      ...(a.hotels?.booking_url ? [{ nome: "Booking (página do hotel)", url: a.hotels.booking_url }] : []),
-      ...(a.hotels && ciL && coL ? linksComparacao(a.hotels.name, a.hotels.city, { check_in: ciL, check_out: coL, adults: a.adults, children_ages: a.children_ages, rooms: a.rooms }).map((l) => ({ nome: l.source, url: l.url })) : []),
+      ...(a.hotels && ciL && coL ? linksComparacao(a.hotels.name, a.hotels.city, { check_in: ciL, check_out: coL, adults: a.adults, children_ages: a.children_ages ?? [], rooms: a.rooms }, a.hotels.booking_url).map((l) => ({ nome: l.source, url: l.url })) : []),
     ];
     const isOpen = !!openOffers[a.id];
     const precos = series.map((s) => s.price);

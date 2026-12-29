@@ -213,7 +213,6 @@ export default function MeusAlertas() {
       ];
       const linksHotel = [
         ...(mo?.url ? [{ nome: `Oferta (${mo.fonte})`, url: mo.url }] : []),
-        ...(a.hotels?.booking_url ? [{ nome: "Booking.com", url: a.hotels.booking_url }] : []),
         ...(a.hotels?.official_url ? [{ nome: "Site oficial", url: a.hotels.official_url }] : []),
         ...(a.hotels?.tripadvisor_key ? [{ nome: "TripAdvisor", url: `https://www.tripadvisor.com.br/Hotel_Review-${a.hotels.tripadvisor_key}` }] : []),
         // Opções de compra já com as datas e hóspedes (melhor oferta, datas fixas ou 1ª data da busca flexível).
@@ -221,7 +220,7 @@ export default function MeusAlertas() {
           const ci = mo?.ci ?? a.check_in ?? a.depart_from ?? null;
           const co = mo?.co ?? a.check_out ?? (ci ? somaDias(ci, a.nights_min ?? 1) : null);
           if (!ci || !co || !a.hotels?.name) return [];
-          return linksComparacao(a.hotels.name, a.hotels.city ?? null, { check_in: ci, check_out: co, adults: a.adults, children_ages: a.children_ages ?? [], rooms: a.rooms })
+          return linksComparacao(a.hotels.name, a.hotels.city ?? null, { check_in: ci, check_out: co, adults: a.adults, children_ages: a.children_ages ?? [], rooms: a.rooms }, a.hotels.booking_url)
             .map((l) => ({ nome: `${l.source} (${fmtData(ci)} > ${fmtData(co)})`, url: l.url }));
         })(),
       ].filter((l, i, arr) => arr.findIndex((x) => x.url === l.url) === i);
