@@ -2,7 +2,7 @@
 import { criarFontes, NOME_FONTE, ORDEM, type Pedido } from "../supabase/functions/check-flight-prices/fontes";
 import { airportsFor } from "../supabase/functions/check-flight-prices/serpReserve";
 const e = process.env;
-const fontes = criarFontes({ brightdata: e.BRIGHTDATA_API_KEY, zona: e.BRIGHTDATA_ZONE, apify: e.APIFY_TOKEN, scrapedo: e.SCRAPEDO_TOKEN, hasdata: e.HASDATA_API_KEY }, airportsFor);
+const fontes = criarFontes({ apify: e.APIFY_TOKEN, scrapedo: e.SCRAPEDO_TOKEN, hasdata: e.HASDATA_API_KEY }, airportsFor);
 const D = "\\d{4}-\\d{2}-\\d{2}";
 for (const r of (e.ROTAS || "SAO-MDZ-2027-05-10-2027-05-17;SOD-MIA-2027-02-26-2027-03-05;SAO-REC-2027-03-10").split(";").map((x) => x.trim()).filter(Boolean).slice(0, 4)) {
   const m = r.match(new RegExp(`^([A-Z]{3})-([A-Z]{3})-(${D})(?:-(${D}))?$`));

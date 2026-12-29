@@ -8,7 +8,7 @@ DECLARE
   lim_dia integer; lim_mes integer; hoje integer; mes integer;
 BEGIN
   SELECT l.dia, l.mes INTO lim_dia, lim_mes FROM (VALUES
-    ('brightdata', 90, 2500), ('brightdata_hotel', 70, 2000), ('kiwi', 40, 1000), ('apify', 40, 800), ('apify_cruzeiro', 2, 10), ('scrapedo', 6, 90), ('hasdata', 3, 40), ('hasdata_hotel', 2, 30)
+    ('brightdata_hotel', 150, 4500), ('kiwi', 40, 1000), ('apify', 40, 800), ('apify_cruzeiro', 2, 10), ('scrapedo', 6, 90), ('hasdata', 4, 55), ('hasdata_hotel', 1, 10)
   ) AS l(fonte, dia, mes) WHERE l.fonte = p_fonte;
   IF lim_dia IS NULL THEN RAISE EXCEPTION 'Fonte desconhecida'; END IF;
   PERFORM pg_advisory_xact_lock(hashtext('fonte_voo_' || p_fonte));
@@ -30,5 +30,5 @@ $$;
 REVOKE ALL ON FUNCTION public.fonte_voo_reserve(text, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fonte_voo_reserve(text, text) TO service_role;
 
--- Preços de cruzeiros por fontes gratuitas rodam todo dia (06:47 em São Paulo, antes da conferência dos alvos); a IA continua 1 vez por semana.
-select cron.schedule('atualizar-cruzeiros-semanal', '47 9 * * *', $q$select public.chamar_funcao('atualizar-cruzeiros')$q$);
+
+-- Cruzeiros todo dia: ver supabase/migrations/20261229000000_fontes_cruzeiros.sql

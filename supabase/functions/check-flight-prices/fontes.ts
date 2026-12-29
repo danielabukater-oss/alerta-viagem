@@ -1,9 +1,12 @@
 // Fontes gratuitas de passagens usadas quando a Travelpayouts não tem preço (Daniel, 28/12/2026). Módulo puro: sem Deno, testado em tests/fontesVoos.test.ts.
 // Ordem de prioridade; a SerpApi (serpReserve.ts) entra na posição "serpapi". Fonte sem chave é pulada.
-export const ORDEM = ["brightdata", "serpapi", "kiwi", "apify", "scrapedo", "hasdata"] as const;
+// Bright Data não entra: para voos o Google devolve só uma página de verificação e a leitura em JSON não existe (testado em 28/12/2026). Serve para hotéis.
+export const ORDEM = ["serpapi", "kiwi", "hasdata", "apify", "scrapedo"] as const;
 export type Fonte = (typeof ORDEM)[number];
-export const NOME_FONTE: Record<Fonte, string> = { brightdata: "Bright Data", serpapi: "SerpApi", kiwi: "Kiwi.com", apify: "Apify", scrapedo: "Scrape.do", hasdata: "HasData" };
-export type Chaves = { brightdata?: string; zona?: string; apify?: string; scrapedo?: string; hasdata?: string };
+/** Levam cerca de 1 minuto: só na verificação automática, nunca com a pessoa esperando na tela. */
+export const LENTAS: readonly Fonte[] = ["apify", "scrapedo"];
+export const NOME_FONTE: Record<Fonte, string> = { serpapi: "SerpApi", kiwi: "Kiwi.com", apify: "Apify", scrapedo: "Scrape.do", hasdata: "HasData" };
+export type Chaves = { apify?: string; scrapedo?: string; hasdata?: string };
 export type Pedido = {
   origem: string; destino: string; ida: string; volta: string | null; aproximado: boolean; maxParadas?: string | null;
   /** Alerta com período: a Kiwi procura no período inteiro de uma vez; as do Google usam a data do meio (ida/volta). */
@@ -19,7 +22,7 @@ type Buscar = typeof fetch;
 export type Resposta = { ok: boolean; linhas: Linha[]; bloqueio?: "unauthorized" | "monthly_limit" | "rate_limit"; erro?: string };
 
 const obj = (x: unknown): Record<string, any> => (x && typeof x === "object" ? x as Record<string, any> : {});
-const hora = (s: unknown) => { const t = String(s ?? "").replace(" ", "T"); return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(t) ? t.slice(0, 16) : null; };
+const hora = (s: unknown) => { const t = String(s ?? "").replace(" ", "T").replace(/T(\d):/, "T0$1:"); return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(t) ? t.slice(0, 16) : null; };
 
 export function bloqueioDe(status: number): Resposta["bloqueio"] {
   if (status === 401 || status === 403) return "unauthorized";
@@ -51,45 +54,6 @@ export function lerEstiloSerp(corpo: unknown, p: Pedido): Linha[] {
       departure_at: saida ?? p.ida, return_at: p.volta, price: Number(f.price), airline: m?.[1] ?? null, flight_number: m?.[2] ?? null,
       transfers: trechos.length - 1, duration_to: Number(f.total_duration) || null, destination: p.destino, _from: a.departure_airport?.id ?? null, _near: p.aproximado,
       _arrive: hora(z.arrival_airport?.time), _layovers: trechos.slice(0, -1).map((t: any) => ({ code: t.arrival_airport?.id ?? "", name: t.arrival_airport?.name ?? t.arrival_airport?.id ?? "" })),
-    });
-  }
-  return linhas;
-}
-
-// ---------- Google Voos pela Bright Data (devolve a página; os voos vêm no bloco ds:1) ----------
-/** Parâmetro tfs do Google Voos (protobuf em base64), aceito com vários aeroportos em cada ponta. */
-export function montarTfs(origens: string[], destinos: string[], ida: string, volta: string | null): string {
-  const txt = (campo: number, s: string) => { const b = [...new TextEncoder().encode(s)]; return [(campo << 3) | 2, b.length, ...b]; };
-  const bloco = (campo: number, b: number[]) => [...varint((campo << 3) | 2), ...varint(b.length), ...b];
-  const lugar = (campo: number, cod: string) => bloco(campo, [0x08, 0x01, ...txt(2, cod)]);
-  const trecho = (data: string, de: string[], para: string[]) => bloco(3, [...txt(2, data), ...de.flatMap((c) => lugar(13, c)), ...para.flatMap((c) => lugar(14, c))]);
-  const bytes = [0x08, 0x1c, 0x10, 0x02, ...trecho(ida, origens, destinos), ...(volta ? trecho(volta, destinos, origens) : []),
-    0x40, 0x01, 0x48, 0x01, 0x70, 0x01, 0x82, 0x01, 0x0b, 0x08, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01, 0x98, 0x01, volta ? 0x01 : 0x02];
-  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-function varint(n: number) { const o: number[] = []; while (n > 127) { o.push((n & 127) | 128); n >>>= 7; } o.push(n); return o; }
-
-/** null = a página não tem o bloco de voos (mudou ou foi barrada); [] = não há voos. */
-export function lerPaginaGoogle(html: string, p: Pedido): Linha[] | null {
-  const bloco = html.match(/AF_initDataCallback\(\{key: ?'ds:1'[\s\S]*?data:([\s\S]*?), ?sideChannel: ?\{\}\}\);/);
-  if (!bloco) return null;
-  // Sem sinal de reais na página não dá para confiar no número.
-  if (!/R\$|"BRL"|\\"BRL\\"/.test(html)) return null;
-  let d: any;
-  try { d = JSON.parse(bloco[1]); } catch { return null; }
-  if (!Array.isArray(d)) return null;
-  const dd = (n: unknown) => String(Number(n) || 0).padStart(2, "0");
-  const quando = (data: any, h: any) => Array.isArray(data) && data.length === 3 ? `${data[0]}-${dd(data[1])}-${dd(data[2])}T${dd(h?.[0])}:${dd(h?.[1])}` : null;
-  const linhas: Linha[] = [];
-  for (const k of [...(d[2]?.[0] ?? []), ...(d[3]?.[0] ?? [])]) {
-    const f = k?.[0], preco = Number(k?.[1]?.[0]?.[1]), t = f?.[2];
-    if (!(preco > 0) || !Array.isArray(t) || !t.length) continue;
-    const a = t[0], z = t[t.length - 1], saida = quando(a[20], a[8]);
-    if (!saida || saida.slice(0, 10) !== p.ida) continue;
-    linhas.push({
-      departure_at: saida, return_at: p.volta, price: preco, airline: typeof a[22]?.[0] === "string" ? a[22][0] : null, flight_number: a[22]?.[1] != null ? String(a[22][1]) : null,
-      transfers: t.length - 1, duration_to: Number(f[9]) || null, destination: p.destino, _from: typeof a[3] === "string" ? a[3] : null, _near: p.aproximado,
-      _arrive: quando(z[21], z[10]), _layovers: t.slice(0, -1).map((x: any) => ({ code: String(x[6] ?? ""), name: String(x[5] ?? x[6] ?? "") })),
     });
   }
   return linhas;
@@ -143,11 +107,6 @@ export function criarFontes(ch: Chaves, aeroportos: (c: string) => string, busca
   const umSo = (c: string) => ["SOD", "QSC", "SJK", "SSZ", "GUJ"].includes(c) ? aeroportos(c).split(",")[0] : c;
   const br = (d: string) => d.split("-").reverse().join("/");
   const pronta: Record<Exclude<Fonte, "serpapi">, (p: Pedido) => Promise<Resposta>> = {
-    brightdata: (p) => {
-      const u = `https://www.google.com/travel/flights/search?tfs=${montarTfs(aeroportos(p.origem).split(","), aeroportos(p.destino).split(","), p.ida, p.volta)}&curr=BRL&hl=pt-BR&gl=BR`;
-      return pedir("https://api.brightdata.com/request", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${ch.brightdata}` }, body: JSON.stringify({ zone: ch.zona || "serp_api1", url: u, format: "raw" }) }, 25000,
-        (t) => { const l = lerPaginaGoogle(t, p); return l ? { ok: true, linhas: l } : { ok: false, linhas: [], erro: "página sem voos legíveis" }; });
-    },
     // Servidor instável (28/12/2026: a mesma busca ora traz 15 voos, ora "Something went wrong"): até 3 tentativas espaçadas.
     kiwi: async (p) => {
       const q: Record<string, unknown> = { flyFrom: umSo(p.origem), flyTo: umSo(p.destino), departureDate: br(p.periodo?.de ?? p.ida), currency: "BRL", sort: "price", allow_self_transfer: false };
@@ -164,9 +123,9 @@ export function criarFontes(ch: Chaves, aeroportos: (c: string) => string, busca
       return r;
     },
     // maxTotalChargeUsd: trava por busca (uma busca custa US$ 0,003 do crédito grátis).
-    apify: (p) => pedir("https://api.apify.com/v2/acts/kuezi~flight-offers-api/run-sync-get-dataset-items?timeout=35&maxTotalChargeUsd=0.02", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${ch.apify}` },
-      body: JSON.stringify({ engine: "google_flights", departure_id: umSo(p.origem), arrival_id: umSo(p.destino), outbound_date: p.ida, ...(p.volta ? { return_date: p.volta, type: "1" } : { type: "2" }), currency: "BRL", hl: "pt-BR", gl: "br" }) }, 40000, serp(p, (j) => Array.isArray(j) ? j[0] : j)),
-    scrapedo: (p) => pedir(`https://api.scrape.do/plugin/google/flights?${new URLSearchParams({ token: ch.scrapedo ?? "", departure_id: aeroportos(p.origem), arrival_id: aeroportos(p.destino), outbound_date: p.ida, ...(p.volta ? { return_date: p.volta } : { type: "2" }), currency: "BRL", hl: "pt-br", gl: "br" })}`, {}, 25000, serp(p)),
+    apify: (p) => pedir("https://api.apify.com/v2/acts/kuezi~flight-offers-api/run-sync-get-dataset-items?timeout=70&maxTotalChargeUsd=0.02", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${ch.apify}` },
+      body: JSON.stringify({ engine: "google_flights", departure_id: umSo(p.origem), arrival_id: umSo(p.destino), outbound_date: p.ida, ...(p.volta ? { return_date: p.volta, type: "1" } : { type: "2" }), currency: "BRL", hl: "pt-BR", gl: "br" }) }, 75000, serp(p, (j) => Array.isArray(j) ? j[0] : j)),
+    scrapedo: (p) => pedir(`https://api.scrape.do/plugin/google/flights?${new URLSearchParams({ token: ch.scrapedo ?? "", departure_id: aeroportos(p.origem), arrival_id: aeroportos(p.destino), outbound_date: p.ida, ...(p.volta ? { return_date: p.volta } : { type: "2" }), currency: "BRL", hl: "pt-br", gl: "br" })}`, {}, 45000, serp(p)),
     hasdata: (p) => pedir(`https://api.hasdata.com/scrape/google/flights?${new URLSearchParams({ departureId: aeroportos(p.origem), arrivalId: aeroportos(p.destino), outboundDate: p.ida, type: p.volta ? "roundTrip" : "oneWay", ...(p.volta ? { returnDate: p.volta } : {}), currency: "BRL", hl: "pt", gl: "br" })}`, { headers: { "x-api-key": ch.hasdata ?? "" } }, 25000, serp(p)),
   };
   const ligada = (f: Fonte) => f === "kiwi" || (f !== "serpapi" && !!ch[f]);

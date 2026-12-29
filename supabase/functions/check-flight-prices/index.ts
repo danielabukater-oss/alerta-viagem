@@ -3,7 +3,7 @@ import { CHAVE_PUBLICA, CHAVE_SERVIDOR, SITE } from "../_shared/ambiente.ts";
 const corsHeaders = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-cron-secret", "Access-Control-Allow-Methods": "POST, OPTIONS" };
 import { compatibleOffers, mergeOfferLevels, priceSummary } from "./offerSelection.ts";
 import { airportsFor, createSerpReserve, reserveDates } from "./serpReserve.ts";
-import { criarFontes, emOrdem, ORDEM, type Fonte, type Linha, type Pedido } from "./fontes.ts";
+import { criarFontes, emOrdem, LENTAS, ORDEM, type Fonte, type Linha, type Pedido } from "./fontes.ts";
 
 const FREQ_MS: Record<string, number> = { "6h": 6 * 3600e3, "12h": 12 * 3600e3, "24h": 24 * 3600e3 };
 const DAY = 24 * 3600e3;
@@ -252,7 +252,8 @@ function serpLive(db: any, a: any, scheduled: boolean) {
 }
 
 // ---------- Outras fontes gratuitas (fontes.ts), na ordem ORDEM ----------
-const fontes = criarFontes({ brightdata: Deno.env.get("BRIGHTDATA_API_KEY"), zona: Deno.env.get("BRIGHTDATA_ZONE"), apify: Deno.env.get("APIFY_TOKEN"), scrapedo: Deno.env.get("SCRAPEDO_TOKEN"), hasdata: Deno.env.get("HASDATA_API_KEY") }, airportsFor);
+const fontes = criarFontes({ apify: Deno.env.get("APIFY_TOKEN"), scrapedo: Deno.env.get("SCRAPEDO_TOKEN"), hasdata: Deno.env.get("HASDATA_API_KEY") }, airportsFor);
+let inicioRodada = 0; // começo da verificação automática (a função morre aos 150 s)
 const fontesCache = new Map<string, { em: number; linhas: Linha[] }>();
 async function consultarFonte(db: any, f: Exclude<Fonte, "serpapi">, p: Pedido): Promise<Linha[]> {
   if (!fontes.ligada(f)) return [];
@@ -460,6 +461,7 @@ async function search(supabase: any, a: any, tp: string, marker?: string, maxDes
         serpStatus = reserve.status;
         return serve(reserve.rows);
       }
+      if (LENTAS.includes(fonte) && (!scheduled || Date.now() - inicioRodada > 60_000)) return [];
       return serve(await consultarFonte(supabase, fonte, { origem: a.origin, destino: dests[0], ida: datas.dep, volta: datas.ret, aproximado: datas.near, maxParadas: a.max_stops,
         periodo: flex ? { de: a.depart_from < today ? today : a.depart_from, ate: a.depart_to, ...noites } : null }));
     } })), 45_000);
@@ -826,6 +828,7 @@ Deno.serve(async (req) => {
   if (!(await cronAutorizado(req, supabase))) return json({ error: "Rotina automática: acesso negado." }, 403);
   const summary = { checked: 0, skipped: 0, errors: 0, adiados: 0 };
   const inicio = Date.now();
+  inicioRodada = inicio;
   const { data: alerts, error } = await supabase.from("flight_alerts").select("*").eq("status", "active").order("last_checked_at", { ascending: true, nullsFirst: true });
   if (error) return json({ error: error.message }, 500);
   const now = Date.now();

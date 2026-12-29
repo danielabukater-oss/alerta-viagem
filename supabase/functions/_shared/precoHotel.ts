@@ -29,10 +29,11 @@ export function lerBrightHotel(corpo: unknown, nome: string, cidade: string | nu
   if (r.start_date !== p.check_in || r.end_date !== p.check_out) return { ok: true, tarifas: [], erro: "datas diferentes das pedidas" };
   const n = noites(p), tarifas: Tarifa[] = [];
   for (const x of Array.isArray(b.prices) ? b.prices : []) {
-    // Com impostos quando houver. A documentação não diz se é por noite; o Google mostra por noite. Se fosse o total, o erro seria para cima, nunca um aviso falso.
-    const v = obj(x.price_with_tax).value ? obj(x.price_with_tax) : obj(x.price);
+    // price = por noite; price_with_tax = TOTAL da estadia com impostos (conferido com 1, 2 e 4 noites em 28/12/2026).
+    const noite = obj(x.price), tudo = obj(x.price_with_tax), v = Number(tudo.value) > 0 ? tudo : noite;
     if (!(Number(v.value) > 0) || (v.currency ?? o.currency) !== "BRL") continue;
-    tarifas.push({ site: String(x.title ?? "Google Hotéis"), diaria: arred(Number(v.value)), total: arred(Number(v.value) * n), url: link(x.link) });
+    const total = v === tudo ? Number(tudo.value) : Number(noite.value) * n;
+    tarifas.push({ site: String(x.title ?? "Google Hotéis"), diaria: arred(total / n), total: arred(total), url: link(x.link) });
   }
   return { ok: true, tarifas };
 }
@@ -44,11 +45,12 @@ export function lerHasHotel(corpo: unknown, nome: string, cidade: string | null,
   const props = Array.isArray(b.properties) ? b.properties : [];
   const h = [b, ...props].find((x) => x?.name && mesmoHotel(nome, String(x.name), cidade));
   if (!h) return { ok: true, tarifas: [], erro: "hotel não identificado" };
-  const num = (x: unknown) => { const o = obj(x); return Number(o.extractedLowest ?? o.extracted_lowest ?? 0); };
+  const num = (x: unknown) => { const o = obj(x); return Number(o.extractedLowest ?? o.extracted_lowest ?? o.extractedBeforeTaxesFees ?? 0); };
+  const semTaxas = (x: any) => { const o = obj(x.totalRate ?? x.ratePerNight); return !(o.extractedLowest ?? o.extracted_lowest) && !!o.extractedBeforeTaxesFees; };
   const ler = (x: any, site: string): Tarifa | null => {
     const diaria = num(x.ratePerNight ?? x.rate_per_night), total = num(x.totalRate ?? x.total_rate);
     if (!(diaria > 0) && !(total > 0)) return null;
-    return { site, diaria: arred(diaria || total / n), total: arred(total || diaria * n), url: link(x.link) };
+    return { site: semTaxas(x) ? `${site}, sem taxas` : site, diaria: arred(diaria || total / n), total: arred(total || diaria * n), url: link(x.link) };
   };
   const porSite = (Array.isArray(h.prices) ? h.prices : []).map((x: any) => ler(x, String(x.source ?? "Google Hotéis"))).filter(Boolean) as Tarifa[];
   const geral = porSite.length ? null : ler(h, "Google Hotéis");

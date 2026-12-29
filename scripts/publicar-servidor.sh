@@ -92,7 +92,7 @@ confere_bearer BRIGHTDATA_API_KEY "https://api.brightdata.com/zone/get_active_zo
 if [ -n "${BRIGHTDATA_API_KEY:-}" ] && [ -z "${BRIGHTDATA_ZONE:-}" ]; then
   # Descobre sozinho o nome da zona SERP criada na conta.
   BRIGHTDATA_ZONE=$(jq -r '[.[]? | select((.type // "") | test("serp"))][0].name // ""' "$TMP/fonte" 2>/dev/null || true); export BRIGHTDATA_ZONE
-  [ -n "$BRIGHTDATA_ZONE" ] || aviso "Bright Data: não achei uma zona SERP API na conta. Crie uma em brightdata.com/cp/zones."
+  [ -n "$BRIGHTDATA_ZONE" ] || aviso "Bright Data: não achei uma zona SERP API na conta. Crie uma em brightdata.com/cp/web_access (tipo SERP API; Proxies e Unlocker pedem cartão)."
 fi
 rm -f "$TMP/fonte"
 # Entra no SMTP do Brevo e sai, sem enviar nada: chave errada aqui deixaria todo mundo sem o e-mail de cadastro.
