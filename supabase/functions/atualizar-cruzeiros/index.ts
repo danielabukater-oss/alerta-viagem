@@ -16,7 +16,7 @@ import {
   configDoMes, escolherPaginas, escolherProvedor, lerResposta, montarPergunta, robotsPermite, textoDeHtml,
   type ConfigIa, type PaginaCandidata, type Provedor, type SaidaRef,
 } from "./logica.ts";
-import { escolherNovos, lerCPC, lerFeed, lerTabelasMD, navioIgual, PAGINAS_MD, SEM_IA, type Achado, type SaidaBase, type Ultimo } from "./fontes.ts";
+import { escolherNovos, FONTE_COSTA, lerCosta, lerCPC, lerTabelasMD, PAGINAS_MD, SEM_IA, type Achado, type SaidaBase, type Ultimo } from "./fontes.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -120,23 +120,18 @@ async function fontesGratuitas(db: SupabaseClient) {
     for (const ship of navios) try { await cpc({ ship }, 3); } catch { /* companhia que esta fonte não cobre */ }
   } catch (e) { erros.push((e as Error).message); }
 
-  // 3) CruiseFeed na Apify (crédito grátis): até 2 navios da temporada sem preço há mais de 6 dias.
+  // 3) Site da Costa pela Apify (crédito grátis), 1 vez por semana: uma leitura traz a América do Sul inteira.
   const token = Deno.env.get("APIFY_TOKEN");
-  if (token) {
-    const cobertas = escolherNovos(achados, base, ultimo, agora).cobertas;
-    const velho = (s: SaidaBase) => !cobertas.has(s.id) && agora - Date.parse(ultimo.get(s.id)?.observed_at ?? "2000-01-01") > 6 * 864e5;
-    const falta = new Map<string, number>();
-    for (const s of base) if (s.kind === "temporada" && velho(s) && !base.some((o) => navioIgual(o.ship, s.ship) && !velho(o))) falta.set(s.ship, (falta.get(s.ship) ?? 0) + (comAlerta.has(s.id) ? 100 : 1));
-    for (const [shipName] of [...falta].sort((a, b) => b[1] - a[1]).slice(0, 2)) {
-      const { data: vaga, error } = await db.rpc("fonte_voo_reserve", { p_fonte: "apify_cruzeiro" });
-      if (error || !vaga?.allowed) break;
-      try {
-        const r = await fetch("https://api.apify.com/v2/acts/vulnv~cruise-data-feed/run-sync-get-dataset-items?timeout=40&maxTotalChargeUsd=0.25", { method: "POST", signal: AbortSignal.timeout(45000),
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ shipName, departureDateFrom: hoje, maxResults: 30 }) });
-        if (!r.ok) throw new Error(`CruiseFeed respondeu ${r.status}`);
-        achados.push(...lerFeed(await r.json(), agora));
-      } catch (e) { erros.push((e as Error).message); }
-    }
+  const costa = base.filter((s) => /^costa /i.test(s.ship));
+  const lidaHaPouco = costa.some((s) => { const u = ultimo.get(s.id); return u?.source === FONTE_COSTA && agora - Date.parse(u.observed_at) < 6 * 864e5; });
+  if (token && costa.length && !lidaHaPouco) {
+    const { data: vaga, error } = await db.rpc("fonte_voo_reserve", { p_fonte: "apify_cruzeiro" });
+    if (!error && vaga?.allowed) try {
+      const r = await fetch("https://api.apify.com/v2/acts/sercul~costa-cruises/run-sync-get-dataset-items?timeout=60&maxItems=120&maxTotalChargeUsd=0.25", { method: "POST", signal: AbortSignal.timeout(65000),
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ region: "it_IT", destinations: ["SA"], maxRows: 120 }) });
+      if (!r.ok) throw new Error(`Costa (Apify) respondeu ${r.status}`);
+      achados.push(...lerCosta(await r.json(), agora));
+    } catch (e) { erros.push((e as Error).message); }
   }
 
   const { novos, cobertas } = escolherNovos(achados, base, ultimo, agora);
@@ -196,7 +191,7 @@ async function rodarIa(db: SupabaseClient, forcar: boolean) {
   const novos: Record<string, unknown>[] = [];
 
   for (const pg of escolhidas) {
-    if (Date.now() - inicio > 60_000) { r.erros.push("tempo esgotado: resto fica para a próxima semana"); break; }
+    if (Date.now() - inicio > 40_000) { r.erros.push("tempo esgotado: resto fica para a próxima semana"); break; }
     let texto: string;
     try { texto = textoDeHtml(await baixarPagina(pg.url)); } catch (e) { r.erros.push(`${pg.url}: ${(e as Error).message}`); continue; }
     if (texto.length < 200) { r.erros.push(`${pg.url}: página sem texto`); continue; }

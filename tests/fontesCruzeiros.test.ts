@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { acharSaida, deveGravar, escolherNovos, FONTE_CPC, FONTE_MD, lerCPC, lerFeed, lerTabelasMD, navioIgual } from "../supabase/functions/atualizar-cruzeiros/fontes";
+import { acharSaida, deveGravar, escolherNovos, FONTE_CPC, FONTE_MD, lerCosta, lerCPC, lerTabelasMD, navioIgual } from "../supabase/functions/atualizar-cruzeiros/fontes";
 const agora = Date.parse("2026-12-28T20:00:00Z");
 const html = (mod: string) => `<script>{"dateModified":"${mod}"}</script><table><tr><th>Navio</th><th>Data de embarque</th><th>Roteiro</th><th>Valor</th></tr>
 <tr><td>MSC Divina</td><td>09/02/2027 (3 noites)</td><td>Santos &#8211; Búzios</td><td>A partir de <b>R$ 2.564</b>*</td></tr>
@@ -38,8 +38,9 @@ test("preço igual não se repete antes de 6 dias", () => {
   assert.equal(deveGravar({ ...u, observed_at: "2026-12-27T18:00:00Z" }, a, agora), false);
   assert.equal(deveGravar({ ...u, observed_at: "2026-12-20T18:00:00Z" }, a, agora), true);
 });
-test("CruiseFeed", () => {
-  assert.equal(lerFeed([{ ship_name: "Costa Diadema", departure_date: "2027-02-21", nights: 7, price_amount: 899, price_currency: "EUR" }, { price_amount: 0 }], agora).length, 1);
+test("Costa: euro, noites pelas datas", () => {
+  const [c] = lerCosta([{ shipName: "Costa Serena", departureDate: "2027-03-04T00:00:00Z", arrivalDate: "2027-03-13T00:00:00Z", duration: "10", price: { amount: "889.0", currency: "EUR" } }, { price: { amount: 0 } }], agora);
+  assert.equal(c.nights, 9); assert.equal(c.price, 889); assert.equal(c.currency, "EUR");
 });
 import { robotsPermite } from "../supabase/functions/atualizar-cruzeiros/logica";
 test("robots.txt com curinga bloqueia só o que diz", () => {

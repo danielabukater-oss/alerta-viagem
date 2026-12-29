@@ -1,5 +1,5 @@
 // Preços de cruzeiros por fontes gratuitas, sem IA (Daniel, 28/12/2026). Módulo puro, testado em tests/fontesCruzeiros.test.ts.
-// Ordem: tabelas do Melhores Destinos (reais) → Cruise Price Check (sem chave, tarifa em dólar) → CruiseFeed na Apify (navios que sobraram).
+// Ordem: tabelas do Melhores Destinos (reais) → Cruise Price Check (sem chave, tarifa em dólar) → site da Costa, lido pela Apify (sercul/costa-cruises).
 export type SaidaBase = { id: string; ship: string; embark_date: string; nights: number | null };
 export type PrecoNovo = { sailing_id: string; price: number; currency: string; basis: string; source: string; source_url: string; observed_at: string };
 export type Achado = { ship: string; embark_date: string; nights: number | null; price: number; currency: string; basis: string; source: string; source_url: string; observed_at: string };
@@ -7,9 +7,9 @@ export type Ultimo = { price: number; currency: string; source: string; observed
 
 export const FONTE_MD = "Melhores Destinos (tabela)";
 export const FONTE_CPC = "Cruise Price Check (tarifa dos EUA)";
-export const FONTE_FEED = "CruiseFeed/CruiseMapper";
+export const FONTE_COSTA = "Costa (tarifa da Europa)";
 /** Preços destas fontes já vêm prontos: a IA não precisa reler. */
-export const SEM_IA = [FONTE_MD, FONTE_CPC, FONTE_FEED];
+export const SEM_IA = [FONTE_MD, FONTE_CPC, FONTE_COSTA];
 export const PAGINAS_MD: { url: string; navio?: string }[] = [
   { url: "https://www.melhoresdestinos.com.br/cruzeiros-baratos-brasil.html" },
   { url: "https://www.melhoresdestinos.com.br/cruzeiros-brasil-temporada-2026-27.html" },
@@ -63,17 +63,18 @@ export function lerCPC(corpo: any): { achados: Achado[]; paginas: number } {
   return { achados, paginas: Number(corpo?.pagination?.totalPages) || 1 };
 }
 
-/** paginaNavio: endereço da saída no nosso calendário (a fonte não traz link próprio). */
+/** Site oficial da Costa (loja italiana, em euro). "duration" vem em dias: as noites saem das datas. */
 // deno-lint-ignore no-explicit-any
-export function lerFeed(itens: any, agora: number): Achado[] {
-  // deno-lint-ignore no-explicit-any
-  return (Array.isArray(itens) ? itens : []).filter((x: any) => Number(x?.price_amount) > 0 && ["BRL", "USD", "EUR", "GBP"].includes(x.price_currency) && /^\d{4}-\d{2}-\d{2}/.test(x.departure_date ?? ""))
-    // deno-lint-ignore no-explicit-any
-    .map((x: any) => {
-      const s = Date.parse(x.scraped_at ?? "");
-      return { ship: String(x.ship_name), embark_date: String(x.departure_date).slice(0, 10), nights: Number(x.nights) || null, price: Number(x.price_amount), currency: x.price_currency, basis: "a partir de, por pessoa em cabine dupla",
-        source: FONTE_FEED, source_url: "https://www.cruisemapper.com/", observed_at: new Date(Number.isFinite(s) && s < agora ? s : agora).toISOString() };
-    });
+export function lerCosta(itens: any, agora: number): Achado[] {
+  const out: Achado[] = [];
+  for (const x of Array.isArray(itens) ? itens : []) {
+    const ida = String(x?.departureDate ?? "").slice(0, 10), volta = String(x?.arrivalDate ?? "").slice(0, 10), preco = Number(x?.price?.amount);
+    if (!(preco > 0) || x.price.currency !== "EUR" || !x.shipName || !/^\d{4}-\d{2}-\d{2}$/.test(ida)) continue;
+    const noites = Math.round((Date.parse(volta) - Date.parse(ida)) / DIA);
+    out.push({ ship: String(x.shipName), embark_date: ida, nights: noites > 0 ? noites : null, price: preco, currency: "EUR", basis: "a partir de, por pessoa em cabine dupla (interna)",
+      source: FONTE_COSTA, source_url: "https://www.costacrociere.it/", observed_at: new Date(agora).toISOString() });
+  }
+  return out;
 }
 
 /** Mesmo navio, mesma data e mesmas noites (o mesmo embarque pode ser vendido em trechos de tamanhos diferentes). */
