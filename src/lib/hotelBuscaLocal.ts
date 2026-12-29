@@ -4,6 +4,9 @@
 // - Site oficial: só o link (ler promoções exige o servidor).
 // - Links de comparação (Google Hotels, Booking, Trivago, Decolar) com as datas.
 
+import { ehBooking, linkBooking, linkBookingHotel } from "../../supabase/functions/_shared/linkHotel";
+export { linkBookingHotel };
+
 export interface PedidoLocal {
   check_in: string;
   check_out: string;
@@ -38,6 +41,7 @@ export interface HotelLocal {
   city: string | null;
   tripadvisor_key: string | null;
   official_url: string | null;
+  booking_url?: string | null;
 }
 
 export function addDias(d: string, n: number): string {
@@ -71,16 +75,13 @@ export function combinacoes(de: string, ate: string, nMin: number, nMax: number,
   return out;
 }
 
-export function linksComparacao(nome: string, cidade: string | null, p: PedidoLocal): { source: string; url: string }[] {
+export function linksComparacao(nome: string, cidade: string | null, p: PedidoLocal, bookingUrl: string | null = null): { source: string; url: string }[] {
   const q = encodeURIComponent([nome, cidade].filter(Boolean).join(" "));
-  const nCh = p.children_ages.length;
-  const idades = p.children_ages.map((i) => `&age=${i}`).join("");
   return [
     { source: "Google Hotels", url: `https://www.google.com/travel/search?q=${q}&checkin=${p.check_in}&checkout=${p.check_out}&adults=${p.adults}&hl=pt-BR&gl=br&curr=BRL` },
     {
       source: "Booking.com",
-      url: `https://www.booking.com/searchresults.pt-br.html?ss=${q}&checkin=${p.check_in}&checkout=${p.check_out}` +
-        `&group_adults=${p.adults}&group_children=${nCh}${idades}&no_rooms=${p.rooms}&selected_currency=BRL`,
+      url: linkBooking({ name: nome, city: cidade, booking_url: bookingUrl }, p),
     },
     { source: "Trivago", url: `https://www.trivago.com.br/pt-BR/srl?search=${q}` },
     { source: "Decolar", url: `https://www.google.com/search?q=${q}+site%3Adecolar.com` },
@@ -125,7 +126,7 @@ export async function buscarPrecosLocal(hotel: HotelLocal, datas: { check_in: st
         if (!rates.length) erros.push({ fonte: "Xotelo", erro: `sem tarifas para ${p.check_in} → ${p.check_out}` });
         const n = noites(p.check_in, p.check_out);
         for (const r of rates) {
-          ofertas.push({ ...meta(p), source: r.name, tipo: "ota_api", price_night: r.rate, price_total: Math.round(r.rate * n * 100) / 100, url: `https://www.tripadvisor.com.br/Hotel_Review-${g}-${d}`, promo_text: null });
+          ofertas.push({ ...meta(p), source: r.name, tipo: "ota_api", price_night: r.rate, price_total: Math.round(r.rate * n * 100) / 100, url: ehBooking(r.name) ? linkBooking(hotel, p) : `https://www.tripadvisor.com.br/Hotel_Review-${g}-${d}`, promo_text: null });
         }
       } catch (e) {
         erros.push({ fonte: "Xotelo", erro: (e as Error).message || "não respondeu" });
@@ -143,7 +144,7 @@ export async function buscarPrecosLocal(hotel: HotelLocal, datas: { check_in: st
     ofertas.push({ ...meta(ref), source: "Site oficial — confira promoções e tarifa direta", tipo: "oficial", price_total: null, price_night: null, url: hotel.official_url, promo_text: null });
   }
 
-  for (const l of linksComparacao(hotel.name, hotel.city, ref)) {
+  for (const l of linksComparacao(hotel.name, hotel.city, ref, hotel.booking_url)) {
     ofertas.push({ ...meta(ref), source: `${l.source} — busca externa, preço não confirmado`, tipo: "busca_externa", price_total: null, price_night: null, url: l.url, promo_text: null });
   }
   fontes.push("Links de busca externa");
@@ -153,15 +154,6 @@ export async function buscarPrecosLocal(hotel: HotelLocal, datas: { check_in: st
 // ---------------- Booking.com (referência de preço) ----------------
 // Preço da Booking vem do robô diário (conector oficial Booking.com), gravado em hotel_price_history
 // com source "Booking.com". Aqui só montamos o link direto e juntamos as observações recentes.
-
-/** Link direto do hotel na Booking com datas e ocupação (formato dos links da própria Booking). */
-export function linkBookingHotel(bookingUrl: string, p: PedidoLocal): string | null {
-  const m = bookingUrl.trim().match(/^https?:\/\/(?:www\.)?booking\.com\/hotel\/[a-z]{2}\/[^/?#]+\.html/i);
-  if (!m) return null;
-  const base = m[0].replace(/\.[a-z]{2}(?:-[a-z]{2})?\.html$/i, ".html");
-  const q = new URLSearchParams({ checkin: p.check_in, checkout: p.check_out, group_adults: String(p.adults), group_children: String(p.children_ages.length), no_rooms: String(p.rooms), selected_currency: "BRL" });
-  return `${base}?${q.toString()}${p.children_ages.map((i) => `&age=${i}`).join("")}`;
-}
 
 export interface ObsBooking { check_in: string; check_out: string; price_total: number | null; price_night: number | null; currency: string; url: string | null; checked_at: string }
 
