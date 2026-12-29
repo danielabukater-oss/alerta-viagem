@@ -5,7 +5,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Activity, AlertTriangle, Smartphone, Ban, BedDouble, CheckCircle2, Clock, KeyRound, ListChecks, Plane, RefreshCw, Ship, Trash2, Unlock, Users, XCircle } from "lucide-react";
+import { Activity, AlertTriangle, Smartphone, Ban, BedDouble, CheckCircle2, Clock, KeyRound, ListChecks, Plane, RefreshCw, Ship, Trash2, Unlock, Users, Wrench, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import SiteHeader from "@/components/SiteHeader";
@@ -17,6 +17,7 @@ import { endereco } from "@/lib/endereco";
 import { useAuth } from "@/hooks/useAuth";
 import { ACOES_ACESSO, isAdminEmail } from "@/lib/admin";
 import { normalizePhone } from "@/lib/phone";
+import GerenciaBuscadores, { useBuscadores } from "@/components/GerenciaBuscadores";
 import VigiaSaude from "@/components/VigiaSaude";
 import GerenciaApp, { contarPendentes, useErrosApp } from "@/components/GerenciaApp";
 
@@ -82,6 +83,7 @@ const NOME_ROTINA: Record<string, { nome: string; site: string; quando: string }
   "pausar-alertas-encerrados": { nome: "Pausar alertas com período encerrado", site: "Passagens", quando: "todo dia às 03:07" },
   "check-cruise-alerts-daily": { nome: "Comparar alvos e avisar", site: "Cruzeiros", quando: "todo dia às 08:41" },
   "atualizar-cruzeiros-semanal": { nome: "Preços de cruzeiros (fontes grátis todo dia, IA 1x por semana)", site: "Cruzeiros", quando: "todo dia às 06:47" },
+  "gerencia-checagem": { nome: "Checagem dos buscadores e links", site: "Todos", quando: "todo dia às 07:23" },
   "callmebot": { nome: "Números do robô do WhatsApp", site: "Todos", quando: "a cada 5 minutos" },
 };
 
@@ -115,7 +117,7 @@ const erroAmigavel = (e: unknown) => {
   return "Não foi possível concluir. Tente novamente.";
 };
 
-type Aba = "geral" | "atualizacoes" | "erros" | "app" | "usuarios";
+type Aba = "geral" | "precos" | "atualizacoes" | "erros" | "app" | "usuarios";
 
 function CartaoSaude({ titulo, Icone, saude, linhas, motivo }: { titulo: string; Icone: typeof Plane; saude: Saude; linhas: [string, string | number][]; motivo?: string }) {
   const c = COR_SAUDE[saude];
@@ -149,6 +151,7 @@ const Gerencia = () => {
   const acessos = useQuery({ queryKey: ["admin", "log"], enabled: admin, queryFn: () => rpc<Acesso[]>("admin_access_log", { p_limit: 100 }) });
   const bloqueios = useQuery({ queryKey: ["admin", "blocked"], enabled: admin, queryFn: () => rpc<Bloqueio[]>("admin_list_blocked") });
   const errosApp = useErrosApp(admin);
+  const buscadores = useBuscadores(admin);
   const pendentesApp = contarPendentes(errosApp.data);
 
   const [tipo, setTipo] = useState<"email" | "phone">("email");
@@ -268,8 +271,9 @@ const Gerencia = () => {
         </div>
 
         <AbasSecao<Aba> rotulo="Seções da gerência" ativa={aba} onChange={setAba} abas={[
-          { id: "geral", nome: "Visão geral", Icone: Activity },
-          { id: "atualizacoes", nome: "Atualizações", Icone: ListChecks, selo: m?.execucoes.length ?? null },
+          { id: "geral", nome: "Geral", Icone: Activity },
+          { id: "precos", nome: "Preços", Icone: Wrench, selo: buscadores.data?.checagem?.problemas || null },
+          { id: "atualizacoes", nome: "Rotinas", Icone: ListChecks, selo: m?.execucoes.length ?? null },
           { id: "erros", nome: "Erros", Icone: AlertTriangle, selo: m ? nErros : null },
           { id: "app", nome: "App", Icone: Smartphone, selo: errosApp.data ? pendentesApp : null },
           { id: "usuarios", nome: "Usuários", Icone: Users, selo: lista.length || null },
@@ -281,6 +285,8 @@ const Gerencia = () => {
           <span>{m ? `Dados de ${dataHora(m.agora)} · atualiza sozinho a cada minuto` : monitor.isLoading ? "Carregando…" : ""}</span>
           <Button size="sm" variant="outline" onClick={recarregar} disabled={monitor.isFetching}><RefreshCw className={`mr-1 h-4 w-4 ${monitor.isFetching ? "animate-spin" : ""}`} aria-hidden />Atualizar</Button>
         </div>
+
+        {aba === "precos" && <GerenciaBuscadores q={buscadores} />}
 
         {aba === "geral" && m && (
           <div className="space-y-3">

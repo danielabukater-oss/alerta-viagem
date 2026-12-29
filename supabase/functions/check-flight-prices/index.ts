@@ -1,5 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { CHAVE_PUBLICA, CHAVE_SERVIDOR, SITE } from "../_shared/ambiente.ts";
+import { lerDesligados } from "../_shared/buscadores.ts";
 import { enviarWhatsApp } from "../_shared/whatsapp.ts";
 const corsHeaders = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-cron-secret", "Access-Control-Allow-Methods": "POST, OPTIONS" };
 import { compatibleOffers, mergeOfferLevels, priceSummary } from "./offerSelection.ts";
@@ -90,7 +91,9 @@ function monthsBetween(from: string, to: string) {
   }
   return out;
 }
+let desligados = new Set<string>(); // buscadores desligados na Gerência (lidos a cada chamada)
 async function getJson(u: string) {
+  if (desligados.has("travelpayouts") && u.startsWith(TP) && !u.startsWith(`${TP}/data/`)) return null;
   try { const r = await fetch(u); if (r.status === 401 && u.startsWith(TP)) chaveRecusada = true; if (!r.ok) { console.error(`HTTP ${r.status} ${u.split("?")[0]}`); return null; } return await r.json(); }
   catch (e) { console.error("fetch erro:", e instanceof Error ? e.message : e); return null; }
 }
@@ -457,7 +460,7 @@ async function search(supabase: any, a: any, tp: string, marker?: string, maxDes
     const datas = cedo ? null : reserveDates(a);
     const noites = flex && tripDays ? { noitesDe: Math.max(1, tripDays - tripFlex), noitesAte: tripDays + tripFlex } : { noitesDe: null, noitesAte: null };
     const serve = (rows: any[]) => rows.filter((o) => stopsOk(o) && (!wantRet || !!o.return_at));
-    const achado = !datas ? { fonte: null, linhas: [] as any[] } : await emOrdem<any>(ORDEM.map((fonte) => ({ fonte, buscar: async () => {
+    const achado = !datas ? { fonte: null, linhas: [] as any[] } : await emOrdem<any>(ORDEM.filter((f) => !desligados.has(f)).map((fonte) => ({ fonte, buscar: async () => {
       if (fonte === "serpapi") {
         const reserve = await serpLive(supabase, { ...a, destination: dests[0] }, scheduled);
         serpStatus = reserve.status;
@@ -739,6 +742,7 @@ Deno.serve(async (req) => {
   const url = Deno.env.get("SUPABASE_URL")!;
   const anonKey = CHAVE_PUBLICA;
   const supabase = createClient(url, CHAVE_SERVIDOR);
+  desligados = await lerDesligados(supabase);
   const tp = Deno.env.get("TRAVELPAYOUTS_TOKEN");
   const brevoKey = Deno.env.get("BREVO_API_KEY") ?? undefined;
   const sender = Deno.env.get("ALERT_SENDER_EMAIL") ?? undefined;
