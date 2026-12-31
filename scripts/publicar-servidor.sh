@@ -18,6 +18,11 @@ erro() { echo "::error::$1"; exit 1; }
 aviso() { echo "::warning::$1"; }
 
 TMP=$(mktemp -d); chmod 700 "$TMP"; trap 'rm -rf "$TMP"' EXIT
+# Espaço, quebra de linha ou aspas coladas junto com o token: tira. O formato é conferido sem mostrar nada dele.
+LIMPO=$(printf '%s' "$SUPABASE_ACCESS_TOKEN" | tr -d '[:space:]"'"'")
+[ -z "$LIMPO" ] || [ "$LIMPO" = "$SUPABASE_ACCESS_TOKEN" ] || echo "::add-mask::$LIMPO"
+export SUPABASE_ACCESS_TOKEN="$LIMPO"
+[[ "$LIMPO" =~ ^sbp_[A-Za-z0-9_]{30,}$ ]] || aviso "SUPABASE_ACCESS_TOKEN não parece um token de conta (começa com sbp_). Chaves do projeto (sb_secret_, sb_publishable_, eyJ) não servem aqui."
 CABECALHO="$TMP/cab"; printf 'Authorization: Bearer %s' "$SUPABASE_ACCESS_TOKEN" > "$CABECALHO"
 
 echo "== 1. Projeto"
