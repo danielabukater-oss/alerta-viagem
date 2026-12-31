@@ -1,12 +1,13 @@
 // Fontes gratuitas de passagens usadas quando a Travelpayouts não tem preço (Daniel, 28/12/2026). Módulo puro: sem Deno, testado em tests/fontesVoos.test.ts.
 // Ordem de prioridade; a SerpApi (serpReserve.ts) entra na posição "serpapi". Fonte sem chave é pulada.
 // Bright Data não entra: para voos o Google devolve só uma página de verificação e a leitura em JSON não existe (testado em 28/12/2026). Serve para hotéis.
-export const ORDEM = ["serpapi", "kiwi", "hasdata", "apify", "scrapedo"] as const;
+// Scrape.do saiu em 30/12/2026: HTTP 502 ou sem resposta em todos os testes de 28 e 30/12.
+export const ORDEM = ["serpapi", "kiwi", "hasdata", "apify"] as const;
 export type Fonte = (typeof ORDEM)[number];
 /** Levam cerca de 1 minuto: só na verificação automática, nunca com a pessoa esperando na tela. */
-export const LENTAS: readonly Fonte[] = ["apify", "scrapedo"];
-export const NOME_FONTE: Record<Fonte, string> = { serpapi: "SerpApi", kiwi: "Kiwi.com", apify: "Apify", scrapedo: "Scrape.do", hasdata: "HasData" };
-export type Chaves = { apify?: string; scrapedo?: string; hasdata?: string };
+export const LENTAS: readonly Fonte[] = ["apify"];
+export const NOME_FONTE: Record<Fonte, string> = { serpapi: "SerpApi", kiwi: "Kiwi.com", apify: "Apify", hasdata: "HasData" };
+export type Chaves = { apify?: string; hasdata?: string };
 export type Pedido = {
   origem: string; destino: string; ida: string; volta: string | null; aproximado: boolean; maxParadas?: string | null;
   /** Alerta com período: a Kiwi procura no período inteiro de uma vez; as do Google usam a data do meio (ida/volta). */
@@ -125,7 +126,6 @@ export function criarFontes(ch: Chaves, aeroportos: (c: string) => string, busca
     // maxTotalChargeUsd: trava por busca (uma busca custa US$ 0,003 do crédito grátis).
     apify: (p) => pedir("https://api.apify.com/v2/acts/kuezi~flight-offers-api/run-sync-get-dataset-items?timeout=70&maxTotalChargeUsd=0.02", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${ch.apify}` },
       body: JSON.stringify({ engine: "google_flights", departure_id: umSo(p.origem), arrival_id: umSo(p.destino), outbound_date: p.ida, ...(p.volta ? { return_date: p.volta, type: "1" } : { type: "2" }), currency: "BRL", hl: "pt-BR", gl: "br" }) }, 75000, serp(p, (j) => Array.isArray(j) ? j[0] : j)),
-    scrapedo: (p) => pedir(`https://api.scrape.do/plugin/google/flights?${new URLSearchParams({ token: ch.scrapedo ?? "", departure_id: aeroportos(p.origem), arrival_id: aeroportos(p.destino), outbound_date: p.ida, ...(p.volta ? { return_date: p.volta } : { type: "2" }), currency: "BRL", hl: "pt-br", gl: "br" })}`, {}, 45000, serp(p)),
     hasdata: (p) => pedir(`https://api.hasdata.com/scrape/google/flights?${new URLSearchParams({ departureId: aeroportos(p.origem), arrivalId: aeroportos(p.destino), outboundDate: p.ida, type: p.volta ? "roundTrip" : "oneWay", ...(p.volta ? { returnDate: p.volta } : {}), currency: "BRL", hl: "pt", gl: "br" })}`, { headers: { "x-api-key": ch.hasdata ?? "" } }, 25000, serp(p)),
   };
   const ligada = (f: Fonte) => f === "kiwi" || (f !== "serpapi" && !!ch[f]);

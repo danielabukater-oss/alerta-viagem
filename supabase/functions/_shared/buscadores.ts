@@ -7,7 +7,7 @@ export const BUSCADORES: Buscador[] = [
   { id: "kiwi", nome: "Kiwi.com", secao: "voos", papel: "2ª reserva", uso: "kiwi", semEle: "Some a única fonte que procura no período flexível inteiro." },
   { id: "hasdata", nome: "Google Voos (HasData)", secao: "voos", papel: "3ª reserva", uso: "hasdata", semEle: "Uma reserva a menos." },
   { id: "apify", nome: "Apify", secao: "voos", papel: "4ª reserva (lenta)", uso: "apify", semEle: "Uma reserva a menos, só na verificação automática." },
-  { id: "scrapedo", nome: "Scrape.do", secao: "voos", papel: "5ª reserva (lenta)", uso: "scrapedo", semEle: "Uma reserva a menos, só na verificação automática." },
+  { id: "scrapedo", nome: "Scrape.do", secao: "voos", papel: "Fora de uso (não respondia)", uso: "scrapedo", semEle: "Nada muda: o app já não usa esta fonte." },
   { id: "xotelo", nome: "Xotelo", secao: "hoteis", papel: "Principal", semEle: "Tudo passa para o Google Hotéis e a cota do dia acaba mais cedo." },
   { id: "brightdata_hotel", nome: "Google Hotéis (Bright Data)", secao: "hoteis", papel: "1ª reserva", uso: "brightdata_hotel", semEle: "Hotéis com crianças quase sempre ficam sem preço." },
   { id: "hasdata_hotel", nome: "Google Hotéis (HasData)", secao: "hoteis", papel: "2ª reserva", uso: "hasdata_hotel", semEle: "Uma reserva a menos (são só 10 buscas por mês)." },

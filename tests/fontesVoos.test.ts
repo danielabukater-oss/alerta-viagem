@@ -4,7 +4,7 @@ import { criarFontes, emOrdem, lerEstiloSerp, lerKiwi, LENTAS, ORDEM, type Pedid
 import { airportsFor } from "../supabase/functions/check-flight-prices/serpReserve";
 const p: Pedido = { origem: "SAO", destino: "MDZ", ida: "2027-05-10", volta: "2027-05-17", aproximado: false };
 const voo = { price: 1500, total_duration: 300, flights: [{ flight_number: "LA 8010", departure_airport: { id: "GRU", time: "2027-05-10 08:00" }, arrival_airport: { id: "SCL", name: "Santiago", time: "2027-05-10 12:00" } }, { departure_airport: { id: "SCL" }, arrival_airport: { id: "MDZ", time: "2027-05-10 14:00" } }] };
-test("ordem de prioridade", () => assert.deepEqual([...ORDEM], ["serpapi", "kiwi", "hasdata", "apify", "scrapedo"]));
+test("ordem de prioridade", () => assert.deepEqual([...ORDEM], ["serpapi", "kiwi", "hasdata", "apify"]));
 test("lentas ficam por último", () => assert.deepEqual([...ORDEM].slice(-LENTAS.length), [...LENTAS]));
 test("hora com um dígito", () => assert.equal(lerEstiloSerp({ best_flights: [{ ...voo, flights: [{ ...voo.flights[0], departure_airport: { id: "GRU", time: "2027-05-10 8:00" } }] }] }, p)[0].departure_at, "2027-05-10T08:00"));
 test("formato SerpApi e camelCase dão a mesma linha", () => {

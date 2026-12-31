@@ -32,7 +32,7 @@ Cada envio para a `main` testa e publica tudo. Sem o secret `SUPABASE_ACCESS_TOK
 | `SERPAPI_KEY` | serpapi.com/manage-api-key (grátis, 250 buscas/mês) | sem a reserva do Google Voos quando a Travelpayouts não tem preço |
 | `BRIGHTDATA_API_KEY` | brightdata.com, sem cartão: em Web Access, criar uma API do tipo "SERP API" (limite de US$ 10/mês com suspensão já ligado) e copiar a API key (5.000/mês grátis) | hotéis sem tarifa na Xotelo tentam só a HasData |
 | `APIFY_TOKEN` | console.apify.com → Settings → API & Integrations (US$ 5/mês grátis) | pula para a próxima fonte (voos); cruzeiros da Costa ficam só com o Melhores Destinos e a IA |
-| `SCRAPEDO_TOKEN` | dashboard.scrape.do (1.000 créditos/mês grátis) | pula para a próxima fonte (voos) |
+| `SCRAPEDO_TOKEN` | dashboard.scrape.do (1.000 créditos/mês grátis) | nada: fora de uso desde 30/12/2026 |
 | `HASDATA_API_KEY` | app.hasdata.com (1.000 créditos/mês grátis) | última fonte fica desligada (voos e hotéis) |
 
 As chaves ficam só nos Secrets do GitHub e no Supabase. O repositório é público: nunca coloque chave ou dado de usuário em arquivo.

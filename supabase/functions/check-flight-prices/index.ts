@@ -257,7 +257,7 @@ function serpLive(db: any, a: any, scheduled: boolean) {
 }
 
 // ---------- Outras fontes gratuitas (fontes.ts), na ordem ORDEM ----------
-const fontes = criarFontes({ apify: Deno.env.get("APIFY_TOKEN"), scrapedo: Deno.env.get("SCRAPEDO_TOKEN"), hasdata: Deno.env.get("HASDATA_API_KEY") }, airportsFor);
+const fontes = criarFontes({ apify: Deno.env.get("APIFY_TOKEN"), hasdata: Deno.env.get("HASDATA_API_KEY") }, airportsFor);
 let inicioRodada = 0; // começo da verificação automática (a função morre aos 150 s)
 const fontesCache = new Map<string, { em: number; linhas: Linha[] }>();
 async function consultarFonte(db: any, f: Exclude<Fonte, "serpapi">, p: Pedido): Promise<Linha[]> {
