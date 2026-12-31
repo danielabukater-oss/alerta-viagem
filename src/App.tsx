@@ -2,12 +2,12 @@ import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Navigate, Routes, Route } from "react-router-dom";
 import Index from "./pages/Index";
 import Hoteis from "./pages/Hoteis";
 import Gerencia from "./pages/Gerencia";
 import Cruzeiros from "./pages/Cruzeiros";
-import MeusAlertas from "./pages/MeusAlertas";
+import Compartilhar from "./pages/Compartilhar";
 import Conta from "./pages/Conta";
 import NotFound from "./pages/NotFound";
 import ResetPassword from "./pages/ResetPassword";
@@ -34,7 +34,8 @@ const App = () => (
             <Route path="/" element={<Index />} />
             <Route path="/hoteis" element={<Hoteis />} />
             <Route path="/cruzeiros" element={<Cruzeiros />} />
-            <Route path="/meus-alertas" element={<MeusAlertas />} />
+            <Route path="/compartilhar" element={<Compartilhar />} />
+            <Route path="/meus-alertas" element={<Navigate to="/compartilhar" replace />} />
             <Route path="/conta" element={<Conta />} />
             <Route path="/gerencia" element={<Gerencia />} />
             <Route path="/redefinir-senha" element={<ResetPassword />} />

@@ -30,7 +30,7 @@ const DICAS = [
   "Evite feriados e alta temporada quando possível.",
   "Considere viajar só com bagagem de mão.",
   "Crie mais de um alerta para comparar rotas e aeroportos alternativos.",
-  "Use o mesmo nome de viagem na passagem, no hotel e no cruzeiro: no sino, no alto da tela, você vê o total da viagem.",
+  "Use o mesmo nome de viagem na passagem, no hotel e no cruzeiro: em Compartilhar, no alto da tela, você envia a viagem inteira de uma vez.",
 ];
 
 const Item = ({ id, titulo, Icone, children }: { id: string; titulo: string; Icone: LucideIcon; children: React.ReactNode }) => (

@@ -2,7 +2,7 @@
 // Regra: o app SEMPRE busca dados atuais na internet (preços, alertas, login nunca vêm do cache).
 // O cache só guarda a "casca" do app (arquivos de /assets com nome versionado, ícones) para abrir rápido
 // e mostrar uma tela de "sem internet" em vez de erro quando o celular está offline.
-const VERSAO = "av-2026-12-31";
+const VERSAO = "av-2026-12-31b";
 const CASCA = `casca-${VERSAO}`;
 const BASE = new URL("./", self.location.href).pathname; // pasta do site ("/alerta-viagem/" no GitHub Pages)
 
@@ -100,7 +100,7 @@ self.addEventListener("push", (e) => {
     await self.registration.showNotification(m.titulo || "Alerta de Viagem", {
       body: m.corpo || "Abra o app para ver seus alertas.", icon: `${BASE}${secao ? `aviso-${secao}` : "icon-192"}.png`, badge: `${BASE}badge-96.png`, lang: "pt-BR",
       ...(image ? { image } : {}), vibrate: [120, 60, 120], timestamp: Date.now(),
-      tag: m.tag || "aviso", renotify: true, data: { pagina: m.pagina || "meus-alertas", compra: m.compra || null },
+      tag: m.tag || "aviso", renotify: true, data: { pagina: m.pagina || "", compra: m.compra || null },
       actions: m.compra ? [{ action: "compra", title: "Ver oferta" }, { action: "app", title: "Abrir alerta" }] : [],
     });
     // Número no ícone do app: quantos avisos ainda não foram abertos (zera ao abrir o app).

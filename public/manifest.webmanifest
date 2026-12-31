@@ -40,8 +40,8 @@
   ],
   "shortcuts": [
     {
-      "name": "Meus alertas",
-      "url": "./meus-alertas",
+      "name": "Compartilhar",
+      "url": "./compartilhar",
       "icons": [
         {
           "src": "icon-192.png",

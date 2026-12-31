@@ -1,5 +1,5 @@
 import { Link, useLocation } from "react-router-dom";
-import { BedDouble, Bell, LogIn, LogOut, Plane, ShieldCheck, Ship, User } from "lucide-react";
+import { BedDouble, LogIn, LogOut, Plane, Share2, ShieldCheck, Ship, User } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/useAuth";
 import { hoteisVisiveis } from "@/lib/features";
@@ -10,13 +10,13 @@ type Props = { onLogin: () => void };
 const PAGINAS = [
   { to: "/hoteis", titulo: "Hotéis", Icone: BedDouble },
   { to: "/cruzeiros", titulo: "Cruzeiros", Icone: Ship },
-  { to: "/meus-alertas", titulo: "Meus alertas", Icone: Bell },
+  { to: "/compartilhar", titulo: "Compartilhar", Icone: Share2 },
   { to: "/conta", titulo: "Conta", Icone: User },
   { to: "/gerencia", titulo: "Gerência", Icone: ShieldCheck },
 ];
 const quadrado = "relative flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border bg-card text-slate-700";
 
-/** Topo da nova estrutura: ícone da seção + "Alerta de Viagem" + nome da seção, e o sino (todas as viagens juntas).
+/** Topo da nova estrutura: ícone da seção + "Alerta de Viagem" + nome da seção, e o botão Compartilhar.
  *  No celular a troca de seção e a Conta ficam na barra de baixo (BarraApp); no computador, aqui. */
 const SiteHeader = ({ onLogin }: Props) => {
   const { user, signOut } = useAuth();
@@ -46,7 +46,7 @@ const SiteHeader = ({ onLogin }: Props) => {
         {user ? (
           <div className="flex items-center gap-2">
             {isAdminEmail(user.email) && <Link to="/gerencia" aria-label="Gerência" className={quadrado}><ShieldCheck className="h-5 w-5" aria-hidden /></Link>}
-            <Link to="/meus-alertas" aria-label="Meus alertas: todas as seções juntas" className={quadrado}><Bell className="h-5 w-5" aria-hidden /></Link>
+            <Link to="/compartilhar" aria-label="Compartilhar alertas" className={quadrado}><Share2 className="h-5 w-5" aria-hidden /></Link>
             <Link to="/conta" aria-label="Conta" className={`${quadrado} app-esconder`}><User className="h-5 w-5" aria-hidden /></Link>
             <button type="button" onClick={signOut} aria-label="Sair" className={`${quadrado} app-esconder`}><LogOut className="h-5 w-5" aria-hidden /></button>
           </div>

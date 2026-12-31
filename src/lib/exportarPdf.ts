@@ -1,4 +1,4 @@
-// Exporta a seleção de "Meus alertas" para PDF (no próprio navegador, sem servidor):
+// Exporta a seleção de "Compartilhar" para PDF (no próprio navegador, sem servidor):
 // capa com a viagem, uma ficha por alerta (passagem, hotel, cruzeiro) com todos os dados, data da cotação e links,
 // e no fim o resumo de quanto vai gastar e quantos dias dura.
 import { jsPDF } from "jspdf";
@@ -31,7 +31,7 @@ const VERDE: [number, number, number] = [5, 150, 105];
 // A fonte padrão do PDF não tem alguns símbolos (→, ≤, emojis): troca por equivalentes simples.
 const limpar = (t: string) => t.replace(/\s*→\s*/g, " > ").replace(/[≤]/g, "<=").replace(/€\s?/g, "EUR ").replace(/[^\u0000-\u00ff•·×–—]/g, "");
 
-export function exportarPdf(fichasOrig: FichaPdf[], resumoOrig: ResumoPdf) {
+export function exportarPdf(fichasOrig: FichaPdf[], resumoOrig: ResumoPdf): { blob: Blob; nome: string } {
   const fichas = fichasOrig.map((f) => ({ ...f, titulo: limpar(f.titulo), valor: limpar(f.valor), linhas: f.linhas.map(([k, v]) => [limpar(k), limpar(v)] as [string, string]) }));
   const resumo: ResumoPdf = { ...resumoOrig, titulo: limpar(resumoOrig.titulo), total: limpar(resumoOrig.total), cotacao: resumoOrig.cotacao ? limpar(resumoOrig.cotacao) : null, periodo: resumoOrig.periodo ? limpar(resumoOrig.periodo) : null, avisos: resumoOrig.avisos.map(limpar) };
   const doc = new jsPDF({ unit: "mm", format: "a4" });
@@ -169,5 +169,5 @@ export function exportarPdf(fichasOrig: FichaPdf[], resumoOrig: ResumoPdf) {
     doc.text(`${enderecoCurto()} · página ${i} de ${n}`, L / 2, A - 7, { align: "center" });
   }
   const nome = `viagem-${resumo.titulo.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").toLowerCase() || "resumo"}.pdf`;
-  doc.save(nome);
+  return { blob: doc.output("blob"), nome };
 }
