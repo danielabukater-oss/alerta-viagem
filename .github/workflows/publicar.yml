@@ -1,5 +1,5 @@
 # Publica tudo a cada envio para a main (grátis): banco, funções e login no Supabase; site no GitHub Pages.
-# Sem o secret SUPABASE_ACCESS_TOKEN não faz nada. Passo a passo: docs/MIGRACAO.md
+# O token do Supabase é o secret NOVO_TOKEN (criado em 31/12/2026); sem ele, SUPABASE_ACCESS_TOKEN. Sem nenhum, não faz nada. Passo a passo: docs/MIGRACAO.md
 name: Publicar
 
 on:
@@ -29,7 +29,7 @@ jobs:
     steps:
       - id: ver
         env:
-          TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          TOKEN: ${{ secrets.NOVO_TOKEN || secrets.SUPABASE_ACCESS_TOKEN }}
         run: |
           if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
             C=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$SITE_URL/servidor.json" || true)
@@ -60,7 +60,7 @@ jobs:
         name: Publicar banco, funções e login
         run: ./scripts/publicar-servidor.sh
         env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.NOVO_TOKEN || secrets.SUPABASE_ACCESS_TOKEN }}
           TRAVELPAYOUTS_TOKEN: ${{ secrets.TRAVELPAYOUTS_TOKEN }}
           TRAVELPAYOUTS_MARKER: ${{ secrets.TRAVELPAYOUTS_MARKER }}
           BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}

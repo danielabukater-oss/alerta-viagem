@@ -26,7 +26,7 @@ export SUPABASE_ACCESS_TOKEN="$LIMPO"
 CABECALHO="$TMP/cab"; printf 'Authorization: Bearer %s' "$SUPABASE_ACCESS_TOKEN" > "$CABECALHO"
 
 echo "== 1. Projeto"
-api GET /projects > "$TMP/projetos" || erro "O Supabase recusou o SUPABASE_ACCESS_TOKEN. Gere outro em supabase.com/dashboard/account/tokens."
+api GET /projects > "$TMP/projetos" || erro "O Supabase recusou o token (secret NOVO_TOKEN). Gere outro em supabase.com/dashboard/account/tokens."
 REF=$(jq -r --arg n "$NOME" '[.[] | select((.name | ascii_downcase) == $n)] | if length > 1 then "VARIOS" else (.[0].ref // .[0].id // "") end' "$TMP/projetos")
 [ "$REF" != "VARIOS" ] || erro "Há mais de um projeto chamado $NOME no Supabase. Renomeie ou apague o que não usa."
 if [ -z "$REF" ]; then
