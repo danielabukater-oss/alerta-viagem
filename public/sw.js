@@ -2,7 +2,7 @@
 // Regra: o app SEMPRE busca dados atuais na internet (preços, alertas, login nunca vêm do cache).
 // O cache só guarda a "casca" do app (arquivos de /assets com nome versionado, ícones) para abrir rápido
 // e mostrar uma tela de "sem internet" em vez de erro quando o celular está offline.
-const VERSAO = "av-2026-12-23b";
+const VERSAO = "av-2026-12-31";
 const CASCA = `casca-${VERSAO}`;
 const BASE = new URL("./", self.location.href).pathname; // pasta do site ("/alerta-viagem/" no GitHub Pages)
 
@@ -49,4 +49,31 @@ self.addEventListener("fetch", (e) => {
       })),
     );
   }
+});
+
+// Notificação de preço (Conta › Notificações). O iPhone exige mostrar algo em todo aviso recebido, mesmo sem conteúdo.
+self.addEventListener("push", (e) => {
+  let m = {};
+  try { m = e.data ? e.data.json() : {}; } catch { /* aviso sem conteúdo legível */ }
+  e.waitUntil((async () => {
+    await self.registration.showNotification(m.titulo || "Alerta de Viagem", {
+      body: m.corpo || "Abra o app para ver seus alertas.", icon: `${BASE}icon-192.png`, badge: `${BASE}badge-96.png`, lang: "pt-BR",
+      tag: m.tag || "aviso", renotify: true, data: { pagina: m.pagina || "meus-alertas", compra: m.compra || null },
+      actions: m.compra ? [{ action: "compra", title: "Ver oferta" }, { action: "app", title: "Abrir alerta" }] : [],
+    });
+    // Número no ícone do app: quantos avisos ainda não foram abertos (zera ao abrir o app).
+    if (self.navigator.setAppBadge) await self.navigator.setAppBadge((await self.registration.getNotifications()).length || 1).catch(() => {});
+  })());
+});
+
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const { pagina, compra } = e.notification.data || {};
+  e.waitUntil((async () => {
+    if (e.action === "compra" && compra) return self.clients.openWindow(compra);
+    const url = new URL(BASE + (pagina || ""), self.location.origin).href;
+    const aberto = (await self.clients.matchAll({ type: "window" })).find((c) => new URL(c.url).pathname.startsWith(BASE));
+    if (aberto) { try { await aberto.focus(); if (await aberto.navigate(url)) return; } catch { /* abre outra janela */ } }
+    return self.clients.openWindow(url);
+  })());
 });

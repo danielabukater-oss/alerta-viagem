@@ -7,13 +7,13 @@ const COMO: { id: string; titulo: string; Icone: LucideIcon; passos: [string, st
     ["Escolha a rota", "Busque por cidade, aeroporto ou região inteira, como Europa."],
     ["Escolha as datas", "Use datas exatas, um período flexível ou o mês inteiro. Em Ver preços agora aparecem as melhores opções e o menor preço por companhia."],
     ["Compare preços", "Veja a média do período e abra a mesma busca no Google Voos, Skyscanner, Kayak ou Decolar."],
-    ["Receba o aviso", "Diga abaixo de quanto quer ser avisado. O site confere os preços sozinho e avisa por e-mail ou WhatsApp."],
+    ["Receba o aviso", "Diga abaixo de quanto quer ser avisado. O site confere os preços sozinho e avisa por e-mail, WhatsApp ou notificação no celular."],
   ] },
   { id: "hoteis", titulo: "Como funciona — Hotéis", Icone: BedDouble, passos: [
     ["Cadastre o hotel em Meus hotéis", "Copie o link do hotel na Booking, toque em Colar e confirme: o site localiza o hotel no mapa. No Android com o app instalado, dá para compartilhar da Booking direto para cá. Também dá pelo nome ou tocando no mapa."],
     ["Site oficial verificado", "O robô procura o site do próprio hotel e confere sinais (nome no site, domínio do OpenStreetMap, motor de reservas, Registro.br). Você pode corrigir o site a qualquer momento."],
     ["Fontes de preço", "1º o site oficial (link de reserva com suas datas e promoções publicadas); 2º preços por noite de agências via Xotelo, se você informar o link do hotel no TripAdvisor, ou pelo Google Hotéis quando ela não tem tarifa; 3º links de busca no Google Hotels, Booking, Decolar e Trivago (preço não confirmado)."],
-    ["Avisos", "Quando o preço atinge o alvo você recebe e-mail ou WhatsApp (no máximo 1 aviso por dia por alerta)."],
+    ["Avisos", "Quando o preço atinge o alvo você recebe e-mail ou WhatsApp, e também notificação no celular se ligar em Conta › Notificações (no máximo 1 aviso por dia por alerta)."],
     ["Limites", "O robô lê no máximo 4 páginas por hotel por dia. Sites que bloqueiam leitura ficam só com o link. Pensão, estacionamento e cancelamento aparecem como “não informado pela fonte”: confira no site."],
   ] },
   { id: "cruzeiros", titulo: "Como funciona — Cruzeiros", Icone: Ship, passos: [

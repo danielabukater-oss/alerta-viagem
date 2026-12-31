@@ -1,7 +1,7 @@
 {
   "name": "Alerta de Viagem",
   "short_name": "Alerta Viagem",
-  "description": "Alertas de preço de passagens, hotéis e cruzeiros, com aviso por e-mail e WhatsApp.",
+  "description": "Alertas de preço de passagens, hotéis e cruzeiros, com aviso no celular, por e-mail e WhatsApp.",
   "start_url": "./?app=1",
   "scope": "./",
   "display": "standalone",

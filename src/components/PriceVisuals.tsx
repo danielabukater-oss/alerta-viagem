@@ -251,16 +251,18 @@ export function gravarPreferencia(chave: string, valor: string) {
 export const encerrado = (ate: string | null | undefined, hoje = new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" })) => !!ate && ate < hoje;
 
 /** Abas de seção com selos (contadores) coloridos. */
-export function AbasSecao<T extends string>({ abas, ativa, onChange, rotulo, className = "" }: {
+export function AbasSecao<T extends string>({ abas, ativa, onChange, rotulo, className = "", empilhar = false }: {
   abas: { id: T; nome: string; Icone: LucideIcon; selo?: number | null; seloDestaque?: number | null }[];
   ativa: T;
   onChange: (v: T) => void;
   rotulo: string;
   className?: string;
+  /** Nomes compridos: ícone em cima e nome embaixo no celular. */
+  empilhar?: boolean;
 }) {
   // Fica presa no topo ao rolar (sticky): precisa ser filha direta do conteúdo da página, sem overflow escondido acima.
   // Com 4 ou mais abas (Gerência) não cabe lado a lado no celular: ícone em cima, nome embaixo e o contador.
-  const muitas = abas.length > 3;
+  const muitas = empilhar || abas.length > 3;
   return (
     <div className={`sticky top-0 z-20 -mx-4 bg-background px-4 py-1 ${className}`}>
       <nav className="grid gap-1 rounded-xl border bg-card p-1" style={{ gridTemplateColumns: `repeat(${abas.length}, minmax(0, 1fr))` }} aria-label={rotulo}>

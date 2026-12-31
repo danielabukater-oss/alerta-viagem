@@ -13,6 +13,7 @@ import { linkDaSaidaNaCompanhia } from "../_shared/linkCruzeiro.ts";
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { CHAVE_SERVIDOR, SITE } from "../_shared/ambiente.ts";
 import { enviarWhatsApp } from "../_shared/whatsapp.ts";
+import { avisarNoCelular } from "../_shared/push.ts";
 import { FILTRO_PADRAO, filtrarSaidas } from "../_shared/buscaCruzeiro.ts";
 
 const cors = {
@@ -228,6 +229,7 @@ ${linkFonte ? `<p style="font-size:12px;margin:0 0 12px"><a href="${esc(linkFont
       } catch (e) { console.error("CallMeBot erro:", e instanceof Error ? e.message : e); }
     } else console.error(`Cruzeiro ${a.id}: WhatsApp sem telefone ou chave.`);
   }
+  enviado = (await avisarNoCelular(admin, a.user_id, "cruzeiros", a.id, { titulo: `🚢 ${fmt(precoNaMoeda, a.currency)}${base} · ${s.ship}`, corpo: `No seu alvo de ${fmt(Number(a.target_price), a.currency)}. ${rota}`, pagina: "cruzeiros?aba=alertas", compra: link })) || enviado;
   return enviado;
 }
 

@@ -17,3 +17,5 @@ verify_jwt = false
 verify_jwt = false
 [functions.gerencia]
 verify_jwt = false
+[functions.notificacoes]
+verify_jwt = false

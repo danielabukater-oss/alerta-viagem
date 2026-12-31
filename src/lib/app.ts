@@ -53,6 +53,26 @@ function limparMarcaAtualizacao() {
   history.replaceState(history.state, "", u.pathname + (u.search || "") + u.hash);
 }
 
+/** Toque na notificação abre "/hoteis?aba=alertas": a seção já entra em Meus alertas e o endereço fica limpo. */
+function abrirAbaDaNotificacao() {
+  const u = new URL(location.href);
+  if (u.searchParams.get("aba") !== "alertas") return;
+  const secao = u.pathname.replace(/\/$/, "").endsWith("/hoteis") ? "hoteis" : u.pathname.replace(/\/$/, "").endsWith("/cruzeiros") ? "cruzeiros" : "passagens";
+  u.searchParams.delete("aba");
+  history.replaceState(history.state, "", u.pathname + (u.search || "") + u.hash);
+  sessionStorage.setItem(`${secao}-aba`, "alertas");
+}
+
+/** Abriu o app: tira o número do ícone e os avisos que já estão na tela. */
+async function limparAvisos() {
+  if (document.visibilityState !== "visible") return;
+  try {
+    await (navigator as Navigator & { clearAppBadge?: () => Promise<void> }).clearAppBadge?.();
+    const reg = await navigator.serviceWorker?.getRegistration();
+    (await reg?.getNotifications())?.forEach((n) => { if (n.tag !== "teste") n.close(); });
+  } catch { /* aparelho sem suporte */ }
+}
+
 export function iniciarApp() {
   if (typeof window === "undefined") return;
   marcarModoApp();
@@ -60,6 +80,9 @@ export function iniciarApp() {
     try { window.matchMedia?.(q).addEventListener?.("change", marcarModoApp); } catch { /* navegador antigo */ }
   }
   try { limparMarcaAtualizacao(); } catch { /* segue */ }
+  try { abrirAbaDaNotificacao(); } catch { /* segue */ }
+  void limparAvisos();
+  document.addEventListener("visibilitychange", () => void limparAvisos());
   window.addEventListener("beforeinstallprompt", (e) => {
     e.preventDefault(); // guarda para o botão "Instalar app"
     eventoGuardado = e as EventoInstalar;

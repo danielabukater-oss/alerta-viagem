@@ -107,7 +107,7 @@ const InstalarApp = ({ variante = "botao", onInstalado }: { variante?: "botao" |
           )}
 
           <p className="text-xs text-muted-foreground">
-            Os avisos de preço continuam chegando por WhatsApp e e-mail, como hoje. Depois de instalar, entre uma vez com seu e-mail e senha.
+            Depois de instalar, entre uma vez com seu e-mail e senha. Para receber os avisos na tela do celular, abra Conta › Notificações.
           </p>
         </DialogContent>
       </Dialog>

@@ -3,6 +3,7 @@ import type { Session, User } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import { registrarErro } from "@/lib/erros";
 import { caminho } from "@/lib/endereco";
+import { esquecerAoSair } from "@/lib/notificacoes";
 
 // Marca quando a própria pessoa clicou em "Sair", para diferenciar de login perdido sozinho.
 let saidaPedida = false;
@@ -39,7 +40,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
   return (
     <Ctx.Provider
-      value={{ session, user: session?.user ?? null, loading, signOut: async () => { saidaPedida = true; await supabase.auth.signOut(); } }}
+      value={{ session, user: session?.user ?? null, loading, signOut: async () => { await esquecerAoSair(); saidaPedida = true; await supabase.auth.signOut(); } }}
     >
       {children}
     </Ctx.Provider>

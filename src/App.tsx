@@ -14,6 +14,7 @@ import ResetPassword from "./pages/ResetPassword";
 import { AuthProvider } from "@/hooks/useAuth";
 import { AvisoAtualizacao, ErroTela } from "@/components/AppRemoto";
 import BarraApp from "@/components/BarraApp";
+import SincronizarNotificacoes from "@/components/SincronizarNotificacoes";
 import TemaSecao from "@/components/TemaSecao";
 
 const queryClient = new QueryClient();
@@ -25,6 +26,7 @@ const App = () => (
         <Toaster />
         <Sonner />
         <AvisoAtualizacao />
+        <SincronizarNotificacoes />
         <BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, "") || "/"}>
           <TemaSecao />
           <ErroTela>
