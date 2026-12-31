@@ -13,13 +13,13 @@ import { useFlightAlerts, destLabel, departOf } from "@/components/AlertsPanel";
 import { offerLinkInput } from "@/components/OfferCard";
 import { allLinks, flightNumberText, fonteAoVivo } from "@/lib/flightLinks";
 import { exportarPdf } from "@/lib/exportarPdf";
-import { atingiuAlvoVoo, passageirosDe, rotuloAlvoVoo } from "@/lib/alvo";
+import { atingiuAlvoVoo, passageirosDe, rotuloAlvoVoo, valorParaAlvoVoo } from "@/lib/alvo";
 import { fmtDuplo, garantirCotacao, textoCotacao, useCambio } from "@/lib/cambio";
 import { obsDoAlerta, useHotelAlerts } from "@/components/HotelAlertsPanel";
-import { encerrado } from "@/components/PriceVisuals";
+import { ChaveAgrupar, Chip, COR_SITUACAO, encerrado, gravarPreferencia, lerPreferencia, ORDEM_SITUACAO, ORDENS, Organizar, paradoPorOutroMotivo, porSituacao, Segmentado, situacaoPreco, type ModoAgrupar, type OrdemAlertas, type Situacao } from "@/components/PriceVisuals";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
-import { FILTROS_PADRAO, fimDaSaida, linksDaSaida, linksDeBusca, periodoSaida, rotuloBaseAlvo, type Monitorado, type Saida } from "@/lib/cruzeiros";
+import { FILTROS_PADRAO, fimDaSaida, linksDaSaida, linksDeBusca, periodoSaida, rotuloBaseAlvo, situacaoAlerta, type Monitorado, type Preco, type Saida } from "@/lib/cruzeiros";
 import { linksComparacao } from "@/lib/hotelBuscaLocal";
 import { useLinksCruzeiros } from "@/lib/linksCruzeiros";
 import { tipoAparelho } from "@/lib/app";
@@ -51,6 +51,8 @@ interface Item {
   pagina: { rota: string; chave: string };
   pausado: boolean; // parado por qualquer motivo (dá para reativar)
   situacao: string; // por que está parado
+  sit: Situacao; // a mesma situação mostrada na seção do alerta
+  lugar: string; // destino do voo, cidade do hotel ou porto do cruzeiro (agrupar por destino)
   vencido: boolean; // "monitorar até" já passou
   ficha: [string, string][]; // todos os detalhes, para o PDF
   links: { nome: string; url: string }[];
@@ -155,7 +157,8 @@ export default function Compartilhar() {
         { nome: "Decolar", url: lk.decolar }, ...(lk.airline ? [{ nome: "Site da companhia", url: lk.airline }] : []),
       ].filter((l): l is { nome: string; url: string } => !!l.url);
       out.push({
-        ficha: fichaVoo, links: linksVoo,
+        ficha: fichaVoo, links: linksVoo, lugar: destLabel(a),
+        sit: situacaoPreco(valorParaAlvoVoo(a, a.last_price), Number(a.target_price), paradoPorOutroMotivo(a)),
         id: `passagem:${a.id}`, tipo: "passagem", titulo: `${a.origin} → ${destLabel(a)}`,
         detalhe: a.search_mode === "flexible" ? `Ida entre ${fmtData(a.depart_from)} e ${fmtData(a.depart_to)}${a.trip_days ? ` · ${a.trip_days} dias` : ""}` : `${fmtData(a.departure_date)}${a.return_date ? ` → ${fmtData(a.return_date)}` : " · só ida"}`,
         viagem: a.trip_name ?? null, ativo: a.status === "active" && !encerrado(a.monitor_until), pausado: a.status !== "active" || encerrado(a.monitor_until), situacao: a.status === "triggered" ? "alvo atingido · avisado" : a.status === "expired" ? "data passou" : a.status !== "active" ? "pausado" : "encerrado", vencido: encerrado(a.monitor_until),
@@ -217,8 +220,11 @@ export default function Compartilhar() {
             .map((l) => ({ nome: `${l.source} (${fmtData(ci)} > ${fmtData(co)})`, url: l.url }));
         })(),
       ].filter((l, i, arr) => arr.findIndex((x) => x.url === l.url) === i);
+      const diarias = ofertasH.map((o) => o.diaria ?? o.total / Math.max(1, difDias(o.ci, o.co)));
+      const comparavel = a.target_type === "total" ? menor : diarias.length ? Math.min(...diarias) : menor != null && noites ? menor / noites : null;
       out.push({
-        ficha: fichaHotel, links: linksHotel,
+        ficha: fichaHotel, links: linksHotel, lugar: a.hotels?.city || a.hotels?.name || "Sem cidade",
+        sit: situacaoPreco(comparavel, a.target_price == null ? null : Number(a.target_price), paradoPorOutroMotivo(a)),
         noAlvo: menor != null && alvoTotal != null && menor <= alvoTotal,
         ...(a.search_mode === "flexible"
           ? { inicio: a.depart_from ?? null, fim: a.depart_from ? somaDias(a.depart_from, a.nights_max ?? a.nights_min ?? 1) : null, flex: true, duracao: `${a.nights_min}–${a.nights_max} noites` }
@@ -262,8 +268,10 @@ export default function Compartilhar() {
           : linksDeBusca({ ...FILTROS_PADRAO, ...(m.search ?? {}) }, paxL).map((l) => ({ nome: l.fonte, url: l.url }))),
         ...(pc?.source_url ? [{ nome: `Fonte do preço (${pc.source})`, url: pc.source_url }] : []),
       ].filter((l, i, arr) => arr.findIndex((x) => x.url === l.url) === i).slice(0, 8);
+      const sc = situacaoAlerta(m.last_price == null ? null : { price: Number(m.last_price), currency: m.last_price_currency ?? m.currency ?? "BRL" } as Preco, m.target_price, m.target_basis, m.currency, pax, m.cabins, saida?.nights);
       out.push({
-        ficha: fichaCruzeiro, links: linksCruzeiro,
+        ficha: fichaCruzeiro, links: linksCruzeiro, lugar: saida?.embark_port ? `Saindo de ${saida.embark_port}` : "Cruzeiro sem saída encontrada",
+        sit: m.status === "pausado" || encerrado(m.monitor_until) ? "pausado" : sc === "nao_comparavel" ? "sem_preco" : sc,
         id: `cruzeiro:${m.id}`, tipo: "cruzeiro", titulo: m.label,
         detalhe: `${saida ? `${saida.ship} · ${saida.embark_port ?? "—"} ${periodoSaida(saida)} · ` : ""}${m.adults} adulto(s)${m.children_ages?.length ? ` + ${m.children_ages.length} criança(s)` : ""} · ${m.cabins} cabine(s)`,
         viagem: m.trip_name ?? null, ativo: m.status === "ativo" && !encerrado(m.monitor_until), pausado: m.status !== "ativo" || encerrado(m.monitor_until), situacao: m.status === "atingido" ? "alvo atingido · avisado" : m.status === "pausado" ? "pausado" : "encerrado", vencido: encerrado(m.monitor_until),
@@ -282,16 +290,31 @@ export default function Compartilhar() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- saidasCruzeiro só aparece como tipo; o dado usado é .data
   }, [voos.data, hoteis.data, cruzeiros.data, saidasCruzeiro.data, cambio.taxas]);
 
-  // Viagens (as sem viagem por último); dentro de cada uma: passagens, hotéis, cruzeiros, por data.
-  const grupos = useMemo(() => {
-    const nomes = [...new Set(itens.map((i) => i.viagem).filter(Boolean) as string[])].sort((a, b) => a.localeCompare(b, "pt-BR"));
-    return [...nomes, null]
-      .map((n) => ({ chave: n ?? "__sem", nome: n ?? "Sem viagem", itens: itens.filter((i) => i.viagem === n).sort((a, b) => ORDEM.indexOf(a.tipo) - ORDEM.indexOf(b.tipo) || (a.data ?? "9").localeCompare(b.data ?? "9")) }))
-      .filter((g) => g.itens.length);
-  }, [itens]);
+  // Organizar: as mesmas funções das seções (agrupar, ordenar, mostrar só uma viagem).
+  const [modo, setModoState] = useState<ModoAgrupar>(() => lerPreferencia("compartilhar-agrupar", "viagem"));
+  const [ordem, setOrdemState] = useState<OrdemAlertas>(() => lerPreferencia<OrdemAlertas>("compartilhar-ordem", "situacao"));
+  const setModo = (v: ModoAgrupar) => { setModoState(v); gravarPreferencia("compartilhar-agrupar", v); };
+  const setOrdem = (v: OrdemAlertas) => { setOrdemState(v); gravarPreferencia("compartilhar-ordem", v); };
+  const [filtro, setFiltro] = useState("todas");
+  const porData = [...itens].sort((a, b) => (a.data ?? "9").localeCompare(b.data ?? "9") || ORDEM.indexOf(a.tipo) - ORDEM.indexOf(b.tipo));
+  const valor = (i: Item) => emReais(i.preco, i.moeda) ?? i.preco ?? Infinity;
+  const ordenados = ordem === "situacao" ? porSituacao(porData, (i) => i.sit) : ordem === "preco" ? [...porData].sort((a, b) => (valor(a) === valor(b) ? 0 : valor(a) - valor(b))) : porData;
+  const nomes = (f: (i: Item) => string | null) => [...new Set(itens.map(f).filter(Boolean) as string[])].sort((a, b) => a.localeCompare(b, "pt-BR"));
+  const viagens = [...nomes((i) => i.viagem).map((n) => ({ chave: n, nome: n })), ...(itens.some((i) => !i.viagem) ? [{ chave: "__sem", nome: "Sem viagem" }] : [])];
+  const filtroEf = modo === "viagem" && viagens.some((v) => v.chave === filtro) ? filtro : "todas";
+  const grupos = (
+    modo === "lista" ? [{ chave: "__todos", nome: "Todos os alertas", itens: ordenados }]
+    : modo === "situacao" ? ORDEM_SITUACAO.map((k) => ({ chave: `s:${k}`, nome: COR_SITUACAO[k].rotulo, itens: ordenados.filter((i) => i.sit === k) }))
+    : modo === "destino" ? nomes((i) => i.lugar).map((n) => ({ chave: `d:${n}`, nome: n, itens: ordenados.filter((i) => i.lugar === n) }))
+    : viagens.filter((v) => filtroEf === "todas" || v.chave === filtroEf).map((v) => ({ ...v, itens: ordenados.filter((i) => (i.viagem ?? "__sem") === v.chave) }))
+  ).filter((g) => g.itens.length);
   const marcar = (ids: string[], sim: boolean) => setSel((s) => { const n = new Set(s); for (const id of ids) { if (sim) n.add(id); else n.delete(id); } return n; });
 
-  const marcados = grupos.flatMap((g) => g.itens).filter((i) => sel.has(i.id));
+  // O que foi marcado continua marcado ao mudar a organização ou o filtro. Sai na mensagem por viagem.
+  const posViagem = (i: Item) => viagens.findIndex((v) => v.chave === (i.viagem ?? "__sem"));
+  const marcados = ordenados.filter((i) => sel.has(i.id)).sort((a, b) => posViagem(a) - posViagem(b));
+  const naTela = new Set(grupos.flatMap((g) => g.itens.map((i) => i.id)));
+  const foraDaTela = marcados.filter((i) => !naTela.has(i.id)).length;
   const custo = (i: Item) => (i.preco == null ? null : i.porPessoa ? i.preco * i.pessoas : i.preco);
   // Soma em reais: dólar/euro entram convertidos pela PTAX; sem cotação, ficam à parte ("totais" = fora da soma).
   const totais = new Map<string, number>();
@@ -406,7 +429,22 @@ export default function Compartilhar() {
     <div className={`min-h-screen overflow-x-clip bg-background ${marcados.length ? "pb-40" : "pb-10"}`}>
       {header}
       <main className="mx-auto max-w-3xl space-y-3 px-4 pt-1">
-        {!!itens.length && <p className="text-sm text-muted-foreground">Marque a viagem inteira ou abra para escolher só alguns alertas.</p>}
+        {!!itens.length && (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="min-w-0 flex-1 text-[13px] leading-snug text-muted-foreground">Marque o grupo inteiro ou toque em Escolher.</p>
+            <Organizar ativos={filtroEf === "todas" ? 0 : 1}>
+              <ChaveAgrupar modo={modo} onChange={setModo} rotuloDestino="Destino" />
+              <div className="space-y-1"><span className="text-xs font-semibold text-muted-foreground">Ordenar</span><Segmentado rotulo="Ordenar alertas" opcoes={ORDENS} valor={ordem} onChange={setOrdem} /></div>
+              {modo === "viagem" && viagens.length > 1 && (
+                <div className="space-y-1.5"><span className="text-xs font-semibold text-muted-foreground">Mostrar só a viagem</span>
+                  <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filtrar por viagem">
+                    {[{ chave: "todas", nome: "Todas" }, ...viagens].map((v) => <Chip key={v.chave} ligado={filtroEf === v.chave} onClick={() => setFiltro(v.chave)}><span className="truncate">{v.nome}</span></Chip>)}
+                  </div>
+                </div>
+              )}
+            </Organizar>
+          </div>
+        )}
         {erro && <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm">Não foi possível carregar todos os alertas. Recarregue a página.</p>}
         {carregando && <p className="text-sm text-muted-foreground">Carregando seus alertas…</p>}
         {!carregando && !erro && !itens.length && (
@@ -422,7 +460,7 @@ export default function Compartilhar() {
           return (
             <section key={g.chave} className={`overflow-hidden rounded-[14px] border bg-card ${n ? "border-primary" : ""}`}>
               <div className="flex items-stretch">
-                <button type="button" role="checkbox" aria-checked={n === ids.length ? true : n ? "mixed" : false} aria-label={`Marcar ${g.nome} inteira`} onClick={() => marcar(ids, n !== ids.length)}
+                <button type="button" role="checkbox" aria-checked={n === ids.length ? true : n ? "mixed" : false} aria-label={`Marcar tudo: ${g.nome}`} onClick={() => marcar(ids, n !== ids.length)}
                   className="flex min-h-16 min-w-0 flex-1 items-center gap-3 p-3.5 text-left">
                   <Marca estado={n === ids.length ? "sim" : n ? "alguns" : "nao"} />
                   <span className="min-w-0"><span className="block truncate text-base font-bold">{g.nome}</span>
@@ -440,7 +478,8 @@ export default function Compartilhar() {
                         <Marca estado={on ? "sim" : "nao"} />
                         <span data-secao={T.secao} className="shrink-0 text-primary"><T.Icone className="h-5 w-5" aria-hidden /></span>
                         <span className="min-w-0 flex-1"><span className="line-clamp-2 text-sm font-semibold leading-tight">{i.titulo}</span>
-                          <span className="block text-xs text-muted-foreground">{quando(i)}{i.pausado ? ` · ${i.situacao}` : ""}</span></span>
+                          <span className="block text-xs text-muted-foreground">{quando(i)}{modo !== "viagem" && i.viagem ? ` · ${i.viagem}` : ""}</span>
+                          <span className={`block text-xs font-semibold ${COR_SITUACAO[i.sit].texto}`}>{COR_SITUACAO[i.sit].rotulo}</span></span>
                         <span className="shrink-0 text-right">{i.preco == null ? <span className="text-xs text-muted-foreground">sem preço</span> : <>
                           <span className="block text-sm font-bold">{ver(i.preco, i.moeda)}</span>
                           <span className="block text-[11px] text-muted-foreground">{i.porPessoa ? "por pessoa" : i.tipo === "hotel" ? "estadia" : "estimado"}</span></>}</span>
@@ -457,7 +496,7 @@ export default function Compartilhar() {
       {marcados.length > 0 && (
         <div className="app-acima-barra fixed inset-x-0 bottom-0 z-30 border-t bg-card shadow-[0_-4px_16px_rgba(0,0,0,0.12)]">
           <div className="mx-auto max-w-3xl space-y-2 px-4 py-3">
-            <div className="flex items-center justify-between text-sm"><span className="font-bold">{marcados.length} marcado{marcados.length > 1 ? "s" : ""}</span><button type="button" className="px-2 py-1 font-semibold text-primary" onClick={() => setSel(new Set())}>Limpar</button></div>
+            <div className="flex items-center justify-between text-sm"><span className="font-bold">{marcados.length} marcado{marcados.length > 1 ? "s" : ""}{foraDaTela ? <span className="font-normal text-muted-foreground"> ({foraDaTela} fora do filtro)</span> : null}</span><button type="button" className="px-2 py-1 font-semibold text-primary" onClick={() => setSel(new Set())}>Limpar</button></div>
             <div className="grid grid-cols-[1fr_auto] gap-2">
               <Button className="h-12 bg-green-700 text-base text-white hover:bg-green-800" onClick={() => void enviarMensagem()}><Share2 className="mr-2 h-5 w-5" aria-hidden />Compartilhar</Button>
               <Button variant="outline" className="h-12 px-5" disabled={!!enviando} onClick={() => void exportar()}>{enviando ? <Loader2 className="mr-1 h-5 w-5 animate-spin" aria-hidden /> : <FileText className="mr-1 h-5 w-5" aria-hidden />}PDF</Button>
