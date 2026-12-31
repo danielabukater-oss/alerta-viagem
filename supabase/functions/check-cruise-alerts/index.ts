@@ -13,6 +13,7 @@ import { linkDaSaidaNaCompanhia } from "../_shared/linkCruzeiro.ts";
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { CHAVE_SERVIDOR, SITE } from "../_shared/ambiente.ts";
 import { enviarWhatsApp } from "../_shared/whatsapp.ts";
+import { montarAviso } from "../_shared/avisoPuro.ts";
 import { avisarNoCelular } from "../_shared/push.ts";
 import { FILTRO_PADRAO, filtrarSaidas } from "../_shared/buscaCruzeiro.ts";
 
@@ -229,7 +230,11 @@ ${linkFonte ? `<p style="font-size:12px;margin:0 0 12px"><a href="${esc(linkFont
       } catch (e) { console.error("CallMeBot erro:", e instanceof Error ? e.message : e); }
     } else console.error(`Cruzeiro ${a.id}: WhatsApp sem telefone ou chave.`);
   }
-  enviado = (await avisarNoCelular(admin, a.user_id, "cruzeiros", a.id, { titulo: `🚢 ${fmt(precoNaMoeda, a.currency)}${base} · ${s.ship}`, corpo: `No seu alvo de ${fmt(Number(a.target_price), a.currency)}. ${rota}`, pagina: "cruzeiros?aba=alertas", compra: link })) || enviado;
+  enviado = (await avisarNoCelular(admin, a.user_id, a.id, {
+    ...montarAviso({ secao: "cruzeiros", lugar: `${s.ship}, de ${s.embark_port}`, preco: precoNaMoeda, moeda: a.currency, alvo: Number(a.target_price),
+      unidade: a.target_basis === "dia_pessoa" ? "por dia, por pessoa" : a.target_basis === "total" ? "total" : a.target_basis === "cabine" ? "por cabine" : "por pessoa", detalhe: periodo(s) }),
+    pagina: "cruzeiros?aba=alertas", compra: link,
+  })) || enviado;
   return enviado;
 }
 

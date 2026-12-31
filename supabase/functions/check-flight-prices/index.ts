@@ -2,6 +2,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { CHAVE_PUBLICA, CHAVE_SERVIDOR, SITE } from "../_shared/ambiente.ts";
 import { lerDesligados } from "../_shared/buscadores.ts";
 import { enviarWhatsApp } from "../_shared/whatsapp.ts";
+import { montarAviso, datasCurtas } from "../_shared/avisoPuro.ts";
 import { avisarNoCelular } from "../_shared/push.ts";
 const corsHeaders = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-cron-secret", "Access-Control-Allow-Methods": "POST, OPTIONS" };
 import { compatibleOffers, mergeOfferLevels, priceSummary } from "./offerSelection.ts";
@@ -694,10 +695,9 @@ async function processAlert(supabase: any, a: any, tp: string, opts: { notify: b
         else console.error(`Alerta ${a.id}: e-mail não configurado.`);
       }
       if (ch === "whatsapp" || ch === "both") sent = (await sendWhatsApp(a, phone, key, r, eng)) || sent;
-      const pes = Math.max(1, Number(a.passengers) || 1), total = a.target_type === "total";
-      sent = (await avisarNoCelular(supabase, a.user_id, "passagens", a.id, {
-        titulo: `✈️ ${brl(valorAlvo)} · ${routeLabel(a)}`,
-        corpo: `No seu alvo de ${brl(a.target_price)} ${total ? `no total, ${pes} pessoa(s)` : "por pessoa"}. ${best.airline_name} · ida ${fmt(best.depart_at)}${best.return_at ? ` · volta ${fmt(best.return_at)}` : ""}`,
+      sent = (await avisarNoCelular(supabase, a.user_id, a.id, {
+        ...montarAviso({ secao: "passagens", lugar: `${a.origin} → ${best.city || best.destination}`, preco: valorAlvo, alvo: Number(a.target_price),
+          unidade: a.target_type === "total" ? `total, ${Math.max(1, Number(a.passengers) || 1)} pessoa(s)` : "por pessoa", detalhe: `${datasCurtas(best.depart_at, best.return_at)} · ${best.airline_name}` }),
         pagina: "?aba=alertas", compra: prefLink(best, eng).url,
       })) || sent;
       if (sent) { update.last_notified_at = nowIso; update.status = "triggered"; }

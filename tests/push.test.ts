@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { situacaoPush } from "../src/lib/notificacoesPuro";
+import { datasCurtas, EXEMPLOS, montarAviso } from "../supabase/functions/_shared/avisoPuro";
 import { cabecalhoVapid, cifrar, deB64, enviarPush, novoParVapid, paraB64, servicoOficial } from "../supabase/functions/_shared/pushPuro";
 
 // Exemplo oficial da RFC 8291, seção 5 / apêndice A.
@@ -33,4 +34,14 @@ test("o que a tela pede em cada aparelho", () => {
   assert.equal(situacaoPush({ ...base, aparelho: "iphone", instalado: true }), "pronto");
   assert.equal(situacaoPush({ ...base, permissao: "denied" }), "bloqueada");
   assert.equal(situacaoPush({ ...base, suporta: false }), "sem-suporte");
+});
+test("padrão do aviso nas 3 seções", () => {
+  const a = montarAviso(EXEMPLOS.passagens);
+  assert.equal(a.titulo, "✈️ R$ 890 · GRU → Recife");
+  assert.equal(a.corpo, "🎯 R$ 110 abaixo do alvo de R$ 1.000 · por pessoa\n📅 12/03 a 19/03 · Exemplo");
+  assert.match(montarAviso({ ...EXEMPLOS.hoteis, preco: 500 }).corpo, /^🎯 Chegou no seu alvo · por diária/);
+  assert.match(montarAviso({ ...EXEMPLOS.hoteis, alvo: null, motivo: "Queda de 12%" }).corpo, /^📉 Queda de 12% · por diária/);
+  assert.equal(datasCurtas("2027-03-12T10:00", "2027-03-19"), "12/03 a 19/03/2027");
+  assert.equal(datasCurtas("2026-12-28", "2027-01-04"), "28/12/2026 a 04/01/2027");
+  assert.equal(datasCurtas("2027-03-12", null), "12/03/2027");
 });

@@ -2,6 +2,7 @@
 // uma notificação de teste para os aparelhos da própria pessoa. Sempre com login.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { CHAVE_SERVIDOR } from "../_shared/ambiente.ts";
+import { EXEMPLOS, montarAviso, type Secao } from "../_shared/avisoPuro.ts";
 import { enviarAosAparelhos, parVapid } from "../_shared/push.ts";
 
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type" };
@@ -14,13 +15,13 @@ Deno.serve(async (req) => {
     const admin = createClient(Deno.env.get("SUPABASE_URL")!, CHAVE_SERVIDOR);
     const { data: u } = await admin.auth.getUser((req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, ""));
     if (!u?.user) return json({ error: "Faça login." }, 401);
-    const { acao } = await req.json().catch(() => ({}));
+    const { acao, secao } = await req.json().catch(() => ({}));
     if (acao === "chave") return json({ chave: (await parVapid(admin)).publica });
     if (acao === "teste") {
       const agora = Date.now(), feitos = (testes.get(u.user.id) ?? []).filter((t) => agora - t < 10 * 60e3);
       if (feitos.length >= 5) return json({ erro: "Muitos testes seguidos. Espere 10 minutos." });
       testes.set(u.user.id, [...feitos, agora]);
-      const r = await enviarAosAparelhos(admin, u.user.id, { titulo: "Notificações ligadas", corpo: "É assim que o aviso chega quando o preço bater no seu alvo.", tag: "teste", pagina: "conta#notificacoes" });
+      const r = await enviarAosAparelhos(admin, u.user.id, { ...montarAviso(EXEMPLOS[secao as Secao] ?? EXEMPLOS.passagens), tag: "teste", pagina: "conta#notificacoes" });
       return json(r.enviados ? { ok: true, enviados: r.enviados } : { erro: r.total ? "O celular não recebeu. Desligue e ligue de novo a chave acima." : "Nenhum celular ligado nesta conta." });
     }
     return json({ error: "Pedido inválido." }, 400);

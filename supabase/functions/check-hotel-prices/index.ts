@@ -7,6 +7,7 @@ import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { CHAVE_PUBLICA, CHAVE_SERVIDOR, SITE } from "../_shared/ambiente.ts";
 import { lerDesligados } from "../_shared/buscadores.ts";
 import { enviarWhatsApp } from "../_shared/whatsapp.ts";
+import { montarAviso, datasCurtas } from "../_shared/avisoPuro.ts";
 import { avisarNoCelular } from "../_shared/push.ts";
 import { cabeNoGoogle, criarFontesHotel, ORDEM_HOTEL, type Tarifa } from "../_shared/precoHotel.ts";
 import { ehBooking, idBooking, linkBooking } from "../_shared/linkHotel.ts";
@@ -613,11 +614,11 @@ async function avisar(admin: SupabaseClient, a: any, hotel: any, av: Aviso): Pro
     else console.error(`Hotel ${a.id}: e-mail não configurado.`);
   }
   if (ch === "whatsapp" || ch === "both") enviado = (await sendWhatsApp(prof?.whatsapp_phone ?? null, prof?.callmebot_apikey ?? null, a, hotel, av)) || enviado;
-  const t = montarTexto(a, hotel, av), porTotal = a.target_type === "total" || !av.oferta?.price_night;
-  enviado = (await avisarNoCelular(admin, a.user_id, "hoteis", a.id, {
-    titulo: `🏨 ${av.preco == null ? "" : `${porTotal ? `${brl(av.preco)} total` : `${brl(av.oferta!.price_night)}/noite`} · `}${t.titulo}`,
-    corpo: `${av.motivo}${a.target_price ? ` de ${t.alvo}` : ""}. ${t.datas}`, pagina: "hoteis?aba=alertas", compra: av.links[0]?.url,
-  })) || enviado;
+  const o = av.oferta, diaria = a.target_type !== "total" && !!o?.price_night;
+  const aviso = o && av.preco != null
+    ? montarAviso({ secao: "hoteis", lugar: hotel.name, preco: diaria ? o.price_night! : av.preco, unidade: diaria ? "por diária" : "total da estadia", alvo: a.target_price ? Number(a.target_price) : null, motivo: av.motivo, detalhe: `${datasCurtas(o.check_in, o.check_out)} · ${o.source}` })
+    : { titulo: `🏨 ${hotel.name}`, corpo: `📣 ${av.motivo}`, secao: "hoteis" as const, cartao: { preco: "Promoção", unidade: "", lugar: hotel.name, detalhe: "Toque para ver", selo: av.motivo } };
+  enviado = (await avisarNoCelular(admin, a.user_id, a.id, { ...aviso, pagina: "hoteis?aba=alertas", compra: av.links[0]?.url })) || enviado;
   return enviado;
 }
 
